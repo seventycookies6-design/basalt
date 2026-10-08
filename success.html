@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basalt — your license key</title>
+<meta name="robots" content="noindex">
+<script>
+  (function () {
+    try {
+      var saved = localStorage.getItem('flowshield-theme');
+      var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.setAttribute('data-theme', saved || (prefersDark ? 'dark' : 'light'));
+    } catch (e) {
+      document.documentElement.setAttribute('data-theme', 'light');
+    }
+  })();
+</script>
+<link rel="stylesheet" href="styles.css">
+<!-- Icons on this page are Lucide (ISC, a Feather fork). The notice their
+     licence requires is served beside the page. -->
+<link rel="license" href="icons-LICENSE.txt" title="Lucide icons (ISC)">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%230c6b5c' d='M16 2.5 4.5 7v9.2c0 6.6 4.7 11.6 11.5 13.3 6.8-1.7 11.5-6.7 11.5-13.3V7L16 2.5Z'/></svg>">
+</head>
+<body class="success-page">
+
+<main>
+<div class="glass success-card">
+  <div class="seal waiting" id="seal">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true" focusable="false">
+      <path d="M21 12a9 9 0 1 1-6.2-8.6"/>
+    </svg>
+  </div>
+
+  <h1 style="font-size:clamp(1.7rem,4.6vw,2.3rem)" id="success-title">Confirming your payment…</h1>
+  <p id="success-blurb">Asking Stripe to confirm your payment. This usually takes a second or two.</p>
+
+  <div class="keybox">
+    <div class="cap">Your Basalt license key</div>
+    <div class="val" id="license-value">••••-••••-••••-••••</div>
+  </div>
+  <p class="copy-note" id="copy-note"></p>
+
+  <div class="success-actions" id="success-actions" style="display:none">
+    <a class="btn btn-primary btn-lg btn-block" id="activate-link" href="flowshield://activate">Activate in Basalt</a>
+    <button class="btn btn-ghost btn-block" id="copy-key">Copy license key</button>
+    <button class="btn btn-ghost btn-block" id="email-key">Email me this key</button>
+    <a class="btn btn-ghost btn-block" id="download-link" href="https://github.com/seventycookies6-design/flowshield/releases/latest/download/FlowShield-win-Setup.exe">Download Basalt</a>
+  </div>
+  <p class="copy-note" id="email-note"></p>
+
+  <div class="steps">
+    <h2>Activating manually</h2>
+    <ol>
+      <li>Open Basalt and go to <b>Settings</b>.</li>
+      <li>Paste the key into <b>License key</b>.</li>
+      <li>Click <b>Activate licence</b> — the status line flips to <b>Licence active</b>.</li>
+    </ol>
+  </div>
+</div>
+</main>
+
+<footer>
+  <div class="wrap foot-inner">
+    <p>© 2026 Basalt</p>
+    <div class="foot-links">
+      <a href="index.html">Home</a>
+      <a href="index.html#pricing">Pricing</a>
+      <a href="legal.html">Terms &amp; privacy</a>
+      <a href="changelog.html">Changelog</a>
+      <a href="support.html">Support</a>
+    </div>
+  </div>
+</footer>
+
+<!-- ?v= is a cache buster: bump it whenever these change, otherwise browsers
+     keep serving the previous build from disk cache.
+     config.js must load first — checkout.js reads its values at start-up. -->
+<script src="config.js?v=4"></script>
+<script src="checkout.js?v=6"></script>
+<script>
+  // Point the deep link at the real key once it resolves.
+  document.addEventListener('DOMContentLoaded', function () {
+    var observer = new MutationObserver(function () {
+      var key = document.body.getAttribute('data-license-key');
+      var link = document.getElementById('activate-link');
+      if (key && link) link.href = 'flowshield://activate?key=' + encodeURIComponent(key);
+    });
+    observer.observe(document.body, { attributes: true, attributeFilter: ['data-license-key'] });
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basalt — Changelog</title>
+<meta name="robots" content="index">
+<script>
+  (function () {
+    try {
+      var saved = localStorage.getItem('flowshield-theme');
+      var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.setAttribute('data-theme', saved || (prefersDark ? 'dark' : 'light'));
+    } catch (e) {
+      document.documentElement.setAttribute('data-theme', 'light');
+    }
+  })();
+</script>
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%230c6b5c' d='M16 2.5 4.5 7v9.2c0 6.6 4.7 11.6 11.5 13.3 6.8-1.7 11.5-6.7 11.5-13.3V7L16 2.5Z'/></svg>">
+<style>
+  .legal { max-width: 760px; margin: 0 auto; padding: 56px 28px 80px; }
+  .legal h1 { font-family: var(--font-display); font-size: clamp(2rem, 4.5vw, 2.6rem); margin-bottom: 8px; }
+  .legal h2 { font-family: var(--font-display); font-size: 1.3rem; margin: 44px 0 12px; padding-top: 24px; border-top: 1px solid var(--edge); }
+  .legal h2:first-of-type { border-top: 0; padding-top: 0; }
+  .legal h3 { font-size: 1.02rem; margin: 24px 0 8px; color: var(--ink); }
+  .legal p, .legal li { font-size: 0.97rem; line-height: 1.75; color: var(--ink-dim); }
+  .legal ul { padding-left: 22px; }
+  .legal li { margin-bottom: 8px; }
+  .legal a { color: var(--color-primary); }
+  .updated { font-size: 0.85rem; color: var(--ink-faint); margin-bottom: 36px; }
+  .back { display: inline-block; margin-bottom: 28px; font-size: 0.9rem; text-decoration: none; color: var(--color-primary); }
+  .release { margin-bottom: 40px; }
+  .release .version { font-family: var(--font-display); font-size: 1.15rem; color: var(--ink); }
+  .release .date { font-size: 0.85rem; color: var(--ink-faint); margin-left: 10px; }
+</style>
+</head>
+<body>
+
+<main>
+<div class="legal">
+  <a class="back" href="index.html">← Basalt</a>
+
+  <h1>Changelog</h1>
+  <p class="updated">What has changed in Basalt, newest first. Basalt was called FlowShield up to 1.0.10.</p>
+
+  <div class="release">
+    <h2>Unreleased</h2>
+    <ul>
+      <li>FlowShield is now called Basalt. Another focus app already used the old name. Your settings, licence and history carry over, and nothing needs doing.</li>
+      <li>Fixed: Delete everything no longer restarts the 7-day free trial. The date the trial started stays on your PC, and the privacy policy says so.</li>
+      <li>Fixed: a busy Basalt no longer holds back a scheduled sprint's start, which could turn it into a missed-start offer.</li>
+      <li>Fixed: a busy Basalt no longer holds back the sprint timer.</li>
+      <li>Websites on your blocklist: during a sprint, Basalt shows its notice when the browser tab in front names one. It reads the tab's title only, so it's a nudge rather than a block, and it never closes your browser.</li>
+    </ul>
+  </div>
+
+  <div class="release">
+    <h2>1.0.10 <span class="date">23 September 2026</span></h2>
+    <ul>
+      <li>Study templates: Homework evening, Exam prep and Light study, one click on Today, and your own.</li>
+      <li>Schedules: a template can start by itself on the days and time you pick. Unless you turn it off, a heads-up five minutes before names the open apps it will close and offers Skip today.</li>
+      <li>A start missed while the PC was asleep or FlowShield was closed is offered for 30 minutes, never started.</li>
+      <li>Sleep Blocking is now the Schedule page; the nightly window is unchanged, at the bottom.</li>
+      <li>The Soft notice has a Close button, waits a few seconds before Allow 5 minutes, and shows what you planned.</li>
+      <li>The summary card and History show how many times you turned back from a blocked app.</li>
+      <li>Right-click FlowShield on the taskbar to start a sprint or any template.</li>
+      <li>Delete everything also clears FlowShield's taskbar Jump List.</li>
+      <li>The terms and privacy policy are updated to version 1.1 to cover schedules, Soft's Close button and the taskbar list, so FlowShield asks you to agree again once.</li>
+      <li>Fixed: a sprint that runs out while your PC is asleep is no longer recorded as longer than the sprint itself, so your focus minutes, goal and History stay right.</li>
+      <li>Fixed: inside your nightly sleep window, the break offer and the timer's caption now say the sleep shield is still up, instead of promising the shield is down.</li>
+      <li>Fixed: the five-minutes-left notification no longer promises the shield comes down inside your sleep window, and long captions under the timer now wrap inside the ring instead of running across it.</li>
+    </ul>
+  </div>
+
+  <div class="release">
+    <h2>1.0.9 <span class="date">23 September 2026</span></h2>
+    <ul>
+      <li>A History page: this week's hours focused, sprints completed and distractions caught, plus a 30-day heatmap of focus minutes.</li>
+      <li>Breaks between sprints, and a study cycle that runs two, three or four sprints back to back with a break in between.</li>
+      <li>Blocklist profiles: keep a School list and a Gaming break list separately, and switch between them instead of editing one list every time.</li>
+      <li>Start a sprint from the tray icon or the keyboard — Shift+1/2/3 picks a shield and starts, Ctrl+1–5 moves between pages.</li>
+      <li>Soft now shows a full-screen notice on the blocked app's own screen, with Back to work and Allow 5 minutes, instead of a toast easy to miss behind it.</li>
+      <li>A quieter trial: only the sidebar tier badge, one notice on day 6, and the lock screen after day 7.</li>
+      <li>Settings → Your data: exactly what FlowShield stores and what leaves the PC, with buttons to export it or delete everything.</li>
+      <li>Honest waiting on Activate: the app now says when the licence server is waking up, and keeps retrying instead of treating a slow server as a rejected key.</li>
+      <li>Settings → your devices: see every PC a licence is active on, and release one you no longer use.</li>
+      <li>A "Lost your key?" form on the support page that re-sends it to your checkout email.</li>
+      <li>Appearance: System / Dark / Light in Settings; a visible keyboard focus ring; every control named for screen readers.</li>
+      <li>Six fixes to the sprint engine and blocker: the streak and daily goal now read correctly, and the blocker no longer enforces less than it promises.</li>
+      <li>Fixed: a background licence check could collide with the UI and lose a just-finished sprint instead of saving it.</li>
+      <li>Fixed: checkout was failing for every buyer.</li>
+      <li>The app's pages now adapt to any window size, and the nav icons no longer clip.</li>
+      <li>Settings is grouped into six sections you can jump between.</li>
+      <li>The timer ring shows the time left: it starts full and drains smoothly as the sprint or break runs. With Windows' animation effects off it steps once a second.</li>
+      <li>Find an app lists only apps installed on your PC, each with its own icon, and leaves out updaters, installers, runtimes and other entries that aren't apps.</li>
+      <li>Fixed: the cycle line under Today kept the old sprint length when you changed the length after picking the number of sprints.</li>
+      <li>Fixed: a sprint whose time ran out while the PC was asleep counted as finished. It's now judged like one that ran out while FlowShield was closed: finished only if FlowShield was watching for at least half of it.</li>
+      <li>Fixed: quitting FlowShield during a Soft sprint left it saved as running, so it came back on the next launch. Quitting now ends a sprint exactly as the End button would.</li>
+      <li>Fixed: starting a sprint from the tray or the hotkey while a blocked app was open did nothing. FlowShield now opens and asks about the open apps.</li>
+      <li>Fixed: switching to an empty blocklist profile mid-sprint and back could close a blocked app without its warning.</li>
+      <li>Fixed: Delete everything could leave your settings on disk and not restart FlowShield.</li>
+      <li>Fixed: after a first install, the Activate in FlowShield button on the purchase page could do nothing because the link wasn't registered. FlowShield now registers it each time it starts.</li>
+      <li>A break inside your sleep window now says the nightly shield is still up, instead of saying blocked apps are allowed.</li>
+    </ul>
+  </div>
+
+  <div class="release">
+    <h2>1.0.8 <span class="date">21 September 2026</span></h2>
+    <ul>
+      <li>Blocked apps are warned before they are closed: a notice naming the app, a few seconds to save, and a request to close itself before anything is forced. Hard kill mode still closes immediately, which is the point of it.</li>
+      <li>Starting a sprint tells you which blocked apps are already open, before the shield goes up.</li>
+      <li>A summary card after every sprint: minutes focused, distractions caught, momentum, and the streak.</li>
+      <li>Set an intention before a sprint, and it is there again when the sprint ends.</li>
+      <li>A daily focus goal, with one day off every seven that does not break a streak.</li>
+      <li>Export your journal and sessions as CSV or Markdown, for any date range.</li>
+      <li>Momentum explained in plain words, with a thirty-day chart of it.</li>
+      <li>Native notifications, a countdown tray icon, taskbar progress, and a tray you can switch off.</li>
+      <li>Each shield now says what it does and what it is best for.</li>
+      <li>"Distractions blocked" counts apps, not processes: closing one app that runs seven of them counts once.</li>
+      <li>Fixed: the first sprint of a streak showed no "Day 1" on its summary card.</li>
+      <li>You agree to the terms and privacy policy before anything runs, and the agreement is recorded.</li>
+      <li>New icons throughout, and the colours are consistent across the app and the site.</li>
+      <li>The site now shows real screenshots and a recording of the shield closing an app, plus a FAQ that says plainly what FlowShield does not do.</li>
+    </ul>
+  </div>
+
+  <div class="release">
+    <h2>1.0.7 <span class="date">15 September 2026</span></h2>
+    <ul>
+      <li>A three-step first run welcomes new users and explains the three shields.</li>
+      <li>Custom sprint lengths: choose any duration from 5 to 240 minutes.</li>
+      <li>Per-app on/off switch: turn blocking on or off for each app without removing it from the list.</li>
+      <li>App picker with starter suggestions for students and gamers.</li>
+      <li>Start with Windows now starts FlowShield quietly in the tray.</li>
+      <li>Branded app and tray icons, including a distinct running-sprint tray state.</li>
+      <li>Friendly error dialog that never claims a sprint is still guarded unless the app can verify it.</li>
+      <li>Smaller window minimums and adaptive layouts for small screens.</li>
+      <li>Thank-you page after purchase that keeps the licence key visible and copyable.</li>
+      <li>Download guide, support page, changelog, and accessibility improvements across the site.</li>
+      <li>No developer-only text shows up on customer-facing surfaces.</li>
+    </ul>
+  </div>
+
+  <div class="release">
+    <h2>1.0.6 <span class="date">15 September 2026</span></h2>
+    <ul>
+      <li>A sprint that was running when FlowShield closed or crashed carries on when it reopens.</li>
+      <li>Ending a sprint early gets harder as the shield gets stronger: a short grace period on Soft, a wait on Firm, a typed phrase on Sealed.</li>
+      <li>Only one copy of FlowShield runs at a time; opening it again brings the existing window forward.</li>
+      <li><code>flowshield://</code> links open the app, so the purchase page can hand over a licence key.</li>
+      <li>Uninstalling removes FlowShield's start-up entry and link registration.</li>
+    </ul>
+  </div>
+
+  <div class="release">
+    <h2>1.0.5 <span class="date">14 September 2026</span></h2>
+    <ul>
+      <li>The app's look now matches the website.</li>
+    </ul>
+  </div>
+
+  <div class="release">
+    <h2>1.0.4 <span class="date">14 September 2026</span></h2>
+    <ul>
+      <li>7-day free trial, then a one-time $4.99 purchase. No subscription.</li>
+    </ul>
+  </div>
+
+  <div class="release">
+    <h2>1.0.3 <span class="date">14 September 2026</span></h2>
+    <ul>
+      <li>An email address alone can no longer unlock a licence.</li>
+      <li>What the purchase page says while you pay now matches what happens.</li>
+    </ul>
+  </div>
+
+  <div class="release">
+    <h2>1.0.1 <span class="date">12 September 2026</span></h2>
+    <ul>
+      <li>Fixes to the first release.</li>
+    </ul>
+  </div>
+
+  <div class="release">
+    <h2>1.0.0 <span class="date">11 September 2026</span></h2>
+    <p>The first release of FlowShield for Windows.</p>
+    <ul>
+      <li>Three shield levels — Soft, Firm and Sealed — chosen per sprint.</li>
+      <li>Blocklist of distracting apps, with every process of an app closed together.</li>
+      <li>15, 25, 45, 60 and 90-minute sprints.</li>
+      <li>Momentum score and a simple day streak.</li>
+      <li>One-line session journal, stored locally.</li>
+      <li>Sleep blocking schedules that close blocked apps during a nightly window.</li>
+      <li>Hard kill mode, making Soft close blocked apps immediately.</li>
+      <li>All data encrypted locally with Windows DPAPI; nothing is uploaded.</li>
+    </ul>
+  </div>
+
+  <p>See <a href="index.html">the FlowShield home page</a> for what the app does today.</p>
+</div>
+</main>
+
+<footer>
+  <div class="wrap foot-inner">
+    <p>© 2026 FlowShield</p>
+    <div class="foot-links">
+      <a href="index.html">Home</a>
+      <a href="index.html#pricing">Pricing</a>
+      <a href="legal.html">Terms &amp; privacy</a>
+      <a href="changelog.html">Changelog</a>
+      <a href="support.html">Support</a>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>

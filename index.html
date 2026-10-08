@@ -1,0 +1,777 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basalt — Guard the hours that matter</title>
+<meta name="description" content="Basalt protects focus time with escalating shield levels, blocks distracting apps during sprints, and logs finished sessions into momentum you can feel.">
+<script>
+  (function () {
+    try {
+      var saved = localStorage.getItem('flowshield-theme');
+      var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.setAttribute('data-theme', saved || (prefersDark ? 'dark' : 'light'));
+    } catch (e) {
+      document.documentElement.setAttribute('data-theme', 'light');
+    }
+  })();
+</script>
+<link rel="stylesheet" href="styles.css">
+<!-- Icons on this page are Lucide (ISC, a Feather fork). The notice their
+     licence requires is served beside the page. -->
+<link rel="license" href="icons-LICENSE.txt" title="Lucide icons (ISC)">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%230c6b5c' d='M16 2.5 4.5 7v9.2c0 6.6 4.7 11.6 11.5 13.3 6.8-1.7 11.5-6.7 11.5-13.3V7L16 2.5Z'/></svg>">
+</head>
+<body>
+
+<!-- ================================================================ shields
+     DESIGN_SYSTEM.md §6: the three shields, built once. This geometry mirrors
+     the app's DesktopApp/Styles/ShieldGlyphs.xaml (A4) on the same 24x24 grid
+     — an SVG port of the same crest and bar layout, not a separate drawing.
+     Referenced with <use> wherever the site shows a shield level (#shields
+     below). Hidden from layout and screen readers; each use site carries its
+     own accessible name via the surrounding text. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="shield-soft-glyph" viewBox="0 0 24 24">
+      <path d="M12,3 L19.5,6 L19.5,11.5 C19.5,16.2 16.3,19.8 12,21 C7.7,19.8 4.5,16.2 4.5,11.5 L4.5,6 Z"
+            fill="none" stroke="var(--color-text-muted)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M8.5,11.5 L15.5,11.5" stroke="var(--color-text-muted)" stroke-width="1.75" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="shield-firm-glyph" viewBox="0 0 24 24">
+      <path d="M12,3 L19.5,6 L19.5,11.5 C19.5,16.2 16.3,19.8 12,21 C7.7,19.8 4.5,16.2 4.5,11.5 L4.5,6 Z"
+            fill="none" stroke="var(--color-primary)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M8.5,10.2 L15.5,10.2 M8.5,13.4 L15.5,13.4" stroke="var(--color-primary)" stroke-width="1.75" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="shield-sealed-glyph" viewBox="0 0 24 24">
+      <path d="M12,3 L19.5,6 L19.5,11.5 C19.5,16.2 16.3,19.8 12,21 C7.7,19.8 4.5,16.2 4.5,11.5 L4.5,6 Z" fill="var(--color-primary)"/>
+      <path d="M8.5,9.4 L15.5,9.4 M8.5,12 L15.5,12 M8.5,14.6 L15.5,14.6" stroke="var(--color-primary-ink)" stroke-width="1.75" stroke-linecap="round"/>
+      <circle cx="12" cy="16.6" r="0.75" fill="var(--color-primary-ink)"/>
+      <path d="M11.65,17.2 L12.35,17.2 L12.15,18.3 L11.85,18.3 Z" fill="var(--color-primary-ink)"/>
+    </symbol>
+  </defs>
+</svg>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="index.html">
+      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true" focusable="false">
+        <path d="M16 2.5 4.5 7v9.2c0 6.6 4.7 11.6 11.5 13.3 6.8-1.7 11.5-6.7 11.5-13.3V7L16 2.5Z"
+              fill="var(--color-primary)" opacity=".18"/>
+        <path d="M16 2.5 4.5 7v9.2c0 6.6 4.7 11.6 11.5 13.3 6.8-1.7 11.5-6.7 11.5-13.3V7L16 2.5Z"
+              stroke="var(--color-primary)" stroke-width="1.7"/>
+        <path d="m11 16.2 3.4 3.4L21.5 12" stroke="var(--color-primary)" stroke-width="2.1"
+              stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      Basalt
+    </a>
+    <nav class="nav-links" id="primary-nav" aria-label="Primary">
+      <a href="#features">Features</a>
+      <a href="#shields">Shield levels</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#faq">FAQ</a>
+      <span class="nav-links-sep" aria-hidden="true"></span>
+      <a class="page-link" href="legal.html#terms">Terms</a>
+      <a class="page-link" href="legal.html#privacy">Privacy</a>
+      <a class="page-link" href="legal.html#refunds">Refunds</a>
+      <a class="page-link" href="changelog.html">Changelog</a>
+      <a class="page-link" href="support.html">Support</a>
+    </nav>
+    <div class="nav-actions">
+      <button class="menu-toggle" type="button" data-menu-toggle aria-label="Open menu" aria-expanded="false" aria-controls="primary-nav">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M4 7h16M4 12h16M4 17h16"/>
+        </svg>
+      </button>
+      <button class="theme-toggle" type="button" data-theme-toggle aria-label="Toggle color theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="4"/><path d="M12 2v2.2M12 19.8V22M4.2 12H2M22 12h-2.2M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/>
+        </svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" focusable="false">
+          <path d="M20 13.5A7.5 7.5 0 1 1 10.5 4 6 6 0 0 0 20 13.5Z"/>
+        </svg>
+      </button>
+      <button class="btn btn-primary" data-checkout>Buy — $4.99</button>
+    </div>
+  </div>
+</header>
+
+<main>
+<!-- ------------------------------------------------------------------- hero -->
+<!-- Design #147 §4 / issue #173: the hero leads with the real product —
+     text and the primary CTA render first in source order, then the real
+     Today capture runs full-width below them in a surface/14/soft-shadow
+     frame (DESIGN_SYSTEM.md §10, no fake device frame). This reverses part
+     of #139, which put the day timeline beside the hero copy; the timeline
+     is now its own section directly below (#day). today.png itself will be
+     re-captured for real under #144 — not this item's job. -->
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-copy">
+      <span class="eyebrow"><i class="dot" aria-hidden="true"></i> Windows · 7-day free trial</span>
+      <h1>Guard the hours<br>that matter.</h1>
+      <p class="lede">
+        Basalt is a Windows focus timer that puts distractions behind a shield
+        you choose — Soft, Firm, or Sealed — and logs every finished sprint into
+        momentum you can see at the end of the day.
+      </p>
+      <!-- CTA labels name the outcome rather than the intention. NN/g,
+           "Get Started" Stops Users (Harley & Flaherty, 20 Aug 2017): a
+           link is a promise, so state precisely what the click does. The
+           old "Start free trial" never said an installer downloads. -->
+      <div class="hero-cta">
+        <a class="btn btn-primary btn-lg" data-download-guide data-download-direct
+           href="https://github.com/seventycookies6-design/flowshield/releases/latest/download/FlowShield-win-Setup.exe">
+          Download for Windows
+        </a>
+        <button class="btn btn-primary btn-lg" type="button" data-download-copy>
+          Get the download link
+        </button>
+        <button class="btn btn-ghost btn-lg" data-checkout>Buy once — $4.99</button>
+      </div>
+      <p class="copy-confirm" data-copy-confirm role="status" aria-live="polite"></p>
+      <p class="hero-note">
+        <!-- Phones hide the installer link (styles.css, 520px) and show the
+             copy button instead. Without a reason beside it, the swap reads as
+             a missing download rather than a deliberate one. -->
+        <span class="phone-only">Basalt runs on Windows, so there is nothing
+        to install on a phone — copy the link and open it on your PC.<br></span>
+        7 days free, then $4.99 once · Windows 10 &amp; 11 · No account, no card ·
+        <a href="legal.html">Terms &amp; privacy</a>
+      </p>
+      <!-- The SmartScreen warning is the biggest install drop-off there is
+           (SELLING.md), and it is now said before the click, not only inside
+           the download dialog. Microsoft's own advice for an unsigned build:
+           "let beta users know they may see a SmartScreen prompt on first
+           download" — learn.microsoft.com/windows/apps/package-and-deploy/
+           smartscreen-reputation, updated 17 Aug 2026. Delete this note the
+           day F25 signs the installer. -->
+      <p class="smartscreen-note" data-smartscreen-note>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M12 3 4.5 6v5.5c0 4.7 3.2 8.3 7.5 9.5 4.3-1.2 7.5-4.8 7.5-9.5V6Z"/>
+          <path d="M12 8.5v4"/><path d="M12 16h.01"/>
+        </svg>
+        <span><strong>Windows warns the first time.</strong> The build isn&rsquo;t
+        code-signed yet, so you will see &ldquo;Windows protected your PC&rdquo;:
+        choose <b>More info</b>, then <b>Run anyway</b>.
+        <a href="#faq">Why, and what the installer does</a>.</span>
+      </p>
+    </div>
+
+    <!-- The real Today screen — not a mock-up. Same frame recipe (.shot) as
+         the proof section below (#see-it), DESIGN_SYSTEM.md §10. -->
+    <figure class="shot hero-shot">
+      <img src="media/today.png" width="1264" height="872" decoding="async"
+           alt="The Today screen in the Basalt app: a 45-minute sprint ready to start
+                at the Firm shield, momentum at 192 points with an eight-day streak and a
+                rising 30-day chart, and one sprint already finished today.">
+      <figcaption>Today. The timer, the shield you chose, and momentum that compounds
+      rather than resetting. <span class="tag">Real build · sample data</span></figcaption>
+    </figure>
+
+    <!-- Below the capture, not above it: the hero copy stays short so the
+         product rises into the first screen (Linear's pattern, #147 §4). The
+         worked example and the numbers support the product; they don't
+         get to push it below the fold. -->
+    <div class="hero-after">
+      <p class="example">
+        Turn your 5–7&nbsp;PM into a protected homework block: Discord, Steam, and
+        Minecraft stay on the blocklist until the sprint ends, and the session is
+        saved with your one-line “what moved?” note.
+      </p>
+      <div class="trust">
+        <div><b>3</b><span>Shield levels</span></div>
+        <div><b>$4.99</b><span>Once, not monthly</span></div>
+        <div><b>0</b><span>Telemetry sent</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- --------------------------------------------------------------------- day -->
+<!-- The student-day timeline (#147 §4) and how Basalt works, in one
+     section. They were two sections, and the shields section repeated the
+     same day again as a strip (#185). -->
+<section id="day">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="label">A sample day</p>
+      <h2>Three shields, one schedule</h2>
+      <p>Pick how hard the shield pushes back for each sprint — the same day can
+      carry Soft, Firm and Sealed at different hours.</p>
+    </div>
+
+    <div class="day-layout">
+      <div class="surface day-mock">
+        <div class="mock-bar"><span>Today · sample day</span></div>
+
+        <div class="timeline">
+          <div class="tl-block">
+            <div class="tl-time">8–3</div>
+            <div class="tl-card">
+              <div class="tl-label"><strong>Classes</strong><span>Soft</span></div>
+              <p>Light shield — apps stay open; Basalt notes the distraction.</p>
+            </div>
+          </div>
+          <div class="tl-block">
+            <div class="tl-time">5–7</div>
+            <div class="tl-card flagship">
+              <div class="tl-label"><strong>Homework block</strong><span>Firm</span></div>
+              <p>Blocked launchers get a warning, then close, for the length of the sprint.</p>
+            </div>
+          </div>
+          <div class="tl-block">
+            <div class="tl-time">9–10</div>
+            <div class="tl-card">
+              <div class="tl-label"><strong>Deep work</strong><span>Sealed</span></div>
+              <p>Apps close and the blocklist locks until the sprint ends.</p>
+            </div>
+          </div>
+          <div class="tl-block">
+            <div class="tl-time">10+</div>
+            <div class="tl-card">
+              <div class="tl-label"><strong>Gaming window</strong><span>Off</span></div>
+              <p>Shield down — Steam and Discord open when you choose, until any sleep window you set.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="mock-foot">
+          <div>
+            <span class="cap">Momentum</span>
+            <b>48 <small>pts</small></b>
+            <em>Streak: 3 days</em>
+          </div>
+          <div>
+            <span class="cap">Today</span>
+            <b>50 min</b>
+            <em>2 sprints · 6 blocks</em>
+          </div>
+        </div>
+      </div>
+      <ol class="story-list day-steps">
+        <li>
+          <span class="n">01</span>
+          <div>
+            <strong>Build a blocklist</strong>
+            <p>Add process names you actually open when you drift — Discord, Steam, Minecraft launchers, browsers you use for scrolling.</p>
+          </div>
+        </li>
+        <li>
+          <span class="n">02</span>
+          <div>
+            <strong>Start a sprint with a shield</strong>
+            <p>Choose Soft, Firm, or Sealed and a length. Basalt holds that line for the timer.</p>
+          </div>
+        </li>
+        <li>
+          <span class="n">03</span>
+          <div>
+            <strong>See the day land</strong>
+            <p>Finished sprints add momentum and focus minutes. An optional one-line journal captures what moved.</p>
+          </div>
+        </li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- ---------------------------------------------------------- shield levels -->
+<section id="shields" class="band">
+  <div class="wrap">
+    <div class="shields-intro">
+      <div>
+        <p class="label">What does a Shield do?</p>
+        <h2>Three levels of resistance</h2>
+        <p>Pick how hard it should be to quit today — from a quiet notice to a locked blocklist.</p>
+      </div>
+    </div>
+
+    <div class="levels">
+      <article class="surface level l1">
+        <div class="level-head"><span class="level-badge">Shield I</span></div>
+        <div class="shield-glyph"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#shield-soft-glyph"></use></svg></div>
+        <h3>Soft</h3>
+        <p class="scenario">
+          For lighter stretches — between classes, or when you need Discord open for
+          a group project but still want a nudge when a blocked game launches.
+        </p>
+        <ul class="behaviors">
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Records the hit</strong> — Basalt notes the blocked app when it appears.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Shows a full-screen notice</strong> — on the blocked app’s own screen, with Close, Back to work and Allow 5 minutes; the app itself is never closed unless you choose Close.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Low friction</strong> — use Soft when a full close would be too harsh for the moment.</span></li>
+        </ul>
+      </article>
+
+      <article class="surface level flagship l2">
+        <div class="level-head">
+          <span class="level-badge">Shield II</span>
+          <span class="flag-pill">Homework block</span>
+        </div>
+        <div class="shield-glyph"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#shield-firm-glyph"></use></svg></div>
+        <h3>Firm</h3>
+        <p class="scenario">
+          After school, when Minecraft and Discord are one click away: Firm gives a
+          blocked app a few seconds’ warning to save, then closes it and keeps it
+          closed for the rest of the sprint, while you can still edit the blocklist.
+        </p>
+        <ul class="behaviors">
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Warns, then closes</strong> — a notice names the app, it is asked to close itself so it can offer to save, and it is closed if it is still open a few seconds later. Hard kill mode skips the warning.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Holds the line</strong> — blocked apps stay closed for the rest of the sprint.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Still editable</strong> — adjust the blocklist mid-sprint if a study tool got caught.</span></li>
+        </ul>
+      </article>
+
+      <article class="surface level l3">
+        <div class="level-head"><span class="level-badge">Shield III</span></div>
+        <div class="shield-glyph"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#shield-sealed-glyph"></use></svg></div>
+        <h3>Sealed</h3>
+        <p class="scenario">
+          For the late-night review, when “just checking” Steam turns into an hour:
+          blocked apps are warned and closed, and the blocklist locks until the sprint ends.
+        </p>
+        <ul class="behaviors">
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Closes like Firm</strong> — the same warning, then the same close, for everything on the list.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Locks the list</strong> — you cannot add or remove blocked apps mid-sprint.</span></li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Ends with the sprint</strong> — ending early unlocks the list again.</span></li>
+        </ul>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ------------------------------------------------------- the real app -->
+<section id="see-it">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="label">The real thing</p>
+      <h2>This is the app, not a mock-up</h2>
+      <p>Captures of the build you download, with sample data in it. No stock photos and
+      no screens we haven&rsquo;t built.</p>
+    </div>
+
+    <figure class="shot shot-demo">
+      <video id="shield-demo" class="demo-video" muted loop playsinline preload="none"
+             width="1280" height="720"
+             poster="media/shield-closes-steam-poster.jpg"
+             aria-describedby="shield-demo-description">
+        <source src="media/shield-closes-steam.webm" type="video/webm">
+        <source src="media/shield-closes-steam.mp4" type="video/mp4">
+      </video>
+      <figcaption>
+        <p id="shield-demo-description">A sprint starts at the Firm shield and Steam,
+        which is on the blocklist, closes a couple of seconds later. Basalt says
+        &ldquo;Steam closed by the shield&rdquo; and the timer keeps running. Recorded on a
+        clean Windows 11 machine; no sound.</p>
+      </figcaption>
+    </figure>
+
+    <div class="shot-grid">
+      <figure class="shot">
+        <img src="media/blocked-apps.png" width="1264" height="872" loading="lazy" decoding="async"
+             alt="The Blocked Apps screen with Steam, Discord and Minecraft Launcher on the
+                  shield, and a searchable list of other apps to add.">
+        <figcaption>Your blocklist. Pick from the list or type a process name.</figcaption>
+      </figure>
+
+      <figure class="shot">
+        <img src="media/sprint-complete.png" width="1264" height="872" loading="lazy" decoding="async"
+             alt="The end of a sprint in the Basalt app: fifteen minutes focused, no
+                  distractions caught, momentum up six to 192, day eight of the streak, and
+                  a one-line prompt asking what moved.">
+        <figcaption>The end of a sprint, and the one line you write about it.</figcaption>
+      </figure>
+    </div>
+
+  </div>
+</section>
+
+<!-- --------------------------------------------------------------- features -->
+<section id="features">
+  <div class="wrap">
+    <div>
+      <div class="section-head">
+        <p class="label">Built in</p>
+        <h2>Built for people who already know what to do</h2>
+      </div>
+      <div class="feature-stack">
+        <div class="surface feature">
+          <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/><path d="M9 8h7"/></svg></div>
+          <h3>One-line session journal</h3>
+          <p>Every sprint ends with one optional prompt: what moved? The answer is stored locally with that session. Export your journal to CSV or Markdown whenever you want it elsewhere.</p>
+        </div>
+        <div class="surface feature">
+          <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg></div>
+          <h3>Sleep blocking</h3>
+          <p>Set a nightly window where the shield raises itself. The 1 a.m. version of you doesn't get a vote.</p>
+        </div>
+        <div class="surface feature">
+          <div class="feature-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
+          <h3>Local by default</h3>
+          <p>Your sessions, blocklists and journal never leave your PC. They are encrypted locally with Windows DPAPI.</p>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ---------------------------------------------------------------- pricing -->
+<section id="pricing">
+  <div class="wrap">
+    <div class="section-head">
+      <h2>Try it free. Buy it once.</h2>
+      <p>Seven days with everything unlocked, then $4.99 to keep Basalt for good. No subscription.</p>
+      <!-- Deliberately an unnamed range. Competitor prices were checked on
+           14 September 2026 and recorded in LAUNCH_FEATURE_CHECKLIST.md; naming
+           a rival or quoting an exact price needs a fresh check on the day it
+           is written, and carries accuracy and legal risk this line does not. -->
+      <p class="price-compare">Most blockers charge $30&ndash;$60 every year. Basalt is $4.99, once, for up to 3 PCs.</p>
+    </div>
+
+    <div id="checkout-alert" class="alert" role="alert"></div>
+
+    <div class="pricing">
+      <div class="surface plan">
+        <h3>Free trial</h3>
+        <div class="price"><b>7 days</b><span>free</span></div>
+        <p class="sub">Download it and use the whole app for a week. No card needed.</p>
+        <ul data-plan="trial">
+          <li class="on" data-feature="seven-day-trial"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M20 6 9 17l-5-5"/></svg> 7 days from the first time you open it</li>
+          <li class="on" data-feature="trial-unlocks-everything"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M20 6 9 17l-5-5"/></svg> Every feature unlocked during the trial</li>
+          <li class="on" data-feature="locks-after-trial"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M20 6 9 17l-5-5"/></svg> Asks you to buy when the week is up</li>
+        </ul>
+        <a class="btn btn-ghost btn-block" data-download-guide data-download-direct
+           href="https://github.com/seventycookies6-design/flowshield/releases/latest/download/FlowShield-win-Setup.exe">
+          Download for Windows
+        </a>
+        <button class="btn btn-ghost btn-block" type="button" data-download-copy>
+          Get the download link
+        </button>
+        <p class="copy-confirm" data-copy-confirm role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="surface plan featured">
+        <span class="plan-badge">One-time purchase</span>
+        <h3>Basalt</h3>
+        <div class="price"><b>$4.99</b><span>once</span></div>
+        <p class="price-note">The price you see is the price you pay. No subscription, no renewals.</p>
+        <p class="sub">Everything, for good.</p>
+        <ul data-plan="full">
+          <li class="on" data-feature="one-time-purchase"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M20 6 9 17l-5-5"/></svg> <b>Pay once</b> — yours to keep</li>
+          <li class="on" data-feature="unlimited-blocked-apps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M20 6 9 17l-5-5"/></svg> <b>Unlimited</b> blocked apps</li>
+          <li class="on" data-feature="all-three-shields"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M20 6 9 17l-5-5"/></svg> All three shields — Soft, Firm &amp; Sealed</li>
+          <li class="on" data-feature="sprint-lengths"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M20 6 9 17l-5-5"/></svg> 15, 25, 45, 60 &amp; 90-minute sprints</li>
+          <li class="on" data-feature="momentum-and-streak"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M20 6 9 17l-5-5"/></svg> Momentum score &amp; day streak</li>
+          <li class="on" data-feature="sleep-blocking"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M20 6 9 17l-5-5"/></svg> Sleep blocking schedules</li>
+          <li class="on" data-feature="hard-kill-mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M20 6 9 17l-5-5"/></svg> Hard kill mode for instant closing on Soft</li>
+          <li class="on" data-feature="three-devices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M20 6 9 17l-5-5"/></svg> Use it on up to 3 PCs</li>
+        </ul>
+        <button class="btn btn-primary btn-block btn-lg" data-checkout>Buy Basalt — $4.99</button>
+        <!-- The reassurance sits with the decision, not three clicks away in
+             the footer. Baymard's checkout research finds 15% of shoppers
+             abandoned a cart in the past quarter solely over the return
+             policy (baymard.com/blog/checkout-flow-ux-optimization). Every
+             line here is a fact the product can back today — a refund policy
+             in legal.html, no account anywhere in the app, no telemetry —
+             not a testimonial, a badge or a number we invented. -->
+        <p class="buy-reassure" data-buy-reassure>
+          <a href="legal.html#refunds">14-day refund</a>, no reason needed ·
+          No account to create · Nothing about your sprints leaves your PC
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+<!-- --------------------------------------------------------------- privacy -->
+<section id="privacy">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="label">No account. No cloud. No tracking.</p>
+      <h2>Your data stays on your PC</h2>
+      <p>Your sessions, journal, blocklist and momentum score are stored locally and encrypted with Windows DPAPI under your Windows account. The only thing that ever leaves your PC is the licence check: your licence key, the email you used at checkout, a salted device identifier, and your device name, sent to confirm your purchase. <a href="legal.html#privacy">Read the privacy policy</a>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ------------------------------------------------------------------- faq -->
+<section id="faq" class="band">
+  <div class="wrap">
+    <div class="section-head">
+      <h2>Straight answers</h2>
+      <p>Including what Basalt doesn&rsquo;t do. Better to know now than after you have paid.</p>
+    </div>
+
+    <div class="faq">
+      <details class="surface faq-item">
+        <summary>What does Basalt actually block?
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+        </summary>
+        <p>Desktop applications on Windows 10 and 11 &mdash; games, launchers, chat apps, anything that
+        runs as its own program. You pick them once and a sprint keeps them shut.</p>
+      </details>
+
+      <details class="surface faq-item">
+        <summary>Does it block websites?
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+        </summary>
+        <p>Not today. Basalt blocks applications, not pages inside your browser, so a browser tab
+        is still a way around it. That is deliberate for now: the apps that eat an evening are usually
+        programs, not tabs, and blocking them well beats blocking everything badly.</p>
+      </details>
+
+      <details class="surface faq-item">
+        <summary>Is there a Mac or phone version?
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+        </summary>
+        <p>Not today. Basalt is Windows 10 and 11 only &mdash; there is no Mac app, no iPhone or
+        Android app and no browser extension. The Windows app is what we are making good first, and
+        we would rather say that plainly than leave you to find out after buying.</p>
+      </details>
+
+      <details class="surface faq-item">
+        <summary>What does the installer do to my PC?
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+        </summary>
+        <p>It runs as a normal user program. No admin rights, no drivers, no services and no system
+        settings changed, and no separate .NET install. It only closes the applications you chose,
+        while a sprint you started is running. Uninstalling removes it and its startup entry.</p>
+        <p>Because the build isn&rsquo;t code-signed yet, Windows shows &ldquo;Windows protected your
+        PC&rdquo; the first time you run the installer. Choose <b>More info</b>, then <b>Run
+        anyway</b>. A code-signing certificate is on the list; until it is bought, every release
+        starts from zero SmartScreen reputation, and we would rather say so here than let you
+        meet it unwarned.</p>
+      </details>
+
+      <details class="surface faq-item">
+        <summary>What happens when the trial ends?
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+        </summary>
+        <p>Seven days from the first time you open it, with every feature unlocked and no card asked
+        for. After that the app locks until you buy it; nothing you have recorded is deleted.</p>
+      </details>
+
+      <details class="surface faq-item">
+        <summary>Is $4.99 really once?
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+        </summary>
+        <p>Yes. One payment, no subscription and no renewal, on up to 3 PCs. Most blockers charge
+        $30&ndash;$60 every year instead.</p>
+      </details>
+
+      <!-- The refund already exists in legal.html#refunds; it was reachable
+           only from the footer, which is the last place a hesitating buyer
+           looks. Stated as a question here because that is how it is asked. -->
+      <details class="surface faq-item">
+        <summary>What if I buy it and don&rsquo;t like it?
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+        </summary>
+        <p>Email us within 14 days and we will refund it in full. You do not need to give a reason,
+        and the refunded licence stops working. The whole policy is on the
+        <a href="legal.html#refunds">refund page</a>. The seven-day trial is there so it rarely
+        comes to that: the app is not crippled during it, so you can find out before you pay.</p>
+      </details>
+
+      <details class="surface faq-item">
+        <summary>Where does my data go?
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+        </summary>
+        <p>Your sprints, journal and blocklist stay on your PC. Buying sends your email and payment
+        to our payment provider. Entering your licence key in the app sends it, your email,
+        a device ID (a one-way hash, not your hardware details) and your PC and Windows user name
+        to our licence server, so the 3-PC limit can be counted. The
+        <a href="legal.html#privacy">privacy policy</a> lists everything.</p>
+      </details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap foot-inner">
+    <p>© 2026 Basalt</p>
+    <div class="foot-links">
+      <a href="#features">Features</a>
+      <a href="#shields">Shield levels</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#faq">FAQ</a>
+      <a href="legal.html#terms">Terms</a>
+      <a href="legal.html#privacy">Privacy</a>
+      <a href="legal.html#refunds">Refunds</a>
+      <a href="changelog.html">Changelog</a>
+      <a href="support.html">Support</a>
+    </div>
+  </div>
+</footer>
+
+<!-- ------------------------------------------------------- download guide -->
+<dialog class="download-panel" id="download-panel" aria-labelledby="download-panel-title">
+  <div class="download-panel-card">
+    <button class="download-panel-close" type="button" data-download-close aria-label="Close download guide">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <p class="label">What happens next</p>
+    <h2 id="download-panel-title">After you click Download</h2>
+    <ol class="download-steps">
+      <li>
+        <span class="n">01</span>
+        <div>
+          <strong>SmartScreen</strong>
+          <p>Windows may show a “Windows protected your PC” warning because the installer isn’t code-signed yet. Click <b>More info</b>, then <b>Run anyway</b>.</p>
+        </div>
+      </li>
+      <li>
+        <span class="n">02</span>
+        <div>
+          <strong>Installer</strong>
+          <p>The Basalt installer runs and places the app in your Start Menu. Nothing else is
+          needed — no separate .NET install, no admin rights and no drivers.</p>
+        </div>
+      </li>
+      <li>
+        <span class="n">03</span>
+        <div>
+          <strong>First run</strong>
+          <p>The first time Basalt opens, a three-step welcome asks which apps to block, how strict to be, and how long your first sprint should run — then you can start it right away.</p>
+        </div>
+      </li>
+    </ol>
+    <div class="download-panel-actions">
+      <a class="btn btn-primary btn-lg btn-block"
+         href="https://github.com/seventycookies6-design/flowshield/releases/latest/download/FlowShield-win-Setup.exe">
+        Download Basalt
+      </a>
+      <button class="btn btn-quiet btn-block" type="button" data-download-close>Back</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- config.js must load first: checkout.js reads window.FLOWSHIELD_CONFIG at start-up. -->
+<script src="config.js?v=4"></script>
+<script src="checkout.js?v=6"></script>
+<script>
+  (function () {
+    // The demo starts when it scrolls into view, not on load: preload="none"
+    // keeps it off the critical path, and a play() fired at load is refused
+    // often enough to leave the poster showing for no reason.
+    //
+    // With reduced motion on it never plays. It gets controls instead, so the
+    // choice to watch stays with the reader rather than being taken away.
+    var demo = document.getElementById('shield-demo');
+    if (demo) {
+      var calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+      var settle = function () {
+        if (!calm.matches) return;
+        demo.pause();
+        demo.setAttribute('controls', '');
+      };
+
+      var watch = function (entries) {
+        entries.forEach(function (entry) {
+          if (calm.matches) return;
+          demo.removeAttribute('controls');
+          if (entry.isIntersecting) {
+            var playing = demo.play();
+            if (playing && playing.catch) playing.catch(function () {});
+          } else {
+            demo.pause();
+          }
+        });
+      };
+
+      if (window.IntersectionObserver) {
+        new IntersectionObserver(watch, { threshold: 0.35 }).observe(demo);
+      } else if (!calm.matches) {
+        demo.setAttribute('controls', '');
+      }
+
+      settle();
+      if (calm.addEventListener) calm.addEventListener('change', settle);
+      else if (calm.addListener) calm.addListener(settle);
+    }
+
+    var root = document.documentElement;
+    document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-theme', next);
+        try { localStorage.setItem('flowshield-theme', next); } catch (e) {}
+      });
+    });
+
+    var panel = document.getElementById('download-panel');
+    if (panel) {
+      function openPanel() {
+        if (panel.open) return;
+        if (typeof panel.showModal === 'function') panel.showModal();
+        else panel.setAttribute('open', '');
+      }
+      function closePanel() {
+        if (typeof panel.close === 'function') panel.close();
+        else panel.removeAttribute('open');
+      }
+      document.querySelectorAll('[data-download-guide]').forEach(function (el) {
+        el.addEventListener('click', function (e) {
+          e.preventDefault();
+          openPanel();
+        });
+      });
+      document.querySelectorAll('[data-download-close]').forEach(function (el) {
+        el.addEventListener('click', closePanel);
+      });
+    }
+
+    var menuToggle = document.querySelector('[data-menu-toggle]');
+    if (menuToggle) {
+      var setMenu = function (open) {
+        document.body.classList.toggle('menu-open', open);
+        menuToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        menuToggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+      };
+      menuToggle.addEventListener('click', function () {
+        setMenu(!document.body.classList.contains('menu-open'));
+      });
+      // Choosing a destination closes the menu, so the visitor sees where
+      // they went instead of the menu still covering it.
+      document.querySelectorAll('#primary-nav a').forEach(function (link) {
+        link.addEventListener('click', function () { setMenu(false); });
+      });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && document.body.classList.contains('menu-open')) {
+          setMenu(false);
+          menuToggle.focus();
+        }
+      });
+    }
+
+    var direct = document.querySelector('[data-download-direct]');
+    var installerUrl = direct ? direct.href : '';
+    // One per place the page offers a download (the hero and pricing), each
+    // confirming beside itself rather than in the hero.
+    document.querySelectorAll('[data-download-copy]').forEach(function (copyBtn) {
+      var confirmEl = copyBtn.parentElement.querySelector('[data-copy-confirm]') ||
+        (copyBtn.closest('.hero-copy') || document).querySelector('[data-copy-confirm]');
+      copyBtn.addEventListener('click', function () {
+        function mailtoFallback() {
+          window.location.href = 'mailto:?subject=Basalt%20download&body=' +
+            encodeURIComponent(installerUrl);
+        }
+        function showCopied() {
+          if (!confirmEl) return;
+          confirmEl.textContent = 'Link copied';
+          confirmEl.classList.add('show');
+          setTimeout(function () { confirmEl.classList.remove('show'); }, 2500);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(installerUrl).then(showCopied).catch(mailtoFallback);
+        } else {
+          mailtoFallback();
+        }
+      });
+    });
+  })();
+</script>
+</body>
+</html>
