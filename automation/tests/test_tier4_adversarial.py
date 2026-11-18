@@ -315,8 +315,9 @@ class TestTamperedSettings:
             ctrl.connect_window(timeout=30)
             ctrl.navigate_to_tab("Plans")
             assert ctrl.add_blocked_app("notepad")      # one save
-            ctrl.navigate_to_tab("Today")
-            ctrl.select_shield("Sealed")                # and another, so a copy of the first exists
+            # And a second. The newest save exists only in the file about to
+            # be damaged, so the copy that comes back is the one before it.
+            assert ctrl.add_blocked_app("mspaint")
             time.sleep(1.0)
             ctrl.close_app()
 
