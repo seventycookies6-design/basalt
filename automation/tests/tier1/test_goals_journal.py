@@ -7,6 +7,7 @@ from datetime import date
 from pathlib import Path
 import pytest
 from config import SERVER_DIR
+from core.model_probe import probe
 from ._helpers import DAY, GOAL_MINUTES, GOAL_SPRINTS, Goal, defuse, escape_csv, escape_markdown, suggested_name
 
 
@@ -72,17 +73,51 @@ class TestDailyGoalSkips:
 
 
 class TestDailyGoalStreak:
-    """F15: the streak counts days that met the goal, and settles without a sprint."""
+    """
+    F15: the streak counts days that met the goal, and settles without a sprint.
+
+    Overhaul item 6 changed what a starting point means here. `settled` is the
+    last day Basalt looked at while that day was still open, so it is owed a
+    verdict the next day; `met_day=` that same day says it had already counted.
+    Five of these tests used to start from "settled yesterday, streak 3" with
+    nothing recorded for yesterday and still expect the streak to carry on,
+    which is the bug: yesterday was never judged. They now say yesterday
+    counted (`met_day`), and the cases where it did not are below and in
+    TestTheStreakBreaksOnAMissedDay.
+    """
+
+    YESTERDAY = DAY - timedelta(days=1)
 
     def test_meeting_the_goal_counts_the_day(self):
-        g = Goal(GOAL_SPRINTS, 1, [(DAY, 25, True)], settled=DAY - timedelta(days=1), streak=3)
+        g = Goal(GOAL_SPRINTS, 1, [(DAY, 25, True)],
+                 settled=self.YESTERDAY, met_day=self.YESTERDAY, streak=3)
         g.settle(DAY)
         assert g.streak == 4
 
     def test_falling_short_does_not_count_today_but_does_not_break_it_either(self):
-        g = Goal(GOAL_SPRINTS, 3, [(DAY, 25, True)], settled=DAY - timedelta(days=1), streak=3)
+        g = Goal(GOAL_SPRINTS, 3, [(DAY, 25, True)],
+                 settled=self.YESTERDAY, met_day=self.YESTERDAY, streak=3)
         g.settle(DAY)
         assert g.streak == 3, "today is not over; a short day so far must not break the streak"
+
+    def test_a_day_basalt_was_open_on_with_no_sprint_breaks_the_streak(self):
+        """Item 6: settled yesterday, nothing done yesterday. Yesterday is judged, not skipped over."""
+        g = Goal(GOAL_SPRINTS, 1, [], settled=self.YESTERDAY,
+                 met_day=DAY - timedelta(days=2), streak=5)
+        g.settle(DAY)
+        assert g.streak == 0
+
+    def test_a_day_is_not_judged_while_its_last_sprint_is_still_running(self):
+        """A sprint begun at 11:50pm is still running at midnight; the day it began is not over."""
+        g = Goal(sessions=[], settled=self.YESTERDAY, met_day=DAY - timedelta(days=2),
+                 streak=5, running_from=self.YESTERDAY)
+        g.settle(DAY)
+        assert g.streak == 5 and g.settled == self.YESTERDAY, "nothing is decided mid-sprint"
+        g.sessions.append((self.YESTERDAY, 25, True))
+        g.running_from = None
+        g.settle(DAY)
+        assert g.streak == 6, "the sprint counts for the day it started on"
+        assert g.settled == DAY
 
     def test_a_missed_yesterday_breaks_the_streak_with_no_sprint_to_notice(self):
         g = Goal(GOAL_SPRINTS, 1, [], settled=DAY - timedelta(days=3), streak=9)
@@ -91,7 +126,7 @@ class TestDailyGoalStreak:
 
     def test_a_skipped_day_holds_the_streak_without_adding_to_it(self):
         g = Goal(GOAL_SPRINTS, 1, [], skips=[DAY - timedelta(days=1)],
-                 settled=DAY - timedelta(days=2), streak=5)
+                 settled=DAY - timedelta(days=2), met_day=DAY - timedelta(days=2), streak=5)
         g.settle(DAY)
         assert g.streak == 5, "a day off keeps the streak; it is not a day of focus"
 
@@ -101,9 +136,11 @@ class TestDailyGoalStreak:
             "otherwise a two-minute sprint on a rest day spends the skip for nothing"
 
     def test_settling_twice_changes_nothing(self):
-        g = Goal(GOAL_SPRINTS, 1, [(DAY, 25, True)], settled=DAY - timedelta(days=1), streak=2)
+        g = Goal(GOAL_SPRINTS, 1, [(DAY, 25, True)],
+                 settled=self.YESTERDAY, met_day=self.YESTERDAY, streak=2)
         g.settle(DAY)
         first = g.streak
+        assert first == 3
         g.settle(DAY)
         assert g.streak == first, "settle runs on launch, at midnight and after every sprint"
 
@@ -113,7 +150,8 @@ class TestDailyGoalStreak:
         assert g.streak == 4, "a corrected clock must not silently destroy a streak"
 
     def test_without_a_goal_the_old_rule_still_applies(self):
-        g = Goal(sessions=[(DAY, 5, True)], settled=DAY - timedelta(days=1), streak=2)
+        g = Goal(sessions=[(DAY, 5, True)],
+                 settled=self.YESTERDAY, met_day=self.YESTERDAY, streak=2)
         g.settle(DAY)
         assert g.streak == 3, "no goal set: any completed sprint counts the day, as before"
 
@@ -155,6 +193,241 @@ class TestDailyGoalStreak:
         g.settle(DAY)
         assert g.streak == 11, "an upgrade must not recompute history that is not in Sessions"
         assert g.settled == DAY
+
+
+class TestTheStreakBreaksOnAMissedDay:
+    """
+    Overhaul item 6, against the real DailyGoal.Settle (ModelProbe).
+
+    The bug: Settle recorded "settled through today" on every launch and then
+    began its next walk on the day after, so the day it had only seen open was
+    never judged. Basalt starts with Windows, which made that every ordinary
+    missed day: streak 5 on Monday, nothing on Tuesday, still 5 on Wednesday
+    and 6 after Wednesday's sprint. A streak that only grows is not a streak.
+
+    Each test drives the rule the way the app does: "settle" is a launch, a
+    midnight rollover or any refresh; "sprint" records one; "note" is the call
+    a completed sprint makes; "restart" writes the settings out and reads them
+    back. Days are local calendar days, built inside the probe, so the answers
+    do not depend on this PC's time zone.
+    """
+
+    MON, TUE, WED, THU, FRI, SAT, SUN = (f"2026-09-{d}" for d in range(14, 21))
+    NEXT_MON = "2026-09-21"
+
+    @staticmethod
+    def run(steps, **settings):
+        return probe({"cmd": "streak-steps", "settings": settings, "steps": steps})
+
+    @classmethod
+    def five_through(cls, day):
+        """A streak of 5 whose last counted day is `day`, as the app leaves it that evening."""
+        stamp = f"{day}T00:00:00"
+        return {"CurrentStreak": 5, "StreakSettledDayLocal": stamp, "GoalMetDayLocal": stamp}
+
+    # ------------------------------------------------- the reported sequence
+
+    def test_a_day_with_basalt_running_and_no_sprint_breaks_the_streak(self):
+        answer = self.run([
+            {"op": "settle", "day": self.TUE},      # Tuesday: starts with Windows, no sprint
+            {"op": "settle", "day": self.TUE},      # ...and is looked at again that evening
+            {"op": "settle", "day": self.WED},      # Wednesday morning
+        ], **self.five_through(self.MON))
+        assert answer["streak"] == [5, 5, 0], \
+            "Tuesday is open while it lasts, and missed once it is over"
+        assert answer["settled"] == self.WED
+
+    def test_the_next_sprint_starts_again_from_one(self):
+        answer = self.run([
+            {"op": "settle", "day": self.TUE},
+            {"op": "settle", "day": self.WED},
+            {"op": "sprint", "day": self.WED},
+            {"op": "note", "day": self.WED},
+        ], **self.five_through(self.MON))
+        assert answer["final"] == 1, "it was reading 6 here"
+
+    def test_it_breaks_across_a_restart_too(self):
+        answer = self.run([
+            {"op": "settle", "day": self.TUE},
+            {"op": "restart"},
+            {"op": "settle", "day": self.TUE},
+            {"op": "restart"},
+            {"op": "settle", "day": self.WED},
+        ], **self.five_through(self.MON))
+        assert answer["final"] == 0
+
+    def test_a_missed_day_is_noticed_without_basalt_running_on_it(self):
+        """The PC was off on Tuesday: the walk goes from Monday straight to Wednesday."""
+        answer = self.run([{"op": "settle", "day": self.WED}], **self.five_through(self.MON))
+        assert answer["final"] == 0
+
+    def test_the_last_day_before_time_away_is_judged(self):
+        """
+        The same gap from the other side: open on Monday with no sprint, then
+        away. Monday used to be the day the walk stepped over.
+        """
+        answer = self.run([
+            {"op": "settle", "day": self.MON},
+            {"op": "settle", "day": self.MON},
+        ], **self.five_through("2026-09-13"))
+        assert answer["final"] == 5, "Monday is still open"
+        answer = self.run([
+            {"op": "settle", "day": self.MON},
+            {"op": "sprint", "day": self.FRI},
+            {"op": "settle", "day": self.FRI},
+        ], **self.five_through("2026-09-13"))
+        assert answer["streak"] == [5, 5, 1]
+
+    # ----------------------------------------------------- several missed days
+
+    def test_several_missed_days_end_it_once_and_today_can_start_a_new_one(self):
+        answer = self.run([
+            {"op": "settle", "day": self.TUE},
+            {"op": "settle", "day": self.WED},
+            {"op": "settle", "day": self.THU},
+            {"op": "settle", "day": self.SAT},      # Friday with the PC off
+            {"op": "sprint", "day": self.SAT},
+            {"op": "note", "day": self.SAT},
+        ], **self.five_through(self.MON))
+        assert answer["streak"] == [5, 0, 0, 0, 0, 1]
+
+    def test_a_good_day_in_the_middle_of_missed_ones_counts_from_there(self):
+        """Tuesday missed, Wednesday and Thursday done, all read for the first time on Friday."""
+        answer = self.run([
+            {"op": "sprint", "day": self.WED},
+            {"op": "sprint", "day": self.THU},
+            {"op": "settle", "day": self.FRI},
+        ], **self.five_through(self.MON))
+        assert answer["final"] == 2, "Tuesday ends the 5; Wednesday and Thursday make 2"
+
+    # --------------------------------------------------- a day that met the goal
+
+    def test_a_day_that_met_the_goal_carries_the_streak_on(self):
+        goal = {"DailyGoalKind": 2, "DailyGoalTarget": 2}      # two sprints a day
+        answer = self.run([
+            {"op": "settle", "day": self.TUE},
+            {"op": "sprint", "day": self.TUE},
+            {"op": "note", "day": self.TUE},
+            {"op": "sprint", "day": self.TUE},
+            {"op": "note", "day": self.TUE},
+            {"op": "settle", "day": self.WED},
+        ], **self.five_through(self.MON), **goal)
+        assert answer["streak"] == [5, 5, 5, 5, 6, 6]
+        assert answer["changed"][4] is True, "the sprint that meets the goal is the one that counts the day"
+
+    def test_a_day_that_fell_short_of_the_goal_breaks_it(self):
+        goal = {"DailyGoalKind": 2, "DailyGoalTarget": 2}
+        answer = self.run([
+            {"op": "settle", "day": self.TUE},
+            {"op": "sprint", "day": self.TUE},
+            {"op": "note", "day": self.TUE},
+            {"op": "settle", "day": self.WED},
+        ], **self.five_through(self.MON), **goal)
+        assert answer["streak"] == [5, 5, 5, 0], "one sprint of two is a missed day once it is over"
+
+    def test_a_minutes_goal_counts_minutes_from_a_sprint_ended_early(self):
+        goal = {"DailyGoalKind": 1, "DailyGoalTarget": 30}
+        answer = self.run([
+            {"op": "sprint", "day": self.TUE, "minutes": 31, "completed": False},
+            {"op": "settle", "day": self.TUE},
+            {"op": "settle", "day": self.WED},
+        ], **self.five_through(self.MON), **goal)
+        assert answer["final"] == 6
+
+    def test_a_counted_day_is_counted_once_however_often_it_is_looked_at(self):
+        steps = [{"op": "sprint", "day": self.TUE}, {"op": "note", "day": self.TUE}]
+        steps += [{"op": "settle", "day": self.TUE}] * 3
+        steps += [{"op": "restart"}, {"op": "settle", "day": self.WED}, {"op": "settle", "day": self.WED}]
+        answer = self.run(steps, **self.five_through(self.MON))
+        assert answer["final"] == 6, "once while it was open, and not again when it closed"
+
+    def test_a_goal_raised_overnight_does_not_take_back_a_day_that_counted(self):
+        answer = self.run([
+            {"op": "goal", "kind": "Sprints", "target": 1},
+            {"op": "sprint", "day": self.TUE},
+            {"op": "note", "day": self.TUE},
+            {"op": "goal", "kind": "Sprints", "target": 3},
+            {"op": "settle", "day": self.WED},
+        ], **self.five_through(self.MON))
+        assert answer["final"] == 6
+
+    def test_a_planned_day_off_holds_the_streak(self):
+        goal = {"DailyGoalKind": 2, "DailyGoalTarget": 1}
+        answer = self.run([
+            {"op": "settle", "day": self.TUE},
+            {"op": "skip", "day": self.TUE},
+            {"op": "settle", "day": self.WED},
+            {"op": "settle", "day": self.THU},
+        ], **self.five_through(self.MON), **goal)
+        assert answer["streak"] == [5, 5, 5, 0], \
+            "Tuesday off holds it at 5; Wednesday, with nothing done, ends it"
+
+    # ------------------------------------------------------------ no goal set
+
+    def test_with_no_goal_any_completed_sprint_counts_the_day(self):
+        answer = self.run([
+            {"op": "sprint", "day": self.TUE, "minutes": 5},
+            {"op": "note", "day": self.TUE},
+            {"op": "settle", "day": self.WED},
+        ], **self.five_through(self.MON))
+        assert answer["final"] == 6
+
+    def test_with_no_goal_a_sprint_ended_early_does_not(self):
+        answer = self.run([
+            {"op": "sprint", "day": self.TUE, "minutes": 20, "completed": False},
+            {"op": "settle", "day": self.TUE},
+            {"op": "settle", "day": self.WED},
+        ], **self.five_through(self.MON))
+        assert answer["streak"] == [5, 5, 0]
+
+    # ------------------------------------------------- today is not judged yet
+
+    def test_today_is_never_missed_while_it_lasts(self):
+        answer = self.run(
+            [{"op": "settle", "day": self.TUE}] * 4 + [{"op": "restart"}, {"op": "settle", "day": self.TUE}],
+            **self.five_through(self.MON))
+        assert set(answer["streak"]) == {5}
+
+    def test_only_the_first_settle_of_a_day_reports_a_change(self):
+        """The caller saves the settings file on a change; it must not save on every refresh."""
+        answer = self.run([{"op": "settle", "day": self.TUE}] * 3, **self.five_through(self.MON))
+        assert answer["changed"] == [True, False, False]
+
+    def test_a_first_run_takes_the_streak_as_given(self):
+        answer = self.run([{"op": "settle", "day": self.TUE}], CurrentStreak=11)
+        assert answer["final"] == 11 and answer["settled"] == self.TUE
+
+    def test_a_clock_put_back_judges_nothing(self):
+        answer = self.run([{"op": "settle", "day": self.MON}], **self.five_through(self.THU))
+        assert answer["final"] == 5 and answer["settled"] == self.THU
+
+    # ------------------------------------------------ a sprint across midnight
+
+    def test_a_sprint_running_at_midnight_does_not_cost_the_day_it_began_on(self):
+        """
+        Begun at 11:45pm on Tuesday, finished on Wednesday. At midnight the
+        sprint is not in the record yet; judging Tuesday then would end the
+        streak in the middle of the sprint that keeps it.
+        """
+        answer = self.run([
+            {"op": "settle", "day": self.TUE},
+            {"op": "start", "day": self.TUE},
+            {"op": "settle", "day": self.WED},                      # midnight, mid-sprint
+            {"op": "sprint", "day": self.TUE, "hour": 23.75},       # it finishes and is recorded
+            {"op": "note", "day": self.WED},
+            {"op": "stop"},
+            {"op": "settle", "day": self.WED},                      # the refresh that follows
+            {"op": "settle", "day": self.THU},                      # nothing on Wednesday itself
+        ], **self.five_through(self.MON))
+        assert answer["streak"] == [5, 5, 5, 5, 5, 5, 6, 0]
+
+    def test_a_sprint_running_at_midnight_does_not_excuse_the_days_before_it(self):
+        answer = self.run([
+            {"op": "start", "day": self.WED},
+            {"op": "settle", "day": self.THU},
+        ], **self.five_through(self.MON))
+        assert answer["final"] == 0, "Tuesday was still missed"
+        assert answer["settled"] == self.WED, "and Wednesday waits for its sprint"
 
 
 class TestDailyGoalSource:

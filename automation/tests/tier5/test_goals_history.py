@@ -97,8 +97,123 @@ class TestDailyGoalRegressions:
         model = self.MODEL.read_text(encoding="utf-8")
         settle = model.split("public static bool Settle", 1)
         assert len(settle) == 2
-        assert "if (day == date)" in settle[1][:1600], \
-            "the loop must treat today specially: it can add to the streak, never break it"
+        body = settle[1].split("\n    }", 1)[0]
+        # Overhaul item 6: the walk closes days strictly before today, and
+        # today goes through the counter that can only ever add.
+        assert "while (day < date" in body, \
+            "only days that are over are closed; today is not one of them"
+        assert "if (day == date) CountDayIfNewlyCounted(s, date);" in body, \
+            "today can add to the streak, never break it"
+        assert "CloseDay(s, date)" not in body
+
+
+class TestTheStreakJudgesTheDayItLastSaw:
+    """
+    Overhaul item 6. Settle wrote StreakSettledDayLocal = today on every
+    launch, while today was still open, and began its next walk at
+    settled.AddDays(1). So the day Basalt had last looked at was never given a
+    verdict: on a PC where Basalt starts with Windows, every missed day was
+    stepped over and the streak could only grow (streak 5 on Monday, nothing
+    on Tuesday, 6 after Wednesday's sprint).
+
+    The behaviour is pinned against the real C# in tier 1
+    (TestTheStreakBreaksOnAMissedDay, through ModelProbe). These read the
+    source, so they also run where the probe cannot, and the fixture below is
+    the shipped loop, to show the checks reject it.
+    """
+
+    MODEL = DESKTOP / "Models" / "DailyGoal.cs"
+
+    PRE_FIX_FIXTURE = (
+        "    public static bool Settle(AppSettings s, DateTime today)\n"
+        "    {\n"
+        "        var settled = s.StreakSettledDayLocal.Value.Date;\n"
+        "        for (var day = settled.AddDays(1); day <= date; day = day.AddDays(1))\n"
+        "        {\n"
+        "            var verdict = Judge(s, day);\n"
+        "            if (day == date)\n"
+        "            {\n"
+        "                CountDayIfNewlyCounted(s, date);\n"
+        "                break;\n"
+        "            }\n"
+        "            s.CurrentStreak = verdict switch\n"
+        "            {\n"
+        "                DayVerdict.Counted => s.CurrentStreak + 1,\n"
+        "                DayVerdict.Skipped => s.CurrentStreak,\n"
+        "                _ => 0,\n"
+        "            };\n"
+        "        }\n"
+        "        s.StreakSettledDayLocal = date;\n"
+        "        return true;\n"
+        "    }\n"
+    )
+
+    @staticmethod
+    def _settle(source: str) -> str:
+        body = source.split("public static bool Settle(AppSettings s, DateTime today)", 1)
+        assert len(body) == 2, "DailyGoal.Settle was not found; update this test"
+        return body[1].split("\n    }", 1)[0]
+
+    @staticmethod
+    def _walk_starts_at_the_settled_day(settle: str) -> bool:
+        return "var day = settled;" in settle and "settled.AddDays(1)" not in settle
+
+    def test_the_shipped_walk_is_rejected(self):
+        assert not self._walk_starts_at_the_settled_day(self._settle(self.PRE_FIX_FIXTURE))
+
+    def test_the_walk_starts_at_the_settled_day_not_the_day_after(self):
+        settle = self._settle(self.MODEL.read_text(encoding="utf-8"))
+        assert self._walk_starts_at_the_settled_day(settle), (
+            "the settled day was only ever seen while it was open; starting the walk on the "
+            "day after it means a missed day is never judged"
+        )
+
+    def test_a_day_that_already_counted_is_not_counted_again_when_it_closes(self):
+        """
+        The settled day can have joined the streak while it was open. Closing
+        it must not add it twice, nor take it back if the goal was raised since.
+        """
+        source = self.MODEL.read_text(encoding="utf-8")
+        close = source.split("private static void CloseDay(AppSettings s, DateTime day)", 1)
+        assert len(close) == 2, "DailyGoal must close a finished day in one place"
+        body = close[1].split("\n    }", 1)[0]
+        marker = body.find("if (s.GoalMetDayLocal?.Date == day) return;")
+        judged = body.find("Judge(s, day)")
+        assert marker != -1 and judged != -1 and marker < judged, (
+            "the once-per-day marker is read before the day is judged"
+        )
+        assert "_ => 0," in body, "a missed day ends the streak"
+
+    def test_the_settled_day_moves_with_each_day_closed(self):
+        """
+        "Exactly once": if the walk stops part of the way (a sprint still
+        running from that day), the days already closed must not be closed
+        again on the next call.
+        """
+        settle = self._settle(self.MODEL.read_text(encoding="utf-8"))
+        loop = settle.split("var day = settled;", 1)[1]
+        assert "CloseDay(s, day);" in loop
+        assert "s.StreakSettledDayLocal = day;" in loop, (
+            "Settle records the first day it has not closed, not always today"
+        )
+
+    def test_a_day_is_not_closed_while_a_sprint_begun_on_it_is_running(self):
+        """
+        A sprint started at 11:50pm is not in Sessions at midnight. Judging its
+        day then would end the streak in the middle of the sprint that keeps it.
+        """
+        source = self.MODEL.read_text(encoding="utf-8")
+        settle = self._settle(source)
+        assert "!SprintStillRunningFrom(s, day)" in settle
+        running = source.split("private static bool SprintStillRunningFrom(", 1)[1].split(";", 1)[0]
+        assert "s.ActiveSprint" in running and "StartedUtc.ToLocalTime().Date == day" in running
+
+    def test_the_rule_stays_pure(self):
+        """Settings and a date in, settings out: no clock, so a restart changes nothing."""
+        source = self.MODEL.read_text(encoding="utf-8")
+        for forbidden in ("DateTime.Now", "DateTime.UtcNow", "DateTime.Today", "File.",
+                          "SettingsService", "using System.Windows"):
+            assert forbidden not in source, f"DailyGoal must stay pure; it mentions {forbidden}"
 
 
 class TestStreakCountsADayItAlreadySettled:

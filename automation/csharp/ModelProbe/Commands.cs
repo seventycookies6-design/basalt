@@ -68,6 +68,7 @@ internal static class Commands
             "settings-unique-template-name" => SettingsUniqueTemplateName(request),
             "history-week" => HistoryWeek(request),
             "milestones" => MilestonesStep(request),
+            "streak-steps" => RecordCommands.StreakSteps(request),
             "apps-on-shield" => new JsonObject
             {
                 ["label"] = BlocklistCopy.AppsOnShield((int)request["n"]!),
