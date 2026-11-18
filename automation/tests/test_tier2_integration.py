@@ -265,6 +265,122 @@ class TestWebhook:
         assert row["status"] == "refunded", row
 
 
+def _signed_event(event: dict) -> dict:
+    """Sign an event the way Stripe does. Returns {"payload", "header"}."""
+    keys = load_stripe_keys()
+    script = f"""
+    const Stripe = require('stripe');
+    const payload = JSON.stringify({json.dumps(event)});
+    const header = Stripe.webhooks.generateTestHeaderString({{
+      payload, secret: {json.dumps(keys['webhook_secret'])} }});
+    console.log(JSON.stringify({{ payload, header }}));
+    """
+    result = subprocess.run([NODE_EXE, "-e", script], cwd=str(SERVER_DIR),
+                            capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr[:400]
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+def _deliver(server: str, signed: dict) -> requests.Response:
+    return requests.post(
+        f"{server}/webhook", data=signed["payload"].encode(),
+        headers={"Content-Type": "application/json",
+                 "Stripe-Signature": signed["header"]},
+        timeout=30)
+
+
+class TestFailedWebhookIsRetried:
+    """
+    Overhaul item 11a. The event id used to be claimed before the handler ran,
+    so a handler that threw answered 500 and Stripe's retry was then thrown
+    away as a duplicate: a buyer who had closed the tab got no licence and no
+    email. An event counts as seen only once its handler has finished.
+
+    The failure is a checkout.session.completed for a session Stripe does not
+    have, which makes the handler's own lookup throw.
+    """
+
+    @staticmethod
+    def _failing_event(event_id: str) -> dict:
+        return {
+            "id": event_id, "object": "event", "type": "checkout.session.completed",
+            "data": {"object": {"id": f"cs_test_missing_{uuid.uuid4().hex}",
+                                "object": "checkout.session"}},
+        }
+
+    @staticmethod
+    def _harmless_event(event_id: str) -> dict:
+        return {
+            "id": event_id, "object": "event", "type": "customer.subscription.updated",
+            "data": {"object": {"id": f"sub_retry_probe_{uuid.uuid4().hex[:12]}",
+                                "status": "active", "metadata": {},
+                                "items": {"data": []}}},
+        }
+
+    def test_a_failed_event_is_handled_again_when_it_is_sent_again(
+            self, server, needs_stripe, needs_webhook_secret):
+        event_id = f"evt_retry_{uuid.uuid4().hex[:16]}"
+        signed = _signed_event(self._failing_event(event_id))
+
+        first = _deliver(server, signed)
+        assert first.status_code == 500, \
+            f"the handler was expected to fail: {first.status_code} {first.text[:200]}"
+
+        second = _deliver(server, signed)
+        assert second.status_code == 500, (
+            "the retry of a failed event was not handled again: "
+            f"{second.status_code} {second.text[:200]}")
+        assert second.json().get("duplicate") is not True, \
+            "a failed event must not be remembered as already processed"
+
+    def test_a_failed_event_can_still_succeed_later(
+            self, server, needs_stripe, needs_webhook_secret):
+        """The same event id, once it can be handled, goes through and only then is on record."""
+        event_id = f"evt_retry_{uuid.uuid4().hex[:16]}"
+
+        failed = _deliver(server, _signed_event(self._failing_event(event_id)))
+        assert failed.status_code == 500, failed.text[:200]
+
+        retried = _deliver(server, _signed_event(self._harmless_event(event_id)))
+        assert retried.status_code == 200, retried.text[:200]
+        assert retried.json().get("duplicate") is not True, \
+            "the retry was discarded as a duplicate, so it was never handled"
+
+        replayed = _deliver(server, _signed_event(self._harmless_event(event_id)))
+        assert replayed.status_code == 200
+        assert replayed.json().get("duplicate") is True, \
+            "an event that succeeded must still be ignored when replayed"
+
+    def test_a_succeeded_event_replayed_is_still_ignored(self, server, needs_webhook_secret):
+        signed = _signed_event(self._harmless_event(f"evt_once_{uuid.uuid4().hex[:16]}"))
+
+        first = _deliver(server, signed)
+        if first.status_code == 503:
+            pytest.skip("Stripe secret key not configured on this server")
+        assert first.status_code == 200, first.text[:200]
+        assert first.json().get("duplicate") is not True
+
+        for _ in range(2):
+            again = _deliver(server, signed)
+            assert again.status_code == 200
+            assert again.json().get("duplicate") is True, "replay guard did not fire"
+
+    def test_the_event_is_recorded_after_the_handler_not_before(self):
+        """Static half, so the rule is checked even without Stripe keys."""
+        source = (Path(SERVER_DIR) / "server.js").read_text(encoding="utf-8")
+        webhook = source.split("app.post('/webhook'")[1].split("app.use((_req, res)")[0]
+
+        assert "claimEvent" not in webhook, \
+            "the event id is claimed before the handler runs again"
+        guard = webhook.index("db.eventHandled(event.id)")
+        handler = webhook.index("switch (event.type)")
+        record = webhook.index("db.recordEvent(event.id, event.type)")
+        # The signature check has a catch of its own; this is the handler's.
+        failure = webhook.index("catch (err)", handler)
+        assert guard < handler < record < failure, \
+            "an event must be recorded only after its handler has run, inside the try"
+
+
 # ============================================================ get-license
 
 class TestGetLicense:

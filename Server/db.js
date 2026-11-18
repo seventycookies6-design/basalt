@@ -143,7 +143,7 @@ const q = {
   markEmailed: db.prepare('UPDATE licenses SET license_email_sent_at = ? WHERE license_key = ?'),
   clearEmailed: db.prepare('UPDATE licenses SET license_email_sent_at = NULL WHERE license_key = ?'),
   seenEvent: db.prepare('SELECT event_id FROM webhook_events WHERE event_id = ?'),
-  recordEvent: db.prepare('INSERT INTO webhook_events (event_id, type, created_at) VALUES (?, ?, ?)'),
+  recordEvent: db.prepare('INSERT OR IGNORE INTO webhook_events (event_id, type, created_at) VALUES (?, ?, ?)'),
   stats: db.prepare(`
     SELECT status, COUNT(*) AS n FROM licenses GROUP BY status
   `),
@@ -246,12 +246,24 @@ module.exports = {
     q.markEmailed.run(now(), licenseKey);
   },
 
-  /** Idempotency guard: returns true the first time an event id is seen. */
-  claimEvent(eventId, type) {
-    if (!eventId) return true;
-    if (q.seenEvent.get(eventId)) return false;
+  /**
+   * Replay guard, in two halves on purpose.
+   *
+   * An event id used to be claimed before its handler ran. When the handler
+   * then threw (a Stripe timeout while fetching the session, say) the server
+   * answered 500, Stripe retried, and the retry was thrown away as a
+   * duplicate: the buyer got no licence row and no email. So an event is only
+   * recorded once it has been handled, and a failed one stays unrecorded for
+   * Stripe's retry to pick up.
+   */
+  eventHandled(eventId) {
+    return !!eventId && !!q.seenEvent.get(eventId);
+  },
+
+  /** Record an event as handled. Call only after its handler has succeeded. */
+  recordEvent(eventId, type) {
+    if (!eventId) return;
     q.recordEvent.run(eventId, type || 'unknown', now());
-    return true;
   },
 
   statusCounts() {
