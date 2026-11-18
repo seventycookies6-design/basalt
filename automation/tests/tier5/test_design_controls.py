@@ -1434,3 +1434,58 @@ class TestSetupPanelBlocklistStaysCurrent:
         # one that tells Today; without it the revision never moves.
         blocked = self.BLOCKED_VM.read_text(encoding="utf-8")
         assert blocked.count("_main.Today.RefreshProfileCaption();") >= 2
+
+
+# ============ a field that drew its padding twice (overhaul, item 1)
+
+class TestFieldPaddingIsAppliedOnce:
+    """
+    WPF hands a TextBox's Padding to PART_ContentHost by itself. The Field
+    template also put that Padding on the Grid around it as a Margin, so typed
+    text sat inside it twice: every field was 16 px too tall, the placeholder
+    (a sibling that got it once) sat above the typed text, and a 40 px field,
+    such as Today's plan, the journal line and the custom sprint length, kept
+    6 px to draw its text in. Seen in the running app as an unreadable sliver.
+    """
+
+    @staticmethod
+    def field() -> str:
+        theme = (Path(DESKTOP_DIR) / "Styles" / "Theme.xaml").read_text(encoding="utf-8")
+        return theme.split('<Style x:Key="Field"', 1)[1].split("</Style>", 1)[0]
+
+    def test_the_content_host_is_not_wrapped_in_the_padding_again(self):
+        block = self.field()
+        host = block.index('x:Name="PART_ContentHost"')
+        # The element that directly holds the content host: the nearest <Grid
+        # opened before it.
+        parent = block[block.rindex("<Grid", 0, host):host].split(">", 1)[0]
+        assert "TemplateBinding Padding" not in parent, (
+            "the Grid holding PART_ContentHost applies Padding as well as WPF: " + parent)
+
+    def test_a_field_is_the_height_of_a_button_with_room_for_a_line_of_text(self):
+        block = self.field()
+        assert '<Setter Property="MinHeight" Value="40"/>' in block
+        padding = re.search(r'<Setter Property="Padding" Value="(\d+),(\d+)"/>', block)
+        assert padding, "the Field's padding setter is gone"
+        vertical = int(padding.group(2))
+        # 40 - 2 (border) - twice the vertical padding must leave a 13 px
+        # line its 17 px line height.
+        assert 40 - 2 - 2 * vertical >= 17, f"vertical padding {vertical} clips a line in a 40 px field"
+
+    def test_the_placeholder_sits_on_the_typed_text(self):
+        block = self.field()
+        hint = re.search(r'<TextBlock x:Name="hint"[^>]*>', block, re.S).group(0)
+        assert 'VerticalAlignment="Center"' in hint, "a top-aligned placeholder sits above centred text"
+        wrapper = block[:block.index('<TextBlock x:Name="hint"')].rstrip().rsplit("<", 1)[1]
+        assert wrapper.startswith("Border") and "TemplateBinding Padding" in wrapper, (
+            "the placeholder takes the field's padding once, as typed text does")
+
+    def test_no_field_is_forced_shorter_than_the_style(self):
+        root = Path(DESKTOP_DIR)
+        offenders = []
+        for path in [root / "MainWindow.xaml", *sorted((root / "Views").glob("*.xaml"))]:
+            for box in re.findall(r"<TextBox\b[^>]*>", path.read_text(encoding="utf-8"), re.S):
+                height = re.search(r'\bHeight="(\d+)"', box)
+                if "StaticResource Field" in box and height and int(height.group(1)) < 40:
+                    offenders.append(f"{path.name}: Height={height.group(1)}")
+        assert not offenders, "fields shorter than 40 px clip their text:\n" + "\n".join(offenders)

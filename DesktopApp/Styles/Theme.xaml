@@ -776,7 +776,13 @@
         <Setter Property="Background" Value="{DynamicResource Well}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource WellEdge}"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="Padding" Value="12,8"/>
+        <!-- 40 high with 12 at the sides, as in the redesign's control table.
+             WPF hands a TextBox's Padding to PART_ContentHost by itself, so the
+             template must not add it a second time: doing both made every field
+             16 px too tall, sat the placeholder above the typed text, and left a
+             40 px field a 6 px sliver to draw its text in. -->
+        <Setter Property="Padding" Value="12,0"/>
+        <Setter Property="MinHeight" Value="40"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="Template">
             <Setter.Value>
@@ -786,19 +792,24 @@
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
                             CornerRadius="{StaticResource RadiusControl}">
-                        <Grid Margin="{TemplateBinding Padding}" VerticalAlignment="Center">
+                        <Grid>
                             <!-- An empty field shows its HelpText as a faint
                                  placeholder, so no box on screen is blank with no
                                  hint of what goes in it (#406). text-faint on the
                                  well over E2 measures 5.41:1 dark, 6.11:1 light
-                                 (§2). The 2 px lines it up with the text's own
-                                 inset. -->
-                            <TextBlock x:Name="hint" Margin="2,0,0,0" IsHitTestVisible="False"
-                                       Visibility="Collapsed" TextTrimming="CharacterEllipsis"
-                                       Foreground="{DynamicResource InkFaint}"
-                                       Text="{Binding (AutomationProperties.HelpText),
-                                              RelativeSource={RelativeSource TemplatedParent}}"/>
-                            <ScrollViewer x:Name="PART_ContentHost"/>
+                                 (§2). It takes the field's padding plus the 2 px
+                                 inset WPF gives typed text, so the two sit on the
+                                 same line and start at the same place. -->
+                            <Border Padding="{TemplateBinding Padding}" IsHitTestVisible="False">
+                                <TextBlock x:Name="hint" Margin="2,0,0,0" VerticalAlignment="Center"
+                                           Visibility="Collapsed" TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource InkFaint}"
+                                           Text="{Binding (AutomationProperties.HelpText),
+                                                  RelativeSource={RelativeSource TemplatedParent}}"/>
+                            </Border>
+                            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"
+                                          HorizontalScrollBarVisibility="Hidden"
+                                          VerticalScrollBarVisibility="Hidden"/>
                         </Grid>
                     </Border>
                     <Border x:Name="line" BorderBrush="{DynamicResource WellLine}" BorderThickness="0,0,0,1"
