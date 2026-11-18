@@ -16,7 +16,9 @@ Read this first when resuming. Then `git log --oneline origin/main..HEAD`.
 | `claudeAgent` | Keenan Claude | Primary. This thread, workflows, review, integration, core changes. |
 | `claudeAgent_miles_google` | Miles Google | Overflow. The only other Claude instance that can run child tasks. All `delegate_task` children go here, model `claude-fable-5-2`. |
 
-No usage data (windows / leftPercent / resetsAt) came back from the capabilities call, so there is nothing to re-check before delegating. Mark an account "out until reset" here if a child reports a rate limit.
+No usage data (windows / leftPercent / resetsAt) came back from the capabilities call, so there is nothing to re-check before delegating.
+
+**`claudeAgent_miles_google` is OUT for Fable 5.2 until about 2026-12-01.** All 7 research children failed within a second on 2026-11-18 16:05 UTC with "Fable 5.2 requires usage credits" / "usage limit reached, resets in 295h 55m". The brief allows only the same model on a Claude instance, so there is no overflow capacity: the 7 child threads were moved to `claudeAgent` (Keenan) with `t3_thread_configure` and continued with `t3_thread_send`. Until that reset (or until the owner allows a cheaper model on the Miles account), new parallel work runs on Keenan through Workflow/Agent, not `delegate_task`.
 
 ## Key decisions
 
@@ -41,17 +43,17 @@ No usage data (windows / leftPercent / resetsAt) came back from the capabilities
 
 ## Active child tasks
 
-Full task id = `node:delegated-task:command%3Amcp%3A70e859c3-bc48-4b3d-9594-260203e09de1%3Adelegate-task%3A<suffix>`.
+Research child threads (thread id = `thread:delegated-task:command%3Amcp%3A70e859c3-bc48-4b3d-9594-260203e09de1%3Adelegate-task%3A<suffix>`), all now on `claudeAgent` after the Miles Google failure:
 
-| Task id suffix | Instance | Scope (file it owns) | State |
-| --- | --- | --- | --- |
-| `86f61f91-0e99-47c9-900e-2d8a249f79e6` | claudeAgent_miles_google | `OVERHAUL/research/cold-turkey.md` | running |
-| `3364d013-ae24-46f8-a93c-172fb638884e` | claudeAgent_miles_google | `OVERHAUL/research/focusme.md` | running |
-| `c3b61495-7b5b-4e85-aab0-95b5546b03ce` | claudeAgent_miles_google | `OVERHAUL/research/freedom.md` | running |
-| `a4f0ecc9-2320-435b-8ef1-6ee563bdd9ae` | claudeAgent_miles_google | `OVERHAUL/research/focus-to-do.md` | running |
-| `e15e440c-4d6c-4021-b11a-5926b064f428` | claudeAgent_miles_google | `OVERHAUL/research/forest.md` | running |
-| `755c242a-7d01-4674-b9a0-62eedc4ec052` | claudeAgent_miles_google | `OVERHAUL/research/windows-focus-sessions.md` | running |
-| `765d799a-f7fb-4a1e-9d03-7850517e5646` | claudeAgent_miles_google | `OVERHAUL/research/user-voice.md` | running |
+| Thread suffix | Scope (file it owns) | State |
+| --- | --- | --- |
+| `86f61f91-0e99-47c9-900e-2d8a249f79e6` | `OVERHAUL/research/cold-turkey.md` | running (run 2) |
+| `3364d013-ae24-46f8-a93c-172fb638884e` | `OVERHAUL/research/focusme.md` | running (run 2) |
+| `c3b61495-7b5b-4e85-aab0-95b5546b03ce` | `OVERHAUL/research/freedom.md` | running (run 2) |
+| `a4f0ecc9-2320-435b-8ef1-6ee563bdd9ae` | `OVERHAUL/research/focus-to-do.md` | running (run 2) |
+| `e15e440c-4d6c-4021-b11a-5926b064f428` | `OVERHAUL/research/forest.md` | running (run 2) |
+| `755c242a-7d01-4674-b9a0-62eedc4ec052` | `OVERHAUL/research/windows-focus-sessions.md` | running (run 2) |
+| `765d799a-f7fb-4a1e-9d03-7850517e5646` | `OVERHAUL/research/user-voice.md` | running (run 2) |
 
 Research children write one file each and do not commit; the lead commits their files.
 
