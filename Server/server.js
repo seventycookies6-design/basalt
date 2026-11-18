@@ -973,6 +973,9 @@ app.post('/create-portal-session', limiter.middleware('create-portal-session'), 
   }
 });
 
+/** Event ids whose handler is running right now, in this process. */
+const eventsInFlight = new Set();
+
 app.post('/webhook', async (req, res) => {
   if (!stripe) {
     return res.status(503).json({ error: 'stripe_not_configured' });
@@ -989,10 +992,23 @@ app.post('/webhook', async (req, res) => {
     return res.status(400).send(`Webhook Error: ${err.message}`);
   }
 
-  if (!db.claimEvent(event.id, event.type)) {
+  // Replay guard. Only an event whose handler finished is on record (see
+  // db.eventHandled), so a delivery that failed is processed again when Stripe
+  // retries it, and one that succeeded is ignored however often it is replayed.
+  if (db.eventHandled(event.id)) {
     log(`webhook ${event.type} ${event.id} already processed`);
     return res.json({ received: true, duplicate: true });
   }
+
+  // The same event arriving while its first delivery is still being handled:
+  // neither run it twice at once nor call it done. A non-2xx makes Stripe send
+  // it again later, by which time the first delivery has succeeded (and this
+  // one is a duplicate) or failed (and this one gets its turn).
+  if (event.id && eventsInFlight.has(event.id)) {
+    log(`webhook ${event.type} ${event.id} is still being handled`);
+    return res.status(409).json({ error: 'event_in_progress' });
+  }
+  if (event.id) eventsInFlight.add(event.id);
 
   try {
     switch (event.type) {
@@ -1051,10 +1067,17 @@ app.post('/webhook', async (req, res) => {
       default:
         log(`webhook ignored event type ${event.type}`);
     }
+
+    // Handled. From here on a replay of this event id is a duplicate.
+    db.recordEvent(event.id, event.type);
   } catch (err) {
     log(`webhook handler error for ${event.type}: ${err.message}`);
-    // 500 asks Stripe to retry; the event id guard makes that safe.
+    // 500 asks Stripe to retry. Nothing was recorded for this event id, so the
+    // retry runs the handler again instead of being discarded as a duplicate.
+    // The handlers are idempotent, so a retry after a partial run is safe.
     return res.status(500).json({ error: 'handler_failed', message: err.message });
+  } finally {
+    if (event.id) eventsInFlight.delete(event.id);
   }
 
   res.json({ received: true });
