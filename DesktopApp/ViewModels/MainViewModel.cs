@@ -7,7 +7,14 @@ using FlowShield.Services;
 
 namespace FlowShield.ViewModels;
 
-public enum AppPage { Today, History, BlockedApps, SleepBlocking, Settings }
+/// <summary>
+/// The pages, in the sidebar's order (#433): Plans replaced Blocked Apps and
+/// Schedule, so Ctrl+1..4 follow Today, Plans, History and Settings.
+/// </summary>
+public enum AppPage { Today, Plans, History, Settings }
+
+/// <summary>The three sections of Plans, which a link can open the page at.</summary>
+public enum PlansSection { Blocklists, Schedules, Templates }
 
 public class MainViewModel : ViewModelBase
 {
@@ -66,6 +73,11 @@ public class MainViewModel : ViewModelBase
         NavigateCommand = new RelayCommand(p =>
         {
             if (p is AppPage page) CurrentPage = page;
+            else if (p is PlansSection section) OpenPlans(section);
+            // The pages Plans replaced (#433) still answer to their old names,
+            // so a link or a script that asks for them lands in the right section.
+            else if (p is "BlockedApps") OpenPlans(PlansSection.Blocklists);
+            else if (p is "SleepBlocking" or "Schedule") OpenPlans(PlansSection.Schedules);
             else if (p is string s && Enum.TryParse<AppPage>(s, out var parsed)) CurrentPage = parsed;
         });
 
@@ -94,6 +106,7 @@ public class MainViewModel : ViewModelBase
         Scheduler.Action += (_, action) => OnScheduleAction(action);
         Scheduler.Ticked += (_, now) => Today.DropStaleHeadsUp(now);
         Scheduler.Ticked += (_, now) => Today.RefreshStatsOnNewDay(now);
+        Scheduler.Ticked += (_, now) => Today.RefreshNow(now);
         Scheduler.Start();
         Schedule.TemplatesChanged += (_, _) => Today.RefreshTemplates();
         Schedule.TemplatesChanged += (_, _) => RebuildJumpList();
@@ -120,7 +133,7 @@ public class MainViewModel : ViewModelBase
     public BlockedAppsViewModel BlockedApps { get; }
     public SleepBlockingViewModel SleepBlocking { get; }
 
-    /// <summary>The Schedule page (F6), which holds the sleep window as well.</summary>
+    /// <summary>Plans' schedules and templates (F6, #433), with the sleep window's row.</summary>
     public ScheduleViewModel Schedule { get; }
 
     /// <summary>Runs the schedules (F6); what it raises arrives in <see cref="OnScheduleAction"/>.</summary>
@@ -139,6 +152,19 @@ public class MainViewModel : ViewModelBase
     public bool IsPro => Settings.IsPro;
     public bool IsNotPro => !Settings.IsPro;
 
+    /// <summary>
+    /// The rail's Buy button: not bought, and no sprint running (#431). A
+    /// sprint's screen is the time left and the shield (Part A, "One thing
+    /// matters at a time"), so Buy steps out of the way until it ends.
+    /// It also steps aside where the page has its own Buy (#434): Settings'
+    /// license card and the lock screen. The round-one audit found two Buy
+    /// buttons on one screen; each screen now has one.
+    /// </summary>
+    public bool BuyVisible => IsNotPro && !Today.IsRunning && !PageHasItsOwnBuy;
+
+    /// <summary>Settings' license card or the lock screen is showing, each with its own Buy (#434).</summary>
+    private bool PageHasItsOwnBuy => IsSettingsPage || ShowLockScreen;
+
     /// <summary>Every feature is usable: bought, or inside the free trial.</summary>
     public bool HasAccess => Settings.HasAccessAt(DateTime.UtcNow);
 
@@ -155,7 +181,11 @@ public class MainViewModel : ViewModelBase
     public bool ShowLockScreen => IsLocked && !IsFocusInProgress && !Today.JournalPromptVisible;
 
     /// <summary>Re-evaluates the lock overlay when focus or its summary prompt starts or ends.</summary>
-    public void RefreshLockScreen() => Raise(nameof(ShowLockScreen));
+    public void RefreshLockScreen()
+    {
+        Raise(nameof(ShowLockScreen));
+        Raise(nameof(BuyVisible));
+    }
 
     public bool IsTrial => !IsPro && HasAccess;
 
@@ -371,11 +401,15 @@ public class MainViewModel : ViewModelBase
 
             Raise(nameof(IsTodayPage));
             Raise(nameof(IsHistoryPage));
-            Raise(nameof(IsBlockedAppsPage));
-            Raise(nameof(IsSleepBlockingPage));
+            Raise(nameof(IsPlansPage));
             Raise(nameof(IsSettingsPage));
+            Raise(nameof(BuyVisible));
             Raise(nameof(CurrentPageTitle));
             Raise(nameof(CurrentPageSubtitle));
+            Raise(nameof(CurrentPageSubtitleVisible));
+
+            // The setup panel belongs to Today; leaving the page closes it.
+            Today.CloseSprintOptions();
 
             // Refresh the page being entered so it never shows stale state.
             switch (value)
@@ -384,8 +418,8 @@ public class MainViewModel : ViewModelBase
                 // Sprints happen on another page, so History would otherwise
                 // show whatever was true when the app started (F16).
                 case AppPage.History: History.Refresh(); break;
-                case AppPage.BlockedApps: BlockedApps.RefreshStatus(); break;
-                case AppPage.SleepBlocking:
+                case AppPage.Plans:
+                    BlockedApps.RefreshStatus();
                     SleepBlocking.RefreshStatus();
                     Schedule.Refresh();
                     break;
@@ -400,29 +434,47 @@ public class MainViewModel : ViewModelBase
         }
     }
 
+    /// <summary>
+    /// Raised when something asks for a section of Plans: Today's "Edit
+    /// schedules", "Edit templates" and the setup panel's "Edit blocklists".
+    /// PlansView scrolls that section into view.
+    /// </summary>
+    public event EventHandler<PlansSection>? PlansSectionRequested;
+
+    /// <summary>Opens Plans at one of its sections.</summary>
+    public void OpenPlans(PlansSection section)
+    {
+        CurrentPage = AppPage.Plans;
+        PlansSectionRequested?.Invoke(this, section);
+    }
+
     public bool IsTodayPage => CurrentPage == AppPage.Today;
     public bool IsHistoryPage => CurrentPage == AppPage.History;
-    public bool IsBlockedAppsPage => CurrentPage == AppPage.BlockedApps;
-    public bool IsSleepBlockingPage => CurrentPage == AppPage.SleepBlocking;
+    public bool IsPlansPage => CurrentPage == AppPage.Plans;
     public bool IsSettingsPage => CurrentPage == AppPage.Settings;
 
     public string CurrentPageTitle => CurrentPage switch
     {
         AppPage.Today => "Today",
         AppPage.History => "History",
-        AppPage.BlockedApps => "Blocked Apps",
-        AppPage.SleepBlocking => "Schedule",
+        AppPage.Plans => "Plans",
         _ => "Settings",
     };
 
     public string CurrentPageSubtitle => CurrentPage switch
     {
-        AppPage.Today => "Start a sprint and let the shield hold the line.",
-        AppPage.History => "Your week, and every sprint you have run.",
-        AppPage.BlockedApps => "What the shield closes while you're working.",
-        AppPage.SleepBlocking => "Templates that start by themselves, and your nightly window.",
-        _ => "License, startup and enforcement preferences.",
+        AppPage.Today => "",
+        AppPage.History => "",
+        AppPage.Plans => "",
+        _ => "",
     };
+
+    /// <summary>
+    /// Today has no subtitle since #431, Plans none since #433, and History
+    /// and Settings none since #434: each page's sections say what they are
+    /// for in their own headers. Kept, empty, so a page can have one again.
+    /// </summary>
+    public bool CurrentPageSubtitleVisible => CurrentPageSubtitle.Length > 0;
 
     public string TierBadge =>
         IsPro ? "PURCHASED"
@@ -437,9 +489,27 @@ public class MainViewModel : ViewModelBase
     public string TierBadgeDotKey =>
         IsPro ? "Green" : IsTrial ? "Primary" : "Amber";
 
+    /// <summary>
+    /// The lock screen's paragraph (#434). The round-one audit found "Buy
+    /// Basalt once for $4.99 to keep using it" twice and "Already bought it?"
+    /// twice on that screen, and nothing about records or the refund. Each is
+    /// said once now: the price, that it is one purchase, and the 14-day
+    /// refund here (legal.html, Refund Policy: "email us within 14 days of
+    /// your purchase and we will refund it in full"); "Already bought it?"
+    /// only as the key field's label; the headline says the trial ended.
+    /// </summary>
     public string TrialEndedText =>
-        "Your 7-day free trial has ended. Buy Basalt once for $4.99 to keep using it — "
-        + "no subscription. Already bought it? Enter your license key below.";
+        "Buy Basalt once for $4.99 to keep using it. It is a one-time purchase, not a "
+        + "subscription, and if it isn't what you wanted you can ask for a full refund "
+        + "within 14 days.";
+
+    /// <summary>
+    /// True because nothing is deleted when the trial ends: only Settings →
+    /// Delete everything removes them (DataPrivacyService), and legal.html's
+    /// "What stays on your computer" says they are stored locally.
+    /// </summary>
+    public string TrialEndedRecordsText =>
+        "Nothing is deleted. Your sprints, journal and blocklists stay on this PC.";
 
     // ---------------------------------------------------------------- toast
 
@@ -551,6 +621,7 @@ public class MainViewModel : ViewModelBase
 
         Raise(nameof(IsPro));
         Raise(nameof(IsNotPro));
+        Raise(nameof(BuyVisible));
         Raise(nameof(HasAccess));
         Raise(nameof(IsLocked));
         Raise(nameof(ShowLockScreen));
@@ -708,6 +779,7 @@ public class MainViewModel : ViewModelBase
         SettingsPage?.RefreshUpdateState();
         Raise(nameof(IsSprintRunning));
         Raise(nameof(IsFocusInProgress));
+        Raise(nameof(BuyVisible));
         Raise(nameof(ShowLockScreen));
         BlockedApps.RefreshStatus();
 
@@ -729,12 +801,14 @@ public class MainViewModel : ViewModelBase
     /// <remarks>
     /// <c>IsWebsite</c> (F10 interim): the name is a site seen in a browser's
     /// title, so the notice offers no Close: closing the browser would close
-    /// every tab. <c>Remaining</c> is read again every second while the
-    /// notice is up, so its "minutes left" counts down (#347).
+    /// every tab. <c>Remaining</c> and <c>RingRemaining</c> are read again
+    /// every second while the notice is up, so its ring counts down (#347).
+    /// <c>Plan</c> is the headline (#432), empty when none was typed, and
+    /// <c>TryNumber</c> decides whether the try count shows.
     /// </remarks>
     public sealed record SoftOverlayRequest(
-        string DisplayName, string Sentence, Func<TimeSpan> Remaining, IntPtr Window,
-        string Intention, string TryLine, TimeSpan AllowWait, bool IsWebsite = false);
+        string DisplayName, string Sentence, Func<TimeSpan> Remaining, Func<double> RingRemaining,
+        IntPtr Window, string Plan, int TryNumber, TimeSpan AllowWait, bool IsWebsite = false);
 
     /// <summary>Show the Soft notice for a blocked app that has just come to the front.</summary>
     public event EventHandler<SoftOverlayRequest>? SoftOverlayRequested;
@@ -807,11 +881,12 @@ public class MainViewModel : ViewModelBase
             // ShouldShow has just counted this notice, so Tries is its own try number.
             SoftOverlayRequested?.Invoke(this, new SoftOverlayRequest(
                 e.DisplayName,
-                SoftOverlayCopy.Sentence(e.DisplayName, Today.EndsAtUtc.ToLocalTime(), _softOverlay.Tries),
+                SoftOverlayCopy.Sentence(e.DisplayName, Today.EndsAtUtc.ToLocalTime()),
                 () => Today.Remaining,
+                () => 1 - Today.Progress,
                 e.Window,
-                SoftOverlayCopy.Intention(Today.IntentionDisplayText),
-                SoftOverlayCopy.TryLine(_softOverlay.Tries),
+                SoftOverlayCopy.Plan(Today.IntentionDisplayText),
+                _softOverlay.Tries,
                 SoftOverlayPolicy.AllowWait(_softOverlay.Tries),
                 e.IsWebsite));
         });

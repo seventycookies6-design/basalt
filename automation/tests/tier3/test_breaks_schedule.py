@@ -90,8 +90,10 @@ class TestBreaksAndCycles:
             "a completed sprint must offer a break"
         assert cycle_app.text_of("BreakPanelTitle") == "Take a break"
         assert "5 minutes" in cycle_app.text_of("BreakPanelText")
-        for control in ("StartBreakButton", "SkipBreakButton", "StartNextSprintButton"):
+        for control in ("StartBreakButton", "StartNextSprintButton"):
             assert cycle_app.exists(control, timeout=3), f"{control} is missing from the card"
+        # #431: no Skip break on the offer; starting the next sprint is the skip.
+        assert not cycle_app.exists("SkipBreakButton", timeout=1), "the offer has no Skip break"
 
     def test_a_sprint_ended_early_offers_no_break(self, fresh_app):
         """A normal 15-minute sprint, ended by hand after its grace period."""
@@ -101,7 +103,7 @@ class TestBreaksAndCycles:
         fresh_app.stop_sprint()
         time.sleep(1.0)
 
-        assert fresh_app.exists("SummaryTitle", timeout=5), "the summary card should be up"
+        assert fresh_app.exists("SummaryMinutesValue", timeout=5), "the end of the sprint should be up"
         assert not fresh_app.exists("StartBreakButton", timeout=2), \
             "ending early must not be rewarded with a break"
 
@@ -217,14 +219,19 @@ class TestBreaksAndCycles:
         assert cycle_app.exists("StartBreakButton", timeout=20)
 
         momentum_before = cycle_app.text_of("MomentumValue")
-        minutes_before = cycle_app.text_of("FocusMinutesValue")
+        cycle_app.click("SaveJournalButton")          # Today's facts show once the note is done
+        today_before = cycle_app.text_of("TodayFactsText")
 
+        # #431: no Skip break on the offer, so the break is taken and cut
+        # short with End break, the same free path the old Skip took mid-break.
+        cycle_app.click("StartBreakButton")
+        assert cycle_app.exists("SkipBreakButton", timeout=3), "End break shows while a break runs"
         cycle_app.click("SkipBreakButton")
         time.sleep(1.0)
 
         assert cycle_app.text_of("MomentumValue") == momentum_before, \
-            "skipping a break must not change momentum"
-        assert cycle_app.text_of("FocusMinutesValue") == minutes_before, \
+            "a break must not change momentum"
+        assert cycle_app.text_of("TodayFactsText") == today_before, \
             "a break is not focus time"
 
 
@@ -245,7 +252,7 @@ class TestSchedulePage:
 
     def test_adding_a_schedule_saves_it(self, fresh_app):
         fresh_app.navigate_to_tab("Schedule")
-        assert fresh_app.text_of("ScheduleNextUpText") == "No schedules yet"
+        assert fresh_app.text_of("ScheduleNextUpText") == "No other schedules yet"
         fresh_app.add_schedule("Homework evening", ["Mon", "Tue", "Wed", "Thu"], "17:00")
         schedules = verify.wait_for_settings(lambda st: len(st["Schedules"]) == 1,
                                              what="the new schedule")["Schedules"]
@@ -255,7 +262,7 @@ class TestSchedulePage:
         assert template["Name"] == "Homework evening"
         assert "Mon–Thu" in fresh_app.text_of(f"ScheduleRow_{s['Id']}")
         next_up = fresh_app.text_of("ScheduleNextUpText")
-        assert next_up.startswith("Next: ") and next_up.endswith("17:00 · Homework evening"), next_up
+        assert next_up.startswith("Next: ") and next_up.endswith("17:00, Homework evening"), next_up
 
     def test_save_is_refused_without_a_day(self, fresh_app):
         fresh_app.navigate_to_tab("Schedule")
@@ -318,6 +325,11 @@ class TestSchedulePage:
                                           what="the new schedule")["Schedules"]
         schedule_id = before[0]["Id"]
         assert before[0]["Enabled"] is True
+        # Delete is inside the schedule's editor since Plans (#433). Open it
+        # now: Edit is refused once the sprint is Sealed, and the editor stays
+        # open across it, which is the reachable path this test probes.
+        fresh_app.click(f"EditSchedule_{schedule_id}")
+        assert fresh_app.exists(f"DeleteSchedule_{schedule_id}", timeout=3)
 
         fresh_app.navigate_to_tab("Today")
         fresh_app.select_shield("Sealed")
@@ -354,6 +366,7 @@ class TestSchedulePage:
     def test_deleting_a_template_deletes_its_schedules_after_a_confirmation(self, fresh_app):
         fresh_app.navigate_to_tab("Schedule")
         fresh_app.add_schedule("Exam prep", ["Sat"], "09:00")
+        fresh_app.click("EditTemplate_Exam prep")       # Delete is in the editor (#433)
         fresh_app.click("DeleteTemplate_Exam prep")
         assert "1 schedule" in (fresh_app.accept_dialog() or ""), \
             "the confirmation names what goes with it"
@@ -363,6 +376,7 @@ class TestSchedulePage:
 
     def test_restore_brings_back_a_deleted_built_in(self, fresh_app):
         fresh_app.navigate_to_tab("Schedule")
+        fresh_app.click("EditTemplate_Light study")     # Delete is in the editor (#433)
         fresh_app.click("DeleteTemplate_Light study")
         assert fresh_app.accept_dialog() is not None, "deleting a template asks first"
         assert not fresh_app.exists("TemplateRow_Light study", timeout=1.5)
@@ -408,8 +422,8 @@ class TestSchedulePage:
         fresh_app.navigate_to_tab("Schedule")
         fresh_app.click("NewTemplateButton")
         # The labels say the same limits Save checks, built from one set of constants.
-        assert fresh_app.text_of("TemplateMinutesLabel") == "SPRINT MINUTES (5–240)"
-        assert fresh_app.text_of("TemplateBreakLabel") == "BREAK MINUTES (1–60)"
+        assert fresh_app.text_of("TemplateMinutesLabel") == "Sprint minutes (5–240)"
+        assert fresh_app.text_of("TemplateBreakLabel") == "Break minutes (1–60)"
         fresh_app.set_text("TemplateNameInput", "Marathon")
         fresh_app.set_text("TemplateMinutesInput", "300")
         fresh_app.click("SaveTemplateButton")
@@ -445,8 +459,11 @@ class TestSchedulePage:
         fresh_app.wait_out_grace_period()
         try:
             fresh_app.navigate_to_tab("Schedule")
-            for auto_id in ("AddScheduleButton", "NewTemplateButton", "RestoreTemplatesButton",
-                            "EditTemplate_Exam prep", "DeleteTemplate_Exam prep"):
+            # Since Plans (#433) Delete is inside the editor Edit opens, and
+            # Restore is in the ⋯ menu, so Edit and ⋯ are what a Sealed sprint
+            # must lock.
+            for auto_id in ("AddScheduleButton", "NewTemplateButton", "TemplatesMoreButton",
+                            "EditTemplate_Exam prep"):
                 # is_control_enabled says False for a control it can't find,
                 # so prove it is there first.
                 assert fresh_app.exists(auto_id, timeout=3), auto_id
@@ -459,20 +476,33 @@ class TestSchedulePage:
 
     def test_the_mouse_wheel_scrolls_the_page_over_the_sleep_window(self, fresh_app):
         """
-        The embedded sleep view keeps its own ScrollViewer. Inside this page it
-        has nothing to scroll, but WPF still marks every wheel turn over it as
-        handled, so the page would stop moving under the pointer.
+        The sleep window's settings once kept a ScrollViewer of their own,
+        which had nothing to scroll inside the page but still marked every
+        wheel turn over it as handled, so the page stopped moving under the
+        pointer. Since Plans (#433) they open under the sleep-blocking row and
+        have no ScrollViewer; a turn over them must still move the page.
         """
+        import ctypes
         import pywinauto.mouse as mouse
 
+        # A short window, so the page has something to scroll.
+        scale = ctypes.windll.user32.GetDpiForWindow(fresh_app.window.handle) / 96
+        fresh_app.window.wrapper_object().iface_transform.Resize(800 * scale, 540 * scale)
         fresh_app.navigate_to_tab("Schedule")
-        # To the foot of the page through the Scroll pattern, which doesn't
-        # depend on what is under the pointer; the sleep window is last.
-        fresh_app.element("SchedulePageScroll").iface_scroll.SetScrollPercent(-1, 100)
-        time.sleep(0.6)
+        fresh_app.open_sleep_editor()
+        scroll = fresh_app.element("PlansPageScroll").iface_scroll
+        assert scroll.CurrentVerticallyScrollable, "a 540 px window should make Plans scroll"
+        # Bring the sleep window's Save near the bottom of the view, with page
+        # above it to scroll back to.
         window = fresh_app.window.rectangle()
-        before = fresh_app.element("SaveSleepWindowButton").rectangle()
+        for percent in range(100, -1, -5):
+            scroll.SetScrollPercent(-1, percent)
+            time.sleep(0.15)
+            before = fresh_app.element("SaveSleepWindowButton").rectangle()
+            if window.top < before.top and before.bottom < window.bottom:
+                break
         assert window.top < before.top < window.bottom, "the sleep window's Save is on screen"
+        assert scroll.CurrentVerticalScrollPercent > 0, "there is page above to scroll back to"
 
         # One turn up with the pointer on the sleep window's own button.
         mouse.scroll(coords=((before.left + before.right) // 2, (before.top + before.bottom) // 2),
@@ -480,7 +510,6 @@ class TestSchedulePage:
         time.sleep(0.6)
         after = fresh_app.element("SaveSleepWindowButton").rectangle()
         assert after.top > before.top, "a wheel turn over the sleep window must scroll the page"
-
 
 # ============================ scheduled sprints and Today's chips (F6, PR C)
 
@@ -536,7 +565,7 @@ class TestScheduledSprints:
     def _wait_for_sprint(app, timeout: float = 40) -> bool:
         deadline = time.time() + timeout
         while time.time() < deadline:
-            if "Shield" in app.session_state():
+            if "holding" in app.session_state():
                 return True
             time.sleep(0.5)
         return False
@@ -595,7 +624,7 @@ class TestScheduledSprints:
         # Past the start and its on-time window: nothing started.
         self._wait_past_the_start(at)
         assert verify.read_settings().get("ActiveSprint") is None
-        assert "Shield" not in schedule_app.session_state()
+        assert "holding" not in schedule_app.session_state()
 
     def test_the_heads_up_names_the_app_it_will_close_and_stands_in_for_the_question(
             self, schedule_app, tmp_path):
@@ -703,7 +732,7 @@ class TestScheduledSprints:
         seen = len(self._log_lines(schedule_app))
         assert stopped_at < at, f"the sprint ended after the start; too slow for the {self.LEAD_SECONDS}-second lead"
         ended_by = time.time() + 5
-        while "Shield" in schedule_app.session_state():
+        while "holding" in schedule_app.session_state():
             assert time.time() < ended_by, "the Stop press did not end the sprint"
             time.sleep(0.2)
 
@@ -717,7 +746,7 @@ class TestScheduledSprints:
         # Past the start and its on-time window: offered, not started.
         self._wait_past_the_start(at)
         assert verify.read_settings().get("ActiveSprint") is None
-        assert "Shield" not in schedule_app.session_state()
+        assert "holding" not in schedule_app.session_state()
         assert schedule_app.exists("HeadsUpStartNowButton", timeout=0.5), "the offer stays up"
         assert self._start_notices_since(schedule_app, seen, "ScheduledSprint") == ["ScheduledSprint"], \
             "the offer is announced once, and no start is"
@@ -739,38 +768,40 @@ class TestScheduledSprints:
         settings = verify.wait_for_settings(lambda st: st["CycleSprints"] == 3, what="the template's cycle")
         assert settings["CycleSprints"] == 3
 
-    def test_the_sprint_options_are_folded_until_change(self, fresh_app):
+    def test_the_sprint_options_are_in_the_setup_panel_until_set_up(self, fresh_app):
         """
-        #147: idle, Today is the timer, the templates and Start sprint. The
-        pickers sit behind one summary line, and a template chip updates the
-        line without opening them. Looked up by element() directly, which
-        does not go through the driver's unfolding.
+        #147, moved into the setup panel by #431: idle, Today is the ring, the
+        shield level, the plan and Start sprint. Length, cycle and blocklist
+        sit in the panel behind Set up, and a template card updates the summary
+        without opening it. Looked up by element() directly, which does not go
+        through the driver's opening of the panel.
         """
         fresh_app.navigate_to_tab("Today")
         toggle = fresh_app.element("SprintOptionsToggle", timeout=3)
-        assert toggle.window_text() == "Change sprint options"
+        assert toggle.window_text() == "Set up this sprint"
         assert self._shown_without_unfolding(fresh_app, "SprintLength_25") is False, \
-            "the length picker is folded away by default"
+            "the length picker is in the closed panel by default"
+        assert self._shown_without_unfolding(fresh_app, "Shield_Firm") is True, \
+            "the shield level stays on Today, next to Start"
 
         fresh_app.click("TemplateChip_Homework evening")
-        assert fresh_app.text_of("SprintOptionsSummary") == \
-            "45 min · Firm shield · 3 sprints with breaks"
-        assert self._shown_without_unfolding(fresh_app, "Shield_Firm") is False, \
-            "a template fills the choices in without unfolding them"
+        assert fresh_app.text_of("SprintOptionsSummary") == "Three 45-minute sprints with breaks"
+        assert self._shown_without_unfolding(fresh_app, "Cycle_3") is False, \
+            "a template fills the choices in without opening the panel"
 
         fresh_app.click("SprintOptionsToggle")
-        assert self._shown_without_unfolding(fresh_app, "Shield_Firm") is True
-        assert fresh_app.element("SprintOptionsToggle").window_text() == "Hide sprint options"
+        assert self._shown_without_unfolding(fresh_app, "Cycle_3") is True
+        assert fresh_app.element("SprintOptionsToggle").window_text() == "Close sprint setup"
 
-        fresh_app.click("SprintOptionsToggle")
-        assert self._shown_without_unfolding(fresh_app, "Shield_Firm") is False
+        fresh_app.click("SetupPanelDone")
+        assert self._shown_without_unfolding(fresh_app, "Cycle_3") is False
 
     def test_the_sprint_options_hide_while_a_sprint_runs(self, fresh_app):
         fresh_app.navigate_to_tab("Today")
-        fresh_app.click("SprintOptionsToggle")
         fresh_app.start_sprint()
         fresh_app.wait_until_gone("SprintOptionsToggle")      # the timer is the screen (§1)
         assert self._shown_without_unfolding(fresh_app, "Shield_Firm") is False
+        assert self._shown_without_unfolding(fresh_app, "SprintLength_25") is False
 
     @staticmethod
     def _shown_without_unfolding(app, auto_id: str) -> bool:

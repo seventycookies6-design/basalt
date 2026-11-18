@@ -310,14 +310,14 @@ class TestHistoryPage:
         assert 'AutomationProperties.Name="History"' in xaml, \
             "the compact rail shows the name as a tooltip, so it has to exist"
         assert "{StaticResource IconHistory}" in xaml, \
-            "the tab needs a Lucide geometry, like the other four"
+            "the tab needs an icon glyph, like the other four"
 
     def test_the_tab_follows_the_same_pattern_as_the_other_four(self):
         xaml = self._read(self.MAIN_XAML)
         tabs = xaml.split('<StackPanel x:Name="NavTabs"', 1)[1].split("<Grid/>", 1)[0]
         ids = re.findall(r'AutomationProperties.AutomationId="(Tab_\w+)"', tabs)
-        assert ids == ["Tab_Today", "Tab_History", "Tab_BlockedApps",
-                       "Tab_SleepBlocking", "Tab_Settings"], \
+        # #433: Plans replaced Blocked Apps and Schedule.
+        assert ids == ["Tab_Today", "Tab_Plans", "Tab_History", "Tab_Settings"], \
             f"the rail's tabs are {ids}"
         for tab in tabs.split("<Button")[1:]:
             assert 'Style="{StaticResource NavButton}"' in tab, \
@@ -465,7 +465,11 @@ class TestHistoryPage:
         # across every profile, so the card's answer does not change when the
         # active blocklist does. EarnedMilestones (F14) is listed, not derived:
         # the History list shows each milestone once, with the day it was earned.
-        assert touched <= {"Sessions", "BlockedApps", "Profiles", "EarnedMilestones"}, \
+        # MomentumScore (#434): the summary shows the momentum number Today
+        # shows, read the same way; its change this week is replayed from
+        # Sessions (HistoryStats.MomentumChangeThisWeek).
+        assert touched <= {"Sessions", "BlockedApps", "Profiles", "EarnedMilestones",
+                           "MomentumScore"}, \
             f"History reads more of the settings than it should: {sorted(touched)}"
         assert "MostBlockedNoteText" in vm, \
             "the most-blocked card must state that its count is not this week's"
@@ -486,7 +490,8 @@ class TestHistoryPage:
 
     def test_the_page_uses_the_type_roles_and_the_radius_resources(self):
         xaml = self._read(self.XAML)
-        for style in ("Eyebrow", "Stat", "Caption", "Body"):
+        # #434: sentence-case card titles replaced the upper-case eyebrows.
+        for style in ("CardTitle", "Stat", "Caption", "Body"):
             assert f'Style="{{StaticResource {style}}}"' in xaml, f"§3's {style} role is unused"
         assert 'Style="{StaticResource Card}"' in xaml
         assert not re.search(r'CornerRadius="\d', xaml), \
@@ -540,7 +545,7 @@ class TestHistoryPage:
         """F14's quiet milestones are listed on History, each with its name,
         sentence and date, and the empty line says what to expect."""
         xaml = self._read(self.XAML)
-        assert "MILESTONES" in xaml
+        assert 'Text="Milestones"' in xaml  # sentence case since #434
         assert "{Binding MilestoneRows}" in xaml
         assert 'AutomationProperties.AutomationId="MilestoneTitle"' in xaml
         assert 'AutomationProperties.AutomationId="MilestonesEmptyText"' in xaml
