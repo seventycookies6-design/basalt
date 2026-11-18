@@ -112,6 +112,31 @@ def first_run():
         close(app)
 
 
+def first_run_keyboard():
+    """The welcome from the keyboard: Enter goes forward at every step and never skips."""
+    from pywinauto.keyboard import send_keys
+    app = launch(clean=True, first_run=True)
+    try:
+        assert click_if(app, "AcceptTermsButton", 6), "no terms gate on a clean install"
+        app.element("FirstRunStepText", timeout=10)
+        time.sleep(1.0)
+        for expected in ("Step 2 of 3", "Step 3 of 3"):
+            app.focus(force=True)
+            send_keys("{ENTER}")
+            time.sleep(1.0)
+            assert app.exists("FirstRunStepText", timeout=2, open_editors=False), \
+                f"Enter closed the welcome before {expected}"
+            seen = app.text_of("FirstRunStepText")
+            note("    after Enter: " + seen)
+            assert seen == expected, f"Enter gave {seen!r}, expected {expected!r}"
+        shot(app, "06-first-run-step3-by-keyboard")
+        send_keys("{ESC}")
+        time.sleep(1.0)
+        assert not app.exists("FirstRunStepText", timeout=1.5, open_editors=False), "Escape should still skip"
+    finally:
+        close(app)
+
+
 def setup_panel():
     """Today's setup panel: lengths, custom length, cycles, blocklist."""
     seed()
@@ -131,6 +156,8 @@ def setup_panel():
         app.click("SetupPanelDone")
         shot(app, "14-today-after-setup")
         note("    summary: " + app.text_of("SprintOptionsSummary"))
+        app.set_text("IntentionInput", "Finish the essay conclusion")
+        shot(app, "15-plan-typed")
     finally:
         close(app)
 
@@ -338,7 +365,7 @@ def lock_screen():
         close(app)
 
 
-STEPS = [first_run, setup_panel, plans_editors, sprint_flow, end_early, soft_notice,
+STEPS = [first_run, first_run_keyboard, setup_panel, plans_editors, sprint_flow, end_early, soft_notice,
          firm_close, history, lock_screen]
 
 
