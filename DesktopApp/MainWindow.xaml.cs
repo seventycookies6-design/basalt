@@ -141,12 +141,43 @@ public partial class MainWindow : Window
     {
         if (e.NewValue is not true || sender is not UIElement panel) return;
 
+        // The welcome's first control in reading order is "Skip setup". Landing
+        // there meant Enter, the key a new user presses to go on, threw the whole
+        // setup away. Its way forward takes the keyboard instead.
+        if (ReferenceEquals(panel, FirstRunOverlay))
+        {
+            FocusFirstRunWayForward();
+            return;
+        }
+
         // After layout: a panel that has only just become visible has nothing
         // focusable arranged yet, and MoveFocus would find nothing to move to.
         Dispatcher.BeginInvoke(
             () => panel.MoveFocus(new System.Windows.Input.TraversalRequest(
                 System.Windows.Input.FocusNavigationDirection.First)),
             System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    /// <summary>
+    /// Puts the keyboard on the welcome's primary button: Next on steps 1 and
+    /// 2, Start my first sprint on step 3. Called when the welcome opens and on
+    /// every step change, because Next is collapsed on step 3 and focus on a
+    /// collapsed button is focus nowhere. Skip setup stays one Tab or Escape
+    /// away; it is never where Enter lands by default.
+    /// </summary>
+    private void FocusFirstRunWayForward()
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (Vm?.FirstRun.IsVisible != true) return;
+            var target = FirstRunNext.IsVisible ? FirstRunNext : FirstRunStart;
+            if (target.IsVisible) target.Focus();
+        }, System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    private void OnFirstRunChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(FirstRunViewModel.StepText)) FocusFirstRunWayForward();
     }
 
     /// <summary>
@@ -449,6 +480,7 @@ public partial class MainWindow : Window
             oldVm.Today.EndAbandoned -= OnEndAbandoned;
             oldVm.NotificationRequested -= OnNotificationRequested;
             oldVm.SettingsPage.PropertyChanged -= OnSettingsPageChanged;
+            oldVm.FirstRun.PropertyChanged -= OnFirstRunChanged;
             oldVm.SoftOverlayRequested -= OnSoftOverlayRequested;
             oldVm.SoftOverlayDismissRequested -= OnSoftOverlayDismissRequested;
             oldVm.OpenAppsQuestionRaised -= OnOpenAppsQuestionRaised;
@@ -462,6 +494,7 @@ public partial class MainWindow : Window
             newVm.Today.EndAbandoned += OnEndAbandoned;
             newVm.NotificationRequested += OnNotificationRequested;
             newVm.SettingsPage.PropertyChanged += OnSettingsPageChanged;
+            newVm.FirstRun.PropertyChanged += OnFirstRunChanged;
             newVm.SoftOverlayRequested += OnSoftOverlayRequested;
             newVm.SoftOverlayDismissRequested += OnSoftOverlayDismissRequested;
             newVm.OpenAppsQuestionRaised += OnOpenAppsQuestionRaised;
@@ -902,6 +935,7 @@ public partial class MainWindow : Window
                 currentVm.Today.PropertyChanged -= OnTodayChanged;
                 currentVm.Today.EndAbandoned -= OnEndAbandoned;
                 currentVm.SettingsPage.PropertyChanged -= OnSettingsPageChanged;
+                currentVm.FirstRun.PropertyChanged -= OnFirstRunChanged;
                 currentVm.SoftOverlayRequested -= OnSoftOverlayRequested;
                 currentVm.SoftOverlayDismissRequested -= OnSoftOverlayDismissRequested;
                 // A Jump List launch handed over mid-shutdown must not reach a

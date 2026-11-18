@@ -281,6 +281,7 @@
             <Border Grid.Row="0" Grid.RowSpan="2" Background="{DynamicResource Scrim}"
                     DataContext="{Binding FirstRun}"
                     Visibility="{Binding IsVisible, Converter={StaticResource BoolVis}}"
+                    x:Name="FirstRunOverlay"
                     KeyboardNavigation.TabNavigation="Cycle"
                     IsVisibleChanged="OnOverlayVisibleChanged"
                     AutomationProperties.AutomationId="FirstRunPanel">
@@ -308,7 +309,7 @@
                                     Visibility="{Binding IsStep1, Converter={StaticResource InvBoolVis}}"
                                     AutomationProperties.AutomationId="FirstRunBackButton"/>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button Style="{StaticResource BtnPrimary}" Content="Next" Padding="24,12"
+                                <Button x:Name="FirstRunNext" Style="{StaticResource BtnPrimary}" Content="Next" Padding="24,12"
                                         Command="{Binding NextCommand}"
                                         Visibility="{Binding NextVisible, Converter={StaticResource BoolVis}}"
                                         AutomationProperties.AutomationId="FirstRunNextButton"/>
@@ -316,7 +317,7 @@
                                         Command="{Binding FinishCommand}" Margin="0,0,8,0"
                                         Visibility="{Binding IsStep3, Converter={StaticResource BoolVis}}"
                                         AutomationProperties.AutomationId="FirstRunFinishButton"/>
-                                <Button Style="{StaticResource BtnPrimary}" Content="Start my first sprint" Padding="24,12"
+                                <Button x:Name="FirstRunStart" Style="{StaticResource BtnPrimary}" Content="Start my first sprint" Padding="24,12"
                                         Command="{Binding StartCommand}"
                                         Visibility="{Binding IsStep3, Converter={StaticResource BoolVis}}"
                                         AutomationProperties.AutomationId="FirstRunStartButton"/>

@@ -290,3 +290,67 @@ class TestGlobalHotkeyHookIsNeverStacked:
         remove_hook_index = closing.find("_hotkeySource.RemoveHook(WndProc)")
         assert unregister_index != -1
         assert remove_hook_index != -1, "OnClosing must remove the WndProc hook, not just unregister the hotkey"
+
+
+# ============ Enter on the welcome skipped the welcome (overhaul, item 2)
+
+class TestFirstRunEnterGoesForward:
+    """
+    Every overlay took focus on its first control in reading order. On the
+    welcome that is "Skip setup", so Enter, the key a new user presses to go
+    on, discarded the whole setup at step 1. Seen in the running app: Enter on
+    step 1 closed the panel.
+    """
+
+    @staticmethod
+    def read(*parts) -> str:
+        return (Path(DESKTOP_DIR).joinpath(*parts)).read_text(encoding="utf-8")
+
+    def test_the_welcome_is_focused_on_its_way_forward_not_its_first_control(self):
+        code = self.read("MainWindow.xaml.cs")
+        opened = code.split("private void OnOverlayVisibleChanged(")[1].split("\n    }")[0]
+        assert "ReferenceEquals(panel, FirstRunOverlay)" in opened
+        assert opened.index("FocusFirstRunWayForward()") < opened.index("FocusNavigationDirection.First"), \
+            "the welcome must be handled before the first-control default"
+        forward = code.split("private void FocusFirstRunWayForward()")[1].split("\n    }")[0]
+        assert "FirstRunNext" in forward and "FirstRunStart" in forward
+        assert "Skip" not in forward
+
+    def test_focus_follows_the_step_because_next_is_collapsed_on_step_three(self):
+        code = self.read("MainWindow.xaml.cs")
+        changed = code.split("private void OnFirstRunChanged(")[1].split("\n    }")[0]
+        assert "nameof(FirstRunViewModel.StepText)" in changed and "FocusFirstRunWayForward()" in changed
+        assert "newVm.FirstRun.PropertyChanged += OnFirstRunChanged;" in code
+        assert "oldVm.FirstRun.PropertyChanged -= OnFirstRunChanged;" in code
+
+    def test_the_named_buttons_are_the_primary_ones(self):
+        xaml = self.read("MainWindow.xaml")
+        for name, automation_id in (("FirstRunNext", "FirstRunNextButton"), ("FirstRunStart", "FirstRunStartButton")):
+            button = re.search(r'<Button x:Name="' + name + r'"[^>]*>', xaml, re.S)
+            assert button, name
+            assert "BtnPrimary" in button.group(0) and automation_id in button.group(0)
+        skip = re.search(r'<Button\b(?=[^>]*FirstRunSkipButton)[^>]*>', xaml, re.S).group(0)
+        assert "IsDefault" not in skip
+
+
+# ============ Windows said the notification came from FlowShield (overhaul, item 3)
+
+class TestWindowsCallsItBasalt:
+    """
+    Windows names the sender of a notification, the row in Task Manager and the
+    file's Properties from the file description, which defaults to the
+    assembly name. The exe is still FlowShield.exe on purpose (installed copies
+    update by that name), so the description has to be set. Seen in the
+    running app: a notification headed "FlowShield".
+    """
+
+    def test_the_file_description_is_the_product_name(self):
+        project = (Path(DESKTOP_DIR) / "FlowShield.csproj").read_text(encoding="utf-8")
+        assert "<AssemblyTitle>Basalt</AssemblyTitle>" in project
+        assert "<AssemblyName>FlowShield</AssemblyName>" in project, \
+            "the exe keeps its name so installed copies keep updating"
+
+    def test_the_data_export_is_named_for_basalt(self):
+        settings = (Path(DESKTOP_DIR) / "ViewModels" / "SettingsViewModel.cs").read_text(encoding="utf-8")
+        assert 'FileName = $"basalt-data-' in settings
+        assert "flowshield-data" not in settings

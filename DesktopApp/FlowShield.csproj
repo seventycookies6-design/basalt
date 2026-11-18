@@ -13,6 +13,12 @@
     <Version>1.0.0</Version>
     <Product>Basalt</Product>
     <Company>Basalt</Company>
+    <!-- The file description. Windows reads it for the name beside a
+         notification, in Task Manager and in the file's Properties, and it
+         defaults to the assembly name, which is still FlowShield (the exe keeps
+         that name so installed copies keep updating). Without this, a
+         notification from Basalt said it came from "FlowShield". -->
+    <AssemblyTitle>Basalt</AssemblyTitle>
     <!-- Single-instance + tray behaviour relies on STA; default for WPF. -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 

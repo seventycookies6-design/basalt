@@ -983,7 +983,7 @@ public class SettingsViewModel : ViewModelBase
     {
         var dialog = new Microsoft.Win32.SaveFileDialog
         {
-            FileName = $"flowshield-data-{DateTime.Now:yyyy-MM-dd}.json",
+            FileName = $"basalt-data-{DateTime.Now:yyyy-MM-dd}.json",
             Filter = "JSON|*.json",
             AddExtension = true,
             OverwritePrompt = true,
