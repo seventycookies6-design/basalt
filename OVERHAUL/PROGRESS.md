@@ -7,7 +7,7 @@ Read this first when resuming. Then `git log --oneline origin/main..HEAD`.
 
 ## Current phase
 
-**Phase 1 (audit) and Phase 2 (competitor research) running in parallel.**
+**Phase 1 (audit) re-running lean; Phase 2 research 6 of 7 files in; Phase 3 next.**
 
 ## Accounts (from `orchestrator_capabilities`, 2026-11-18)
 
@@ -37,27 +37,26 @@ No usage data (windows / leftPercent / resetsAt) came back from the capabilities
 
 ## In progress
 
-- Baseline verified on main + redesign (857f9b3): VM `dotnet build -c Release` 0 warnings / 0 errors; Linux compile check also clean; fast tests in the VM **1892 passed, 15 skipped, 223 deselected** (68 s). App launch + screenshots: running (`C:\basalt\captures\overhaul-baseline`).
-- Phase 1 audit workflow (Keenan).
-- Phase 2 competitor research children (Miles Google) — see table below.
+- Baseline verified on main + redesign (857f9b3): VM `dotnet build -c Release` 0 warnings / 0 errors; Linux compile check clean; fast tests in the VM **1892 passed, 15 skipped, 223 deselected** (68 s). Layout captures (52 images) and a 9-step click-through (`OVERHAUL/tools/walkthrough.py`) ran: every flow worked; runtime defects seen are listed below.
+- **Keenan hit its 5-hour limit at about 10:22 CST on 2026-11-18** (reset 13:00 CST). The first audit workflow (`wf_4942189d-d16`, 7 readers at xhigh) died with nothing written: 2.07M tokens lost. Three research children died with it.
+- **Audit, second attempt (Keenan):** workflow `wf_cd664da4-c24` (task `whk4fp54w`), 6 readers at medium effort that create `OVERHAUL/audit/<slug>.md` first and append as they go (sprint-core, blocking, plans-history, settings-licensing-lifecycle, shell-design-system, server-site-release), then one synthesis agent that confirms high-severity claims and writes `OVERHAUL/01-current-features.md`. If it dies again, the audit files on disk are the recovery point: re-run only the missing slugs.
+- **Research:** `cold-turkey.md`, `focusme.md`, `freedom.md`, `focus-to-do.md`, `windows-focus-sessions.md`, `user-voice.md` complete and committed (bcaf90d). `forest.md` still being written by its child thread (suffix `e15e440c-...`, auto-resumed after the reset).
+
+### Runtime defects seen in the VM (baseline, before any change)
+
+1. Text fields (Style `Field`, `Styles/Theme.xaml:769`) render taller than their padding implies; the placeholder sits higher than typed text. The 40 px custom-minutes field in `Views/SetupPanel.xaml:119` clips typed digits to a sliver.
+2. Windows attributes Basalt's notifications to "FlowShield" (old name).
+3. 12-hour times on Today, 24-hour on Plans and History.
+4. Copy: terms gate says "block list"; template editor says "Active profile".
+5. Blocklist editor: empty Name box beside Rename/Duplicate/Delete; opens scrolled with its header clipped.
+6. Price strings say $4.99 (decision #442 is $14.99).
+7. To check: whether Enter on first-run step 1 skips setup (Skip setup showed the focus ring in the offscreen capture); `settings.json.corrupt-*` files in the VM's AppData.
 
 ## Active child tasks
 
-Research child threads (thread id = `thread:delegated-task:command%3Amcp%3A70e859c3-bc48-4b3d-9594-260203e09de1%3Adelegate-task%3A<suffix>`), all now on `claudeAgent` after the Miles Google failure:
-
-| Thread suffix | Scope (file it owns) | State |
+| Thread suffix | Scope | State |
 | --- | --- | --- |
-| `86f61f91-0e99-47c9-900e-2d8a249f79e6` | `OVERHAUL/research/cold-turkey.md` | running (run 2) |
-| `3364d013-ae24-46f8-a93c-172fb638884e` | `OVERHAUL/research/focusme.md` | running (run 2) |
-| `c3b61495-7b5b-4e85-aab0-95b5546b03ce` | `OVERHAUL/research/freedom.md` | running (run 2) |
-| `a4f0ecc9-2320-435b-8ef1-6ee563bdd9ae` | `OVERHAUL/research/focus-to-do.md` | running (run 2) |
-| `e15e440c-4d6c-4021-b11a-5926b064f428` | `OVERHAUL/research/forest.md` | running (run 2) |
-| `755c242a-7d01-4674-b9a0-62eedc4ec052` | `OVERHAUL/research/windows-focus-sessions.md` | running (run 2) |
-| `765d799a-f7fb-4a1e-9d03-7850517e5646` | `OVERHAUL/research/user-voice.md` | running (run 2) |
-
-Research children write one file each and do not commit; the lead commits their files.
-
-**Audit workflow (Keenan):** run id `wf_4942189d-d16`, 7 readers + 7 verifiers, each writing `OVERHAUL/audit/<slug>.md` (sprint-core, blocking, plans-schedule-sleep, history-insight, settings-licensing-lifecycle, shell-design-system, server-site-release).
+| `e15e440c-4d6c-4021-b11a-5926b064f428` (thread id prefix `thread:delegated-task:command%3Amcp%3A70e859c3-bc48-4b3d-9594-260203e09de1%3Adelegate-task%3A`) | `OVERHAUL/research/forest.md` | running on `claudeAgent` |
 
 ## Next 3 items
 
@@ -69,5 +68,7 @@ Research children write one file each and do not commit; the lead commits their 
 
 - Run VM PowerShell with `OVERHAUL/tools/vm-ps.sh [--desktop] [--timeout MIN] <<'PS' ... PS` (avoids ssh quoting; `--desktop` for anything with a window). Fast tests: `python -m pytest automation/tests -m "not ui and not stripe" -q` through `--desktop`.
 - The fast tests cannot run on Linux as-is (`conftest.py` imports pywinauto). Run them in the VM.
+- **Usage:** one Keenan 5-hour window does not cover 7 xhigh readers plus 7 research children plus this thread. Run sub-agents at medium/high effort, cap parallel fan-out near 6, and make every agent write its file early and append, so a limit hit loses minutes, not the run.
+- **The VM dies when this thread is paused** (qemu was a child of the session). Start it detached: `setsid -f bash -c 'basalt-vm start'`. Check `basalt-vm status` after any resume.
 - UI and Stripe tiers are one at a time per machine; the VM is the machine for UI.
 - Children share this worktree. Never give two children overlapping files; research children write one file each and do not commit.
