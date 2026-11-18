@@ -66,12 +66,12 @@ Rules that bound every item: the blocker stays timid (no admin, services, driver
 | 31 | Logs carry stack traces, are pruned after 14 days, and Soft stops writing a line every 2 seconds. Copy details in the error dialog includes the trace. | S | yes | yes | `Services/Log.cs`, `Views/FriendlyErrorDialog.xaml.cs`, `Services/AppBlockerService.cs` |
 | 32 | Remove what the redesign orphaned: unbound view-model members, unused styles and converters, the five pasted segment templates folded into one. | M | no | yes | `Styles/Theme.xaml`, view models |
 | 33 | High contrast follows the binding rule (system colours, solid borders, no gradients or shadows). | M-L | no | yes | `Services/WindowBackdrop.cs`, `Services/ThemeService.cs`, `Styles/*` |
-| 34 | The site shows the app as it now looks: new captures from the capture kit, the privacy line as a headline, the price sentence. | S-M | yes | yes | `Website/index.html`, `Website/media/`, `automation/capture/*` |
+| 34 | The site shows the app as it now looks: new captures from the capture kit, the price sentence, "your activity never leaves this PC" as a supporting line under the lock and the sprint, and dated release notes. | S-M | yes | yes | `Website/index.html`, `Website/media/`, `automation/capture/*` |
 
 ## Not in this plan
 
 - **Website blocking through browser extensions:** LATER, first after launch (owner decision F10). It needs store accounts and review.
-- **Allowlist mode, per-app daily budgets, sync, phone apps, other languages:** LATER or SKIP; reasons in `02-competitors.md`.
+- **Allowlist mode, per-app daily budgets and "block until", a friend-held exit code, a subject label per sprint, sync, phone apps, other languages, a Store listing:** LATER; reasons in `02-competitors.md`.
 - **Uninstall prevention, Task Manager blocking, drivers, services, hosts file:** SKIP for good.
 - **Sounds:** SKIP under the binding design rule; raised as an owner question.
 - **Owner actions no code can do:** the code-signing certificate, a domain and support address, a mail provider, a host that allows selling, Stripe activation, the legal placeholders (#166, `LEGAL_CHECKLIST.md`). All launch-critical.
