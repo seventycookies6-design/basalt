@@ -35,15 +35,27 @@ No usage data (windows / leftPercent / resetsAt) came back from the capabilities
 
 ## In progress
 
-- Baseline build in the VM (main + redesign), fast tests, app launch.
+- Baseline verified on main + redesign (857f9b3): VM `dotnet build -c Release` 0 warnings / 0 errors; Linux compile check also clean; fast tests in the VM **1892 passed, 15 skipped, 223 deselected** (68 s). App launch + screenshots: running (`C:\basalt\captures\overhaul-baseline`).
 - Phase 1 audit workflow (Keenan).
 - Phase 2 competitor research children (Miles Google) — see table below.
 
 ## Active child tasks
 
-| Task id | Instance | Scope (file it owns) |
-| --- | --- | --- |
-| _none yet_ | | |
+Full task id = `node:delegated-task:command%3Amcp%3A70e859c3-bc48-4b3d-9594-260203e09de1%3Adelegate-task%3A<suffix>`.
+
+| Task id suffix | Instance | Scope (file it owns) | State |
+| --- | --- | --- | --- |
+| `86f61f91-0e99-47c9-900e-2d8a249f79e6` | claudeAgent_miles_google | `OVERHAUL/research/cold-turkey.md` | running |
+| `3364d013-ae24-46f8-a93c-172fb638884e` | claudeAgent_miles_google | `OVERHAUL/research/focusme.md` | running |
+| `c3b61495-7b5b-4e85-aab0-95b5546b03ce` | claudeAgent_miles_google | `OVERHAUL/research/freedom.md` | running |
+| `a4f0ecc9-2320-435b-8ef1-6ee563bdd9ae` | claudeAgent_miles_google | `OVERHAUL/research/focus-to-do.md` | running |
+| `e15e440c-4d6c-4021-b11a-5926b064f428` | claudeAgent_miles_google | `OVERHAUL/research/forest.md` | running |
+| `755c242a-7d01-4674-b9a0-62eedc4ec052` | claudeAgent_miles_google | `OVERHAUL/research/windows-focus-sessions.md` | running |
+| `765d799a-f7fb-4a1e-9d03-7850517e5646` | claudeAgent_miles_google | `OVERHAUL/research/user-voice.md` | running |
+
+Research children write one file each and do not commit; the lead commits their files.
+
+**Audit workflow (Keenan):** run id `wf_4942189d-d16`, 7 readers + 7 verifiers, each writing `OVERHAUL/audit/<slug>.md` (sprint-core, blocking, plans-schedule-sleep, history-insight, settings-licensing-lifecycle, shell-design-system, server-site-release).
 
 ## Next 3 items
 
@@ -53,6 +65,7 @@ No usage data (windows / leftPercent / resetsAt) came back from the capabilities
 
 ## Gotchas
 
+- Run VM PowerShell with `OVERHAUL/tools/vm-ps.sh [--desktop] [--timeout MIN] <<'PS' ... PS` (avoids ssh quoting; `--desktop` for anything with a window). Fast tests: `python -m pytest automation/tests -m "not ui and not stripe" -q` through `--desktop`.
 - The fast tests cannot run on Linux as-is (`conftest.py` imports pywinauto). Run them in the VM.
 - UI and Stripe tiers are one at a time per machine; the VM is the machine for UI.
 - Children share this worktree. Never give two children overlapping files; research children write one file each and do not commit.
