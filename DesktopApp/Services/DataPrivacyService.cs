@@ -71,7 +71,8 @@ public static class DataPrivacyService
 
     /// <summary>
     /// Releases this machine's seat if one is held, then removes every trace
-    /// Basalt keeps here: the encrypted settings file and the logs folder.
+    /// Basalt keeps here: the encrypted settings file, its backups and any
+    /// unreadable copies, the Start with Windows entry and the logs folder.
     /// The caller is responsible for restarting into first run afterwards —
     /// this method only removes what is on disk.
     /// </summary>
@@ -88,7 +89,24 @@ public static class DataPrivacyService
             await licenseService.DeactivateAsync(settings);
         }
 
-        settingsService.Reset();
+        // Everything that could bring the data back goes too: the save before
+        // the latest, the daily backups, and any unreadable file an earlier
+        // launch moved aside. Before the overhaul those quarantined copies,
+        // which hold sprints, journal lines and the license key, survived
+        // "Delete everything".
+        settingsService.PurgeEverything();
+
+        // Start with Windows is a registry value, not part of the settings
+        // file, so it has to be removed by name. Left behind, Basalt would
+        // keep starting at sign-in after the customer deleted everything.
+        try
+        {
+            StartupEntry.Set(false);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"could not remove the Start with Windows entry: {ex.Message}");
+        }
 
         // The trial's start date in the registry (TrialRecord) is deliberately
         // left alone: it is the one thing that stops this button handing out a

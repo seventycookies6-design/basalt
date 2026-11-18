@@ -38,9 +38,13 @@ public static class Program
         // which must always be allowed through, and before settings load or the
         // blocker starts, so a second launch never touches either.
         var instance = SingleInstance.TryAcquire();
-        if (instance is null && args.Contains("--reset", StringComparer.OrdinalIgnoreCase))
+        if (instance is null && (args.Contains("--reset", StringComparer.OrdinalIgnoreCase)
+                                 || args.Contains(RestartedFlag, StringComparer.OrdinalIgnoreCase)))
         {
             // Let the deleting process release its mutex before forwarding reset (#271).
+            // The same wait serves a restart after restoring a backup: without it
+            // the new copy would find the old one still closing, hand over to it
+            // and exit, and Basalt would simply be gone.
             for (var attempt = 0; attempt < 20 && instance is null; attempt++)
             {
                 Thread.Sleep(500);
@@ -61,6 +65,12 @@ public static class Program
         app.InitializeComponent();
         app.Run();
     }
+
+    /// <summary>
+    /// Passed by a copy that is restarting itself (after restoring a backup),
+    /// so the new copy waits for the old one to let go instead of deferring to it.
+    /// </summary>
+    public const string RestartedFlag = "--restarted";
 
     private static void RegisterLink()
     {
