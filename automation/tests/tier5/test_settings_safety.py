@@ -156,7 +156,7 @@ class TestSettingsReadRacesTheAtomicWrite:
     def test_the_writer_still_replaces_atomically(self):
         service = (Path(DESKTOP_DIR) / "Services" / "SettingsService.cs").read_text(
             encoding="utf-8")
-        assert "File.Replace(temp, SettingsPath, null)" in service, (
+        assert "File.Replace(temp, SettingsPath, " in service and "File.WriteAllText(SettingsPath" not in service, (
             "settings must still be written atomically; the reader's retry is "
             "not a licence to write in place"
         )

@@ -255,7 +255,11 @@ class TestSettingsSaveDoesNotRaceItsMutators:
         write."""
         source = self.SETTINGS_SERVICE.read_text(encoding="utf-8")
         assert 'var temp = SettingsPath + ".tmp";' in source
-        assert "File.Replace(temp, SettingsPath, null)" in source
+        # The third argument is where the replaced file goes: the save before
+        # the latest, or nowhere when the file on disk was never read
+        # (overhaul item 4). Either way it is still temp-then-replace.
+        assert "File.Replace(temp, SettingsPath, " in source
+        assert "File.WriteAllText(SettingsPath" not in source
 
     def test_save_coalesces_an_unchanged_write(self):
         """
@@ -384,7 +388,10 @@ class TestDataPrivacyExport:
         delete_method = source.split("DeleteEverythingAsync(")[-1]
         assert "DeactivateAsync" in delete_method, \
             "a licensed device's seat must be released before local data is wiped"
-        assert "settingsService.Reset()" in delete_method
+        # PurgeEverything is Reset plus the backups and quarantined copies
+        # (overhaul item 4): Reset alone left those behind.
+        assert "settingsService.PurgeEverything()" in delete_method
+        assert delete_method.index("DeactivateAsync") < delete_method.index("settingsService.PurgeEverything()")
 
 
 class TestYourDataSettingsCard:
