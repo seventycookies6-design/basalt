@@ -627,9 +627,8 @@ public class AppBlockerService : IDisposable
                     // second time is a warning the shield knows it may not
                     // keep, and nothing later took back the "closed" it was
                     // counted as, so the summary said "closed once".
-                    if (firstSighting)
-                        Report(app, key, processes, shield, quiet ? BlockOutcome.Noted : BlockOutcome.Closing,
-                            counts: true);
+                    var sighting = quiet ? BlockOutcome.Noted : BlockOutcome.Closing;
+                    if (firstSighting) Report(app, key, processes, shield, sighting, counts: true);
                     continue;
                 }
 

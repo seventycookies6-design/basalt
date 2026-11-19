@@ -1061,10 +1061,10 @@ class TestAnAppThatWouldNotCloseIsNotAnnouncedAsClosingAgain:
         assert "if (firstSighting) Report(app, key, processes, shield, BlockOutcome.Closing, counts: true);" \
             not in warning, "the pre-fix line: every first sighting was announced as closing"
         reports = [line.strip() for line in warning.splitlines() if "Report(" in line]
-        assert reports == [
-            "Report(app, key, processes, shield, quiet ? BlockOutcome.Noted : BlockOutcome.Closing,"
-        ]
-        assert "counts: true);" in warning.split(reports[0], 1)[1], "it is still a distraction, and counted"
+        assert reports == ["if (firstSighting) Report(app, key, processes, shield, sighting, counts: true);"], \
+            "one report, on the first sighting only, and still counted as a distraction"
+        assert "var sighting = quiet ? BlockOutcome.Noted : BlockOutcome.Closing;" in warning
+        assert warning.index("var sighting =") < warning.index(reports[0])
 
     def test_quiet_means_could_not_close_was_already_said_this_sprint(self):
         tick = self.BLOCKER.split("private void Tick()", 1)[1].split("\n    [DllImport", 1)[0]
