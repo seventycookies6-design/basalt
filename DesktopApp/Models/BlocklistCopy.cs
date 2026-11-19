@@ -8,7 +8,7 @@ namespace FlowShield.Models;
 public static class BlocklistCopy
 {
     public static string AppsOnShield(int count) =>
-        count == 1 ? "app on the shield" : "apps on the shield";
+        count == 1 ? "app on the blocklist" : "apps on the blocklist";
 
     /// <summary>The count under a blocklist's name on Plans (#433): "1 app", "3 apps", "No apps yet".</summary>
     public static string AppCount(int count) => count switch

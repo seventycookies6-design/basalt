@@ -586,7 +586,7 @@ class TestTodayGrewARowAndItsControlsStayReachable:
             "the countdown was left scrolled up under the page header"
         fresh_app.cancel_sprint()
         time.sleep(0.8)
-        assert "cancelled" in fresh_app.session_state().lower(), \
+        assert "canceled" in fresh_app.session_state().lower(), \
             "Cancel sprint could not be clicked where it was left"
 
 

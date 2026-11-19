@@ -77,7 +77,8 @@ public static class DataPrivacyService
     /// this method only removes what is on disk.
     /// </summary>
     public static async Task DeleteEverythingAsync(
-        LicenseService licenseService, SettingsService settingsService, AppSettings settings)
+        LicenseService licenseService, SettingsService settingsService, AppSettings settings,
+        Action<DeactivateResult>? seatReport = null)
     {
         Log.Info("delete everything: starting");
 
@@ -85,8 +86,10 @@ public static class DataPrivacyService
         {
             // Deactivating frees the seat on the server before the local record
             // that identifies it is gone. LicenseService.DeactivateAsync already
-            // tolerates being offline.
-            await licenseService.DeactivateAsync(settings);
+            // tolerates being offline, and says whether the seat was freed, so
+            // the caller can tell the customer instead of promising it.
+            var result = await licenseService.DeactivateAsync(settings);
+            seatReport?.Invoke(result);
         }
 
         // Everything that could bring the data back goes too: the save before

@@ -187,9 +187,9 @@ public class SleepBlockingViewModel : ViewModelBase
         WindowStartAngle = -90 + _main.Settings.SleepBlockStartTime.TotalMinutes / TimeSpan.FromDays(1).TotalMinutes * 360.0;
 
         StatusText = _main.IsLocked
-            ? "Your free trial has ended. Buy Basalt to schedule a nightly shield."
+            ? "Your free trial has ended. Buy Basalt to use the sleep window."
             : !enabled
-                ? "Scheduled blocking is off."
+                ? "Sleep blocking is off."
                 : inWindow
                     ? $"Active now. The shield is up until {savedEnd}."
                     : $"Armed. The shield raises itself at {savedStart}.";

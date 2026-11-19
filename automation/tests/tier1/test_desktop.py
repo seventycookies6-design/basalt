@@ -1261,3 +1261,62 @@ class TestOneTimeFormat:
         assert bad["problem"] == "\"soon\" isn't a valid time. Type it like 10:00 PM."
         same = probe({"cmd": "sleep-window-done", "start": "10:00 PM", "end": "6:00 AM", "culture": "en-US", **saved})
         assert same["outcome"] == "Unchanged", "the saved window, as the box shows it, is not an edit"
+
+
+class TestCopyThatWasNotTrueAsWritten:
+    """
+    Overhaul item 21. Each of these said something the build did not do: the
+    tray balloon claimed "Still guarding" with nothing guarded, the trial
+    notice said "tomorrow" in the final hours, Delete everything promised a
+    seat was freed that offline is not, and the sprint-complete notice wrote
+    "Momentum 196.0". The real sentences (Models/ShellCopy.cs) through ModelProbe.
+    """
+
+    def copy(self, **state):
+        from core.model_probe import probe
+        out = probe({"cmd": "shell-copy", **state})
+        return {k: v.replace(" ", " ") if isinstance(v, str) else v for k, v in out.items()}
+
+    def test_closing_to_the_tray_only_claims_what_is_running(self):
+        idle = self.copy()["closed_to_tray"]
+        assert "guard" not in idle.lower() and "sprint" not in idle and "sleep window" not in idle
+        assert idle.startswith("Basalt is still running in the tray.")
+        assert self.copy(sprintRunning=True)["closed_to_tray"].startswith("Your sprint is still running.")
+        assert self.copy(sleepWindowOpen=True)["closed_to_tray"].startswith("The sleep window is still open.")
+        both = self.copy(sprintRunning=True, sleepWindowOpen=True)["closed_to_tray"]
+        assert both.startswith("Your sprint is still running.")
+        for text in (idle, both):
+            assert "reopen" in text and "!" not in text
+
+    @pytest.mark.parametrize("now, ends, expected", [
+        ("2026-11-19T09:00:00", "2026-11-19T18:05:00", "Your free trial ends today at 6:05 PM"),
+        ("2026-11-19T17:50:00", "2026-11-19T18:05:00", "Your free trial ends today at 6:05 PM"),
+        ("2026-11-19T21:00:00", "2026-11-20T09:10:00", "Your free trial ends tomorrow at 9:10 AM"),
+    ])
+    def test_the_trial_notice_says_today_when_it_is_today(self, now, ends, expected):
+        assert self.copy(now=now, trialEnds=ends)["trial_ending"] == expected
+
+    def test_the_trial_notice_writes_the_time_as_the_pc_does(self):
+        text = self.copy(now="2026-11-19T09:00:00", trialEnds="2026-11-19T18:05:00", culture="de-DE")
+        assert text["trial_ending"] == "Your free trial ends today at 18:05"
+
+    @pytest.mark.parametrize("momentum, shown", [(196.0, "196"), (195.5, "196"), (0.0, "0"), (12.4, "12")])
+    def test_momentum_is_a_whole_number_in_the_sprint_complete_notice(self, momentum, shown):
+        assert self.copy(minutes=45, momentum=momentum)["sprint_complete"] == f"45 minutes done. Momentum {shown}."
+
+    def test_delete_everything_promises_only_an_attempt_and_reports_the_result(self):
+        text = self.copy()
+        assert "will try to free this PC's seat first" in text["delete_seat_line"]
+        assert "is freed" not in text["delete_seat_line"]
+        assert "seat was freed" in text["seat_released"]
+        assert "could not be reached" in text["seat_not_released"]
+        assert "still holds one of your license's seats" in text["seat_not_released"]
+        for sentence in text.values():
+            assert "!" not in sentence and "licence" not in sentence
+
+    def test_one_thing_has_one_name(self):
+        text = self.copy()
+        assert "blocklist" in text["data_loss_warning"] and "block list" not in text["data_loss_warning"]
+        assert text["apps_on_blocklist"] == "apps on the blocklist"
+        assert text["keep_sleep_window"].endswith("to keep your sleep window.")
+        assert text["cancelled_caption"] == "Sprint canceled.", "American spelling in customer text"

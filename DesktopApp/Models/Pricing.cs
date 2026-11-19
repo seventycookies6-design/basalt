@@ -15,5 +15,5 @@ public static class Pricing
 
     public const string BuyLabel = "Buy Basalt — " + Price;
 
-    public const string KeepSleepShield = "Buy Basalt once for " + Price + " to keep your nightly shield.";
+    public const string KeepSleepShield = "Buy Basalt once for " + Price + " to keep your sleep window.";
 }

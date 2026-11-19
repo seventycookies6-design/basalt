@@ -1008,7 +1008,7 @@ class TestThePickerTellsTheTruth:
 
     def test_after_the_scan_an_empty_result_says_not_found_and_what_to_do(self):
         assert self.notice(" Minecraft ", 0, True) == \
-            "No app called \u201cMinecraft\u201d found. Type its process name under Add by name."
+            "No app called \u201cMinecraft\u201d found. Type the name of its program file under Add by name."
 
     @pytest.mark.parametrize("scanned", [False, True])
     def test_nothing_is_said_when_there_are_results_or_no_search(self, scanned):
@@ -1066,7 +1066,7 @@ class TestThePickerTellsTheTruth:
         ("C:\\Games", "NotAProgramPath", "Paste the path to the .exe file"),
         ("C:\\Games\\Fortnite\\", "NotAProgramPath", "Find an app"),
         ("what?", "NotAName", "cannot contain ?"),
-        ("a|b", "NotAName", "Type its process name, such as slack"),
+        ("a|b", "NotAName", "Type the name of its program file, such as slack"),
         ("C:", "NotAName", "cannot contain :"),
         ("...", "NotAName", "pick it under Find an app"),
         ("x" * 300, "NotAName", "That cannot be a program's name."),

@@ -2544,7 +2544,7 @@ public class TodayViewModel : ViewModelBase
         if (completed)
         {
             _main.Notify(NotificationKind.SprintComplete, "Sprint complete",
-                $"{_current.PlannedMinutes} minutes done. Momentum {S.MomentumScore:0.0}.",
+                ShellCopy.SprintComplete(_current.PlannedMinutes, S.MomentumScore),
                 NotificationAction.OpenJournal);
         }
         else if (interrupted)

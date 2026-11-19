@@ -78,7 +78,7 @@ class TestBreakCopyTracksScheduledSleepWindow:
         panel = self.copy().split("public static string PanelText(")[1].split("\n    }")[0]
         offer = " ".join(panel.split("if (onBreak)")[1].split(";", 1)[1].split())
         sleep_lines = re.findall(
-            r"inSleepWindow\s*\?\s*\$\"[^\"]*nightly sleep shield stays up until "
+            r"inSleepWindow\s*\?\s*\$\"[^\"]*sleep window stays open until "
             r"\{sleepEndsText\}, so blocked apps are still closed\.\"",
             offer,
         )
@@ -99,8 +99,8 @@ class TestBreakCopyTracksScheduledSleepWindow:
         )
         caption = self.copy().split("public static string Caption(")[1]
         # #431: one line each, beside "Now"; inside the window it names the sleep shield.
-        for line in ('"On a break. The sleep shield is still up."',
-                     '"Break resumed. The sleep shield is still up."'):
+        for line in ('"On a break. The sleep window is still open."',
+                     '"Break resumed. The sleep window is still open."'):
             assert line in caption, f"#301: the caption needs {line} for the sleep window"
 
     def test_every_status_line_fits_the_now_card_and_the_ring_lines_fit_the_ring(self, theme_probe):
@@ -150,8 +150,8 @@ class TestBreakCopyTracksScheduledSleepWindow:
         entries = theme_probe["ringCaptions"]
         texts = {e["text"] for e in entries}
         for text in ("On a break. The shield is down.", "Break resumed. The shield is down.",
-                     "On a break. The sleep shield is still up.",
-                     "Break resumed. The sleep shield is still up.",
+                     "On a break. The sleep window is still open.",
+                     "Break resumed. The sleep window is still open.",
                      "Sprint finished while Basalt was closed. Sleep blocking is on.",
                      "Sprint resumed. 3 apps blocked at Sealed."):
             assert text in texts, f"#304: {text!r} was not laid out"
@@ -202,7 +202,7 @@ class TestBreakCopyTracksScheduledSleepWindow:
         assert "The shield is down while one runs" not in xaml, (
             "#301: a nightly sleep window still closes blocked apps during a break"
         )
-        assert ("The sprint's shield is down while one runs (a nightly sleep window "
+        assert ("The sprint's shield is down while one runs (the sleep window "
                 "still applies)") in xaml
 
     # ------------------------------------------------------------------ #304

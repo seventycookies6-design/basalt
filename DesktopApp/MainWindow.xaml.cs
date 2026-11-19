@@ -1203,7 +1203,9 @@ public partial class MainWindow : Window
             Vm.SaveSettings();
             Hide();
             _tray.Visible = true;
-            _tray.ShowBalloonTip(2500, "Basalt", "Still guarding. Double-click to reopen.",
+            // Guarding is only claimed while something is guarded (item 21).
+            _tray.ShowBalloonTip(2500, "Basalt",
+                ShellCopy.ClosedToTray(Vm.IsSprintRunning, AppBlockerService.IsWithinSleepWindow(Vm.Settings)),
                 Forms.ToolTipIcon.Info);
             Log.Info("minimised to tray on close");
             return;

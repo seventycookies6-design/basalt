@@ -1416,7 +1416,7 @@ class TestTheFiveMinutesLeftNotification:
     def test_inside_the_window_it_says_the_sleep_shield_stays_up(self):
         assert self.ending_soon(True, "06:30") == (
             "Nearly there — the sprint's shield comes down when the time is up, "
-            "but your nightly sleep shield stays up until 06:30.")
+            "but your sleep window stays open until 06:30.")
 
     def test_inside_the_window_it_never_says_the_shield_comes_down_unqualified(self):
         text = self.ending_soon(True)
@@ -1437,8 +1437,8 @@ class TestRingCaptions:
     def test_every_break_caption_is_listed_in_both_sleep_states(self):
         texts = {c["text"] for c in self.captions()}
         for expected in ("On a break. The shield is down.", "Break resumed. The shield is down.",
-                         "On a break. The sleep shield is still up.",
-                         "Break resumed. The sleep shield is still up."):
+                         "On a break. The sleep window is still open.",
+                         "Break resumed. The sleep window is still open."):
             assert expected in texts, f"{expected!r} is not listed"
 
     def test_every_shield_is_listed_starting_and_resuming(self):
@@ -1448,7 +1448,7 @@ class TestRingCaptions:
 
     def test_the_idle_and_ending_lines_are_listed(self):
         idle = {c["text"] for c in self.captions() if not c["running"]}
-        for expected in ("Nothing is blocked.", "Sprint cancelled. Nothing is blocked.",
+        for expected in ("Nothing is blocked.", "Sprint canceled. Nothing is blocked.",
                          "Break over. Nothing is blocked.", "Sprint complete. Nothing is blocked.",
                          "Sprint interrupted. Nothing is blocked.", "Sprint ended early. Nothing is blocked.",
                          "Sprint finished while Basalt was closed. Nothing is blocked."):
@@ -1812,8 +1812,8 @@ class TestStoppedAppsWiring:
 class TestAppsOnShieldLabel:
     """The words beside Blocked Apps' big number agree with it: "1 app", never "01 apps"."""
 
-    @pytest.mark.parametrize("n,label", [(0, "apps on the shield"), (1, "app on the shield"),
-                                         (2, "apps on the shield"), (12, "apps on the shield")])
+    @pytest.mark.parametrize("n,label", [(0, "apps on the blocklist"), (1, "app on the blocklist"),
+                                         (2, "apps on the blocklist"), (12, "apps on the blocklist")])
     def test_the_label_agrees_with_the_count(self, n, label):
         assert probe({"cmd": "apps-on-shield", "n": n})["label"] == label
 

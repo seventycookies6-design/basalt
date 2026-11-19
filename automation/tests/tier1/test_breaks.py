@@ -330,7 +330,7 @@ class TestBreakCopyInTheSleepWindow:
     def test_inside_the_window_every_line_says_the_sleep_shield_is_up(self, on_break, is_long):
         self.source()
         text = break_panel_text(True, on_break, is_long, 5, "06:00")
-        assert "sleep shield" in text and "06:00" in text, text
+        assert "sleep window" in text and "06:00" in text, text
         assert "still closed" in text, "and that blocked apps are still closed under it"
         assert "allowed" not in text, text
         assert not re.search(r"\bthe shield (is|stays) down|with the shield down", text), (
@@ -356,8 +356,8 @@ class TestBreakCopyInTheSleepWindow:
     @pytest.mark.parametrize("in_window,resumed,expected", [
         (False, False, "On a break. The shield is down."),
         (False, True, "Break resumed. The shield is down."),
-        (True, False, "On a break. The sleep shield is still up."),
-        (True, True, "Break resumed. The sleep shield is still up."),
+        (True, False, "On a break. The sleep window is still open."),
+        (True, True, "Break resumed. The sleep window is still open."),
     ])
     def test_the_caption(self, in_window, resumed, expected):
         self.source()
@@ -367,7 +367,7 @@ class TestBreakCopyInTheSleepWindow:
     def test_inside_the_window_the_caption_says_the_sleep_shield_is_up(self, resumed):
         self.source()
         caption = break_caption(True, resumed)
-        assert "sleep shield" in caption and caption.rstrip(".").endswith(" up"), caption
+        assert "sleep window" in caption and caption.rstrip(".").endswith(" open"), caption
         assert "down" not in caption, "inside the window only the sprint's shield is down"
 
     @pytest.mark.parametrize("in_window,on_break,is_long", BREAK_COPY_CASES)

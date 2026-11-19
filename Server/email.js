@@ -78,7 +78,7 @@ function licenseEmail({ licenseKey, email, status }) {
     <h1 style="margin:0 0 16px;font-size:22px;font-weight:600">Your license key</h1>
 
     <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#44435c">
-      Thanks for buying ${escapeHtml(APP_NAME)} — it is yours to keep, with no subscription. Here is the key — keep this email, it is the only copy we send.
+      Thanks for buying ${escapeHtml(APP_NAME)} — it is yours to keep, with no subscription. Here is the key — keep this email. If you lose it, the Lost your key form on our support page sends the key again to the address you bought with.
     </p>
 
     <div style="margin:0 0 24px;padding:18px;background:#0e0e1a;border-radius:10px;text-align:center">

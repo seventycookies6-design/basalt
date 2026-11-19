@@ -16,7 +16,7 @@ public static class RingCaption
 {
     /// <summary>Idle, before anything has happened: the status is the whole line.</summary>
     public const string Ready = "";
-    public const string Cancelled = "Sprint cancelled.";
+    public const string Cancelled = "Sprint canceled.";
     public const string BreakOver = "Break over.";
 
     /// <summary>A cycle's break ended unseen, and the next sprint waits to be started (overhaul item 7b).</summary>

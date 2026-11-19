@@ -23,7 +23,7 @@ public static class LegalTerms
 
     /// <summary>The part that matters most, in the words the terms use.</summary>
     public const string DataLossWarning =
-        "Basalt closes programs you put on your block list. Any unsaved work in "
+        "Basalt closes programs you put on your blocklist. Any unsaved work in "
         + "them can be lost. It never closes Windows system processes, shells or "
         + "common developer tools.";
 

@@ -288,7 +288,7 @@ public class LicenseService
                     $"That license is {reason["license_".Length..]}.",
                 // Licences from the old monthly plan still report this way.
                 _ when reason.StartsWith("subscription_") =>
-                    $"That subscription is {reason["subscription_".Length..]}.",
+                    $"That license is {reason["subscription_".Length..]}.",
                 _ => "That license could not be validated.",
             };
 

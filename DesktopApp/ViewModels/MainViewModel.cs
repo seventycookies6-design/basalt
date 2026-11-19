@@ -722,7 +722,11 @@ public class MainViewModel : ViewModelBase
         if (!IsTrial || TrialDaysLeft > 1) return;
         var today = DateTime.Now.Date;
         if (Settings.TrialEndingNotifiedLocal?.Date == today) return;
-        if (!Notify(NotificationKind.TrialEnding, "Your free trial ends tomorrow",
+        // "today at 6:05 PM" or "tomorrow at 9:10 AM": it said "tomorrow" in the final hours too.
+        var title = Settings.TrialEndsUtc is { } ends
+            ? ShellCopy.TrialEndingTitle(ends.ToLocalTime(), DateTime.Now)
+            : "Your free trial is about to end";
+        if (!Notify(NotificationKind.TrialEnding, title,
                     $"Buy Basalt once for {Pricing.Price} to keep it — no subscription.",
                     NotificationAction.OpenSettingsLicense)) return;
 

@@ -1555,3 +1555,94 @@ class TestShownTimesGoThroughOneHelper:
         edit = (self.DESKTOP / "Models" / "SleepWindowEdit.cs").read_text(encoding="utf-8-sig")
         assert "Use HH:mm" not in edit
         assert "TimeText.NotATime(" in edit and "TimeText.TryParseTime(" in edit
+
+
+class TestTheCopyPass:
+    """
+    Overhaul item 21: one name for one thing, no sentence the build cannot
+    back, no developer wording, American spelling. Static, so a reworded
+    string that brings one back fails here. Views and view models being
+    restructured elsewhere are left to that work and are not read.
+    """
+
+    ROOT = Path(DESKTOP_DIR)
+    REPO = Path(DESKTOP_DIR).parent
+    ELSEWHERE = {"Views/BlockedAppsView.xaml", "Views/ScheduleView.xaml", "Views/PlansView.xaml",
+                 "ViewModels/BlockedAppsViewModel.cs", "ViewModels/ScheduleViewModel.cs",
+                 "Styles/Theme.xaml", "MainWindow.xaml"}
+
+    def _literals(self):
+        """Every string literal and XAML Text/Content value in the app, comments left out."""
+        for path in sorted(list(self.ROOT.rglob("*.cs")) + list(self.ROOT.rglob("*.xaml"))):
+            rel = path.relative_to(self.ROOT).as_posix()
+            if rel.startswith(("obj/", "bin/")) or rel in self.ELSEWHERE:
+                continue
+            text = path.read_text(encoding="utf-8-sig")
+            if path.suffix == ".xaml":
+                text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+                found = re.findall(r'(?:Text|Content|ToolTip|AutomationProperties\.Name)="([^"{][^"]*)"', text)
+            else:
+                lines = [l for l in text.splitlines()
+                         if not l.lstrip().startswith(("//", "///")) and "Log." not in l]
+                found = re.findall(r'"((?:[^"\\]|\\.)*)"', "\n".join(lines))
+            for literal in found:
+                yield rel, literal
+
+    @pytest.mark.parametrize("stale, why", [
+        ("block list", "it is one word: blocklist"),
+        ("nightly shield", "the thing is the sleep window"),
+        ("nightly sleep shield", "the thing is the sleep window"),
+        ("Scheduled blocking", "the feature's title is Sleep blocking"),
+        ("on the shield", "apps are on the blocklist; the shield is Soft, Firm or Sealed"),
+        ("Still guarding", "only true while a sprint or the sleep window runs"),
+        ("One click starts", "a click on a template card fills Today in; Start starts"),
+        ("is freed for another device first", "offline the seat is not freed"),
+        ("process name", "developer wording"),
+        ("That subscription", "Basalt is bought once"),
+        ("Minimise", "American spelling in customer text"),
+        ("minimised", "American spelling in customer text"),
+        ("cancelled", "American spelling in customer text"),
+        ("Use HH:mm", "the example is written in the PC's own format"),
+    ])
+    def test_no_stale_wording_is_shown(self, stale, why):
+        hits = [f"{rel}: {literal}" for rel, literal in self._literals() if stale in literal]
+        assert not hits, f"{stale!r} is back ({why}):\n" + "\n".join(hits)
+
+    def test_the_trial_notice_asks_when_the_trial_ends(self):
+        main = (self.ROOT / "ViewModels" / "MainViewModel.cs").read_text(encoding="utf-8-sig")
+        notice = main.split("public void MaybeNotifyTrialEnding()")[1].split("\n    }")[0]
+        assert "ShellCopy.TrialEndingTitle(ends.ToLocalTime(), DateTime.Now)" in notice
+        assert '"Your free trial ends tomorrow"' not in notice, "it is also sent in the final hours"
+
+    def test_the_tray_balloon_asks_what_is_running(self):
+        window = (self.ROOT / "MainWindow.xaml.cs").read_text(encoding="utf-8-sig")
+        closing = window.split("protected override void OnClosing(")[1].split("\n    }")[0]
+        assert "ShellCopy.ClosedToTray(Vm.IsSprintRunning, AppBlockerService.IsWithinSleepWindow(Vm.Settings))" in closing
+
+    def test_delete_everything_says_what_happened_to_the_seat(self):
+        privacy = (self.ROOT / "Services" / "DataPrivacyService.cs").read_text(encoding="utf-8-sig")
+        delete = privacy.split("public static async Task DeleteEverythingAsync(")[1]
+        assert "seatReport?.Invoke(result);" in delete, "the caller must learn whether the seat was freed"
+        vm = (self.ROOT / "ViewModels" / "SettingsViewModel.cs").read_text(encoding="utf-8-sig")
+        handler = vm.split("private async Task DeleteEverythingAsync()")[1].split("\n    }")[0]
+        assert "ConfirmDeleteDialog.AskDeleteEverything(licensed)" in handler
+        told = handler.index("ConfirmDeleteDialog.Tell(ShellCopy.SeatAfterDelete(seat.SeatReleased))")
+        assert handler.index("await DataPrivacyService.DeleteEverythingAsync(") < told < handler.index("_main.RestartToFirstRun();"), \
+            "said after the delete and before the restart takes the page away"
+        xaml = (self.ROOT / "Views" / "ConfirmDeleteDialog.xaml").read_text(encoding="utf-8-sig")
+        assert "freed for another device" not in xaml
+        assert 'AutomationProperties.AutomationId="ConfirmDeleteSeatText"' in xaml
+
+    def test_the_momentum_in_the_sprint_complete_notice_is_a_whole_number(self):
+        vm = (self.ROOT / "ViewModels" / "TodayViewModel.cs").read_text(encoding="utf-8-sig")
+        notice = vm.split('NotificationKind.SprintComplete, "Sprint complete",')[1].split(";")[0]
+        assert "ShellCopy.SprintComplete(_current.PlannedMinutes, S.MomentumScore)" in notice
+        assert ":0.0}" not in notice
+
+    def test_the_site_and_the_email_say_only_what_is_so(self):
+        email = (self.REPO / "Server" / "email.js").read_text(encoding="utf-8")
+        assert "the only copy we send" not in email, "the Lost your key form sends it again"
+        checkout = (self.REPO / "Website" / "checkout.js").read_text(encoding="utf-8")
+        assert "This page expects" not in checkout and "<code>session_id</code>" not in checkout
+        index = (self.REPO / "Website" / "index.html").read_text(encoding="utf-8")
+        assert "process name" not in index
