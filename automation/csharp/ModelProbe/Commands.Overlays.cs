@@ -15,6 +15,9 @@ internal static partial class Commands
         "notice-band-notification" => NoticeBandForNotification(request),
         "notice-band-countdown" => NoticeBandCountdownRules(request),
         "notice-band-rules" => NoticeBandRules(request),
+        "mini-timer-state" => MiniTimerStates(request),
+        "mini-timer-place" => MiniTimerPlace(request),
+        "mini-timer-copy" => MiniTimerWords(request),
         _ => null,
     };
 
@@ -112,6 +115,86 @@ internal static partial class Commands
             ["incoming"] = BandJson(incoming),
             ["staySeconds"] = stays,
             ["defaultOn"] = new AppSettings().ShowNoticesOnScreen,
+        };
+    }
+
+    private static JsonObject MiniStateJson(MiniTimerState state) => new()
+    {
+        ["open"] = state.Open,
+        ["byItself"] = state.ByItself,
+        ["dismissed"] = state.Dismissed,
+    };
+
+    /// <summary>
+    /// {"steps": [{"op": "refresh", "sprint", "break", "away", "switch"} | {"op": "ask", "sprint", "break"} |
+    /// {"op": "dismiss"}]} -> the mini timer's state after each step, starting closed.
+    /// </summary>
+    private static JsonNode MiniTimerStates(JsonObject request)
+    {
+        var state = MiniTimerState.Closed;
+        var after = new JsonArray();
+        foreach (var node in request["steps"] as JsonArray ?? new JsonArray())
+        {
+            var step = node!.AsObject();
+            var sprint = (bool?)step["sprint"] ?? false;
+            var onBreak = (bool?)step["break"] ?? false;
+            state = (string)step["op"]! switch
+            {
+                "refresh" => state.Refresh(sprint, onBreak, (bool?)step["away"] ?? false, (bool?)step["switch"] ?? true),
+                "ask" => state.Ask(sprint, onBreak),
+                "dismiss" => state.Dismiss(),
+                var op => throw new ArgumentException($"unknown mini timer step '{op}'"),
+            };
+            after.Add(MiniStateJson(state));
+        }
+        return new JsonObject { ["after"] = after };
+    }
+
+    /// <summary>
+    /// {"savedLeft"?, "savedTop"?, "size": [w, h], "primary": rect, "workAreas": [rect], "gap"?} ->
+    /// the corner the mini timer opens at, or null. Rectangles are [left, top, width, height].
+    /// </summary>
+    private static JsonNode MiniTimerPlace(JsonObject request)
+    {
+        // Null is "never moved"; "inf" and "nan" are a damaged settings file (see Number).
+        static double? Saved(JsonNode? node) => node is null ? null : Number(node);
+
+        var size = request["size"] as JsonArray;
+        var card = new ScreenRect(0, 0,
+            Saved(size?[0]) ?? MiniTimerPlacement.Width, Saved(size?[1]) ?? MiniTimerPlacement.Height);
+        var areas = (request["workAreas"] as JsonArray ?? new JsonArray())
+            .Select(RectOf).OfType<ScreenRect>().ToList();
+        var primary = RectOf(request["primary"]) ?? default;
+        var place = MiniTimerPlacement.Place(Saved(request["savedLeft"]), Saved(request["savedTop"]), card,
+            primary, areas, Saved(request["gap"]) ?? MiniTimerPlacement.CornerGap);
+
+        var settings = new AppSettings();
+        return new JsonObject
+        {
+            ["place"] = place is { } p ? new JsonArray(p.Left, p.Top, p.Width, p.Height) : null,
+            ["width"] = MiniTimerPlacement.Width,
+            ["height"] = MiniTimerPlacement.Height,
+            ["savedByDefault"] = settings.MiniTimerLeft is not null || settings.MiniTimerTop is not null,
+        };
+    }
+
+    /// <summary>{"onBreak", "shield", "plan", "remainingSeconds"} -> what the mini timer says, and its labels.</summary>
+    private static JsonNode MiniTimerWords(JsonObject request)
+    {
+        var onBreak = (bool?)request["onBreak"] ?? false;
+        var shield = Enum.Parse<ShieldLevel>((string?)request["shield"] ?? "Firm");
+        var remaining = TimeSpan.FromSeconds((double?)request["remainingSeconds"] ?? 1500);
+        return new JsonObject
+        {
+            ["title"] = MiniTimerCopy.Title(onBreak, shield),
+            ["planLine"] = MiniTimerCopy.PlanLine(onBreak, (string?)request["plan"]),
+            ["countdownName"] = MiniTimerCopy.CountdownName(onBreak, remaining),
+            ["openLabel"] = MiniTimerCopy.OpenLabel,
+            ["switchLabel"] = MiniTimerCopy.SwitchLabel,
+            ["switchCaption"] = MiniTimerCopy.SwitchCaption,
+            ["openBasalt"] = MiniTimerCopy.OpenBasalt,
+            ["hide"] = MiniTimerCopy.Hide,
+            ["switchOnByDefault"] = new AppSettings().ShowMiniTimerWhenAway,
         };
     }
 }
