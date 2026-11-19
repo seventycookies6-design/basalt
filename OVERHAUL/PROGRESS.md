@@ -7,7 +7,7 @@ Read this first when resuming. Then `git log --oneline origin/main..HEAD`.
 
 ## Current phase
 
-**Phase 4 (build).** Phases 1 to 3 are written and committed: `01-current-features.md`, `02-competitors.md`, `03-plan.md`. Work down `03-plan.md` in its order.
+**Phase 5 (verify).** Phase 4's build rounds are all merged. `04-summary.md` is drafted in the working tree (uncommitted) with one placeholder, `UI_TIER_RESULT`, to be filled from the UI tier run before it is committed.
 
 ## Accounts (from `orchestrator_capabilities`, 2026-11-18)
 
@@ -47,33 +47,23 @@ Verified in the VM after item 4: build clean, fast tests **1929 passed**, the th
 
 ## In progress
 
-**Round 3 finished and is merged (2026-11-19, about 13:45 CST), merge commits up to c713a02; Linux compile clean; NOT yet run in the VM** (the UI tier was still running there against the pre-round-3 tree, so the VM checkout must not be synced until `ui-run.out` ends with `EXIT`).
+**Everything from rounds 2, 3 and 4 is merged** (2026-11-19 about 14:10 CST; HEAD at or after cbb8c16). On that tree: Linux compile clean; VM build clean; VM fast tests **2811 passed, 0 failed**; the 12-step click-through (`OVERHAUL/tools/walkthrough.py`) passes; the notice band, mini timer, recovery notice and Windows sender name were looked at on screen.
 
-What round 3 added:
-- **Review fixes, licence** (5064301, ce24505, 4185ac5): a seat token could release another device's seat on the same licence through `nextDeviceId`; a mistyped key plus the right email stored the wrong key; `Website/legal.html`, the site's privacy section and `WhatLeavesText` now disclose the second device identifier and the seat token (legal page "last updated" moved to 19 November 2026; terms version unchanged; `LEGAL_CHECKLIST.md` 5.2 follows).
-- **Review fixes, blocking** (4cda64e, 9e02683, 39261fa, c7d6e76, 45d07af): game libraries are re-read when enforcement begins and every 5 minutes; "battle.net" is a program name; switching the blocklist on Today refreshes the page's list; a reopened could-not-close app is not announced as closing. No safety hole found.
-- **Review fix, sprint** (93db914): "Not now" on the open-apps question keeps the break or its offer.
-- **Item 9, price** (b33e4cd): `$14.99` from `Models/Pricing.cs` in the app, the Mac app, the site, `tools/setup_stripe_store.js` and the docs; cherry-picked from PR #443 (3bb7215) and resolved to the redesigned markup. No "Early-adopter price" badge (the redesign removed that element); the promise paragraph and FAQ sentence are there.
-- **Items 24 and 23** (10 commits): the on-screen notice band (`Views/NoticeBandWindow`, `Models/NoticeBand.cs`, switch in Settings > Notifications) and the mini timer (`Views/MiniTimerWindow`, `Models/MiniTimer.cs`, button on Today's running state, two tray items, switch in Settings > App). Neither has been seen on a screen yet.
+Round 4 added (merged): items 20 and 21 (one time format through `Models/TimeText.cs`, copy pass, changelog "Unreleased" entries, checklist and Part B notes, `tools/doc_steward/config.json` entries for `OVERHAUL/*.md`), item 29 (Plans editors, `BtnCompact`, terms gate / activation prompt / toast restyled). Then two small lead commits: the schedule editor uses `TimeText`; the UI driver finds the main window by AutomationId (the band's accessible name "Basalt notice" matched the driver's title pattern).
 
-Left by the reviewers as low severity (candidates for `04-summary.md` known issues): email-activated PC cannot deactivate against a server without `DEVICE_TOKEN_SECRET`; Delete everything's dialog still says the seat is freed first; "Last verified" uses a fixed date format; `TickCount64` may stop counting sleep on .NET 11; a screen reader does not hear the Sealed sentence from the input box; break countdown, "Allow 5 minutes" and the 7-day Sealed window still read the PC clock; a hostile Steam manifest could widen one game's entry to the whole library; folder normalisation cost per sweep.
+**Running now:** the full UI tier on the final tree, detached (`systemd-run --user`), started 14:12 CST. Result: `/tmp/claude-1000/-home-miles-flowshield/60589cf2-f17d-4da6-94c9-01e5fa82f704/scratchpad/ui-run.out` (ends with `EXIT`); full pytest log in the VM at `C:\basalt\runs\ui-final.txt`. While it runs the VM is too loaded to answer SSH; do not sync or run anything else there. A screenshot through the QEMU monitor works when SSH does not (`screendump` on `~/VMs/basalt/windows-11/windows-11-monitor.socket`).
 
-**Running now:** the detached UI tier (see below) and a background wait for it (bash task). When it ends: read `ui-run.out`, then `OVERHAUL/tools/vm-check.sh` on the merged tree, then fix what is real.
+**When it ends:** read the failures. Tier 3 tests were rewritten by the build agents and never run, so expect some to need fixing (test or product). Fix, re-run only the failed tests (`pytest <ids>` through `vm-ps.sh --desktop`), then replace `UI_TIER_RESULT` in `04-summary.md` with the real numbers, commit, and finish.
 
-UI tier result file: `/tmp/claude-1000/-home-miles-flowshield/60589cf2-f17d-4da6-94c9-01e5fa82f704/scratchpad/ui-run.out` (ends with an `EXIT` line). It ran against c09f493 (build round 2 merged, before round 3).
+Not doing in this pass (reasons are in `04-summary.md`): 27 self-restart, 32 dead-code removal, 33 high contrast, 34 site captures.
 
-**Still flagged for the lead:**
-- Deploy order at go-live: licence server before a build with the new seat flows; set `DEVICE_TOKEN_SECRET`.
-- `Models/AppAddresses.cs` earlier-default lists are empty on purpose; add the current two addresses at the host move (#166).
-- Sealed wait grows with early ends at any shield (30, 60, 120, 240, 300 s). Owner may prefer Sealed-only.
-- Docs describing the old Sealed exit: `LAUNCH_FEATURE_CHECKLIST.md:243`, `Website/changelog.html:188`.
-- Cannot be checked on the VM: Steam/Epic discovery and a launcher-started game.
+The five sub-worktrees (`/home/miles/flowshield-ov-*`, branches `overhaul/wip-*`) are fully merged and can be removed: `git worktree remove <path>` then `git branch -d overhaul/wip-<slug>`.
 
 ## Next 3 items
 
-1. Read the UI tier result; `vm-check.sh` on the merged tree (c713a02 or later); fix real failures; look at the band and the mini timer on screen (extend `OVERHAUL/tools/walkthrough.py`).
-2. Round 4 (at most 3 agents, medium effort): items 20 and 21 (one time format, copy pass, changelog "Unreleased" entries, `tools/doc_steward/config.json` entries for `OVERHAUL/*.md`, Part B notes for the band and mini timer); item 29 (Plans editors); UI test fixes if needed.
-3. Phase 5: clean build, fast + UI tiers, full click-through, `04-summary.md`. Not doing in this pass (say why in the summary): 27 self-restart, 32 dead-code removal, 33 high contrast, 34 site captures.
+1. UI tier result: fix what is real, re-run the failed tests.
+2. Fill `UI_TIER_RESULT` in `04-summary.md`, commit it, remove the merged sub-worktrees.
+3. If usage remains: item 27 (self-restart during Firm or Sealed), then the nine leftover padding overrides in `BlockedAppsView.xaml`.
 
 ## Gotchas
 
