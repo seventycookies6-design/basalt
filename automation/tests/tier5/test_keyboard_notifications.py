@@ -475,3 +475,150 @@ class TestTheWarningDoesNotDependOnANotification:
         title = re.search(r'\bTitle="([^"]+)"', xaml).group(1)
         assert not re.match(rf"^{APP_WINDOW_TITLE}( .*)?$", title), \
             "the UI suite finds the main window by its title; the band must not match it"
+
+
+# ========= the countdown lived in the tray overflow (overhaul, item 23: mini timer)
+
+class TestTheMiniTimerIsBoringlyReliable:
+    """
+    The most requested Windows timer feature in reviews of rival apps, and the
+    one a rival loses stars for getting wrong. The rules are tier 1's
+    (TestTheMiniTimer); this pins the wiring that keeps it to one window that
+    never takes focus, never ends a sprint and never keeps Basalt alive.
+    """
+
+    IDS = ("MiniTimerWindow", "MiniTimerCountdown", "MiniTimerShield", "MiniTimerOpenButton",
+           "MiniTimerCloseButton")
+
+    @staticmethod
+    def read(*parts) -> str:
+        return (Path(DESKTOP_DIR).joinpath(*parts)).read_text(encoding="utf-8")
+
+    def test_its_ids_are_on_controls_not_panels(self):
+        xaml = self.read("Views", "MiniTimerWindow.xaml")
+        for automation_id in self.IDS:
+            element = re.search(r'<(\w+)\b(?=[^>]*AutomationProperties\.AutomationId="'
+                                + automation_id + r'")[^>]*>', xaml, re.S)
+            assert element, automation_id
+            assert element.group(1) in ("Window", "TextBlock", "Button"), (automation_id, element.group(1))
+
+    def test_it_never_takes_focus_or_a_place_in_alt_tab(self):
+        xaml = self.read("Views", "MiniTimerWindow.xaml")
+        head = xaml.split(">")[0]
+        for attribute in ('ShowActivated="False"', 'Topmost="True"', 'ShowInTaskbar="False"'):
+            assert attribute in head, attribute
+        code = self.read("Views", "MiniTimerWindow.xaml.cs")
+        assert "| WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW" in code
+        for taking_focus in ("Activate()", ".Focus()", "SetForegroundWindow", "Keyboard.Focus", "DragMove()"):
+            assert taking_focus not in code, taking_focus
+        assert code.count("SetWindowPos(handle") == code.count("SWP_NOSIZE | SWP_NOACTIVATE") > 0, \
+            "every move keeps its size and never activates"
+
+    def test_it_has_no_way_to_end_a_sprint(self):
+        xaml = self.read("Views", "MiniTimerWindow.xaml")
+        code = self.read("Views", "MiniTimerWindow.xaml.cs")
+        for ending in ("StopCommand", "CancelCommand", "RequestEnd", "EndSprint", "StopEnforcing", "Command="):
+            assert ending not in xaml and ending not in code, \
+                f"ending always goes through the main window's own end flow ({ending})"
+        assert xaml.count("<Button") == 2, "open and close, nothing else"
+        today = self.read("ViewModels", "TodayViewModel.cs")
+        command = today.split("public RelayCommand ShowMiniTimerCommand")[1].split(";")[0]
+        assert "MiniTimerRequested?.Invoke(this, EventArgs.Empty)" in command
+        assert "IsRunning || IsOnBreak" in command
+
+    def test_the_countdown_is_todays_own_text(self):
+        xaml = self.read("Views", "MiniTimerWindow.xaml")
+        countdown = re.search(r'<TextBlock\b(?=[^>]*MiniTimerCountdown)[^>]*>', xaml, re.S).group(0)
+        assert 'Text="{Binding RemainingText}"' in countdown, "one clock: the text the main ring shows"
+        assert 'Typography.NumeralAlignment="Tabular"' in countdown
+        window = self.read("MainWindow.xaml.cs")
+        assert "new Views.MiniTimerWindow { DataContext = vm.Today }" in window
+
+    def test_there_is_one_window_shown_and_hidden_never_rebuilt(self):
+        window = self.read("MainWindow.xaml.cs")
+        assert window.count("new Views.MiniTimerWindow") == 1
+        apply = window.split("private void ApplyMiniTimer(")[1].split("\n    }")[0]
+        assert "if (_miniTimer is null)" in apply
+        assert "_miniTimer.Hide();" in apply and ".Close()" not in apply
+        assert "if (!_miniTimer.IsVisible) _miniTimer.ShowAt(vm.Settings.MiniTimerLeft, vm.Settings.MiniTimerTop);" in apply
+        code = self.read("Views", "MiniTimerWindow.xaml.cs")
+        assert code.count("PropertyChanged += OnTodayChanged") == 1
+        closed = code.split("protected override void OnClosed(")[1].split("\n    }")[0]
+        assert "PropertyChanged -= OnTodayChanged" in closed, "the view model must not keep a closed window alive"
+
+    def test_every_change_goes_through_the_one_rule(self):
+        window = self.read("MainWindow.xaml.cs")
+        refresh = window.split("private void RefreshMiniTimer()")[1].split("\n    }")[0]
+        assert "_miniTimerState.Refresh(vm.Today.IsRunning, vm.Today.IsOnBreak," in refresh
+        assert "mainWindowAway: !IsVisible || WindowState == WindowState.Minimized" in refresh
+        assert "switchOn: vm.Settings.ShowMiniTimerWhenAway" in refresh
+        setup = window.split("private void SetUpMiniTimer()")[1].split("\n    }")[0]
+        assert "IsVisibleChanged += (_, _) => RefreshMiniTimer();" in setup, "hidden to the tray"
+        assert "StateChanged += (_, _) => RefreshMiniTimer();" in setup, "minimised"
+        today = window.split("private void OnTodayChangedForMiniTimer(")[1].split("\n    }")[0]
+        assert "nameof(TodayViewModel.IsRunning) or nameof(TodayViewModel.IsOnBreak)" in today
+        assert "_miniTimerState.Dismiss()" in window and "_miniTimerState.Ask(" in window
+        settings = window.split("private void OnSettingsPageChanged(")[1].split("\n    }")[0]
+        assert "nameof(SettingsViewModel.ShowMiniTimerWhenAway)" in settings, \
+            "the switch takes effect while a sprint runs"
+
+    def test_closing_basalt_during_a_sprint_does_not_open_one_on_the_way_out(self):
+        window = self.read("MainWindow.xaml.cs")
+        closing = window.split("protected override void OnClosing(")[1]
+        assert "CloseMiniTimer(forGood: true);" in closing
+        apply = window.split("private void ApplyMiniTimer(")[1].split("\n    }")[0]
+        assert apply.index("if (_miniTimerRetired) return;") < apply.index("_miniTimerState = state;"), \
+            "the main window vanishing at exit is not 'out of the way': a new window then would keep the process alive"
+
+    def test_it_opens_from_today_and_from_the_tray(self):
+        today = self.read("Views", "TodayView.xaml")
+        button = re.search(r'<Button\b(?=[^>]*AutomationProperties\.AutomationId="MiniTimerButton")[^>]*>',
+                           today, re.S)
+        assert button and 'Command="{Binding ShowMiniTimerCommand}"' in button.group(0)
+        assert 'Style="{StaticResource BtnQuiet}"' in button.group(0), "quiet: the running state has no Primary"
+        running = today.split("StopSprintButton")[1].split("SprintDetailsShield")[0]
+        assert "MiniTimerButton" in running, "next to Details and the end button"
+        window = self.read("MainWindow.xaml.cs")
+        menu = window.split("private void BuildTrayMenu(")[1].split("\n    }")[0]
+        assert menu.count("MiniTimerCopy.OpenLabel, null, (_, _) => OpenMiniTimer()") == 2, \
+            "while a sprint runs, and during a break"
+        assert '"End sprint", null, (_, _) => EndSprintFromTray()' in menu, "the tray's own end flow is untouched"
+
+    def test_it_follows_a_live_theme_change(self):
+        xaml = self.read("Views", "MiniTimerWindow.xaml")
+        assert "#" not in re.sub(r"<!--.*?-->|&#x[0-9A-Fa-f]+;", "", xaml, flags=re.S), "no hex colours"
+        assert "StaticResource ShieldGlyph" not in xaml and "Converter={StaticResource ShieldGlyph}" not in xaml, \
+            "the glyph converter resolves once; the glyphs are reloaded on a theme change"
+        code = self.read("Views", "MiniTimerWindow.xaml.cs")
+        assert 'ShieldImage.SetResourceReference(Image.SourceProperty, $"ShieldGlyph{today.SelectedShield}")' in code
+        assert 'SetResourceReference(TextBlock.ForegroundProperty, onBreak ? "InkDim" : "Ink")' in code, \
+            "a break counts in the muted colour the main ring uses"
+        assert "FindResource(" not in code and "Brushes." not in code
+
+    def test_its_place_is_remembered_and_checked_against_todays_screens(self):
+        code = self.read("Views", "MiniTimerWindow.xaml.cs")
+        place = code.split("private void Place(")[1].split("\n    }")[0]
+        assert "MiniTimerPlacement.Place(savedLeft, savedTop, size, primary, areas," in place
+        assert "Forms.Screen.AllScreens" in place
+        window = self.read("MainWindow.xaml.cs")
+        assert "current.Settings.MiniTimerLeft = corner.X;" in window
+        assert "current.Settings.MiniTimerTop = corner.Y;" in window
+        settings = self.read("Models", "AppSettings.cs")
+        assert "public double? MiniTimerLeft { get; set; }" in settings
+        assert "public double? MiniTimerTop { get; set; }" in settings
+        assert "public bool ShowMiniTimerWhenAway { get; set; } = true;" in settings
+
+    def test_the_switch_is_in_settings_app(self):
+        xaml = self.read("Views", "SettingsView.xaml")
+        group = xaml.split('x:Name="Group_App"')[1].split('x:Name="Group_Notifications"')[0]
+        toggle = re.search(r'<CheckBox\b(?=[^>]*ShowMiniTimerToggle)[^>]*>', group, re.S)
+        assert toggle and 'IsChecked="{Binding ShowMiniTimerWhenAway}"' in toggle.group(0)
+        vm = self.read("ViewModels", "SettingsViewModel.cs")
+        assert "public string ShowMiniTimerWhenAwayLabel => MiniTimerCopy.SwitchLabel;" in vm
+
+    def test_its_title_is_never_taken_for_the_main_window(self):
+        from config import APP_WINDOW_TITLE
+        xaml = self.read("Views", "MiniTimerWindow.xaml")
+        title = re.search(r'\bTitle="([^"]+)"', xaml).group(1)
+        assert not re.match(rf"^{APP_WINDOW_TITLE}( .*)?$", title), \
+            "the UI suite finds the main window by its title, and tests hide it to the tray during a sprint"
