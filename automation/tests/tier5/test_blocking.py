@@ -1036,3 +1036,47 @@ class TestThePageFollowsTheBlocklistInUseWhenNoneIsOpen:
         assert "_main.BlockedApps.IsBlocked(entry)" in self.FIRST_RUN
         assert "_main.BlockedApps.AddEntry(row.Entry);" in self.FIRST_RUN
 
+
+class TestAnAppThatWouldNotCloseIsNotAnnouncedAsClosingAgain:
+    """
+    Review of overhaul item 5. An app running as administrator refuses the
+    close and is reported once as "could not be closed". Closed by its owner
+    and opened again in the same sprint, it was a first sighting once more:
+    the shield said "closing in 10 seconds", sent the Windows notification
+    and counted it as closed, and the quiet retry that followed never took
+    that back, so the summary read "closed once, could not be closed" about
+    an app Basalt never closed. The second sighting is now counted as
+    noticed, which is all the shield did.
+    """
+
+    BLOCKER = (Path(DESKTOP_DIR) / "Services" / "AppBlockerService.cs").read_text(encoding="utf-8")
+    MAIN_VM = (Path(DESKTOP_DIR) / "ViewModels" / "MainViewModel.cs").read_text(encoding="utf-8")
+
+    def warning(self) -> str:
+        tick = self.BLOCKER.split("private void Tick()", 1)[1].split("\n    [DllImport", 1)[0]
+        return tick.split("if (!alreadyClosing)", 1)[1].split("if (now < deadline) continue;", 1)[0]
+
+    def test_the_warning_is_not_given_about_an_app_known_to_refuse(self):
+        warning = self.warning()
+        assert "if (firstSighting) Report(app, key, processes, shield, BlockOutcome.Closing, counts: true);" \
+            not in warning, "the pre-fix line: every first sighting was announced as closing"
+        reports = [line.strip() for line in warning.splitlines() if "Report(" in line]
+        assert reports == [
+            "Report(app, key, processes, shield, quiet ? BlockOutcome.Noted : BlockOutcome.Closing,"
+        ]
+        assert "counts: true);" in warning.split(reports[0], 1)[1], "it is still a distraction, and counted"
+
+    def test_quiet_means_could_not_close_was_already_said_this_sprint(self):
+        tick = self.BLOCKER.split("private void Tick()", 1)[1].split("\n    [DllImport", 1)[0]
+        assert "quiet = _couldNotClose.Contains(key);" in tick
+
+    def test_a_noted_sighting_is_not_counted_or_announced_as_a_close(self):
+        report = self.BLOCKER.split("private void Report(BlockedApp app, string display,", 1)[1].split(
+            "\n    }", 1)[0]
+        assert "Terminated: outcome != BlockOutcome.Noted," in report
+        handler = self.MAIN_VM.split("private void OnBlocked(object? sender, BlockEvent e)", 1)[1].split(
+            "\n    }", 1)[0]
+        assert "Today.RecordBlock(e.Terminated," in handler
+        assert "_ => GracefulClose.Noted(e.DisplayName)," in handler
+        assert "if (e.Outcome == BlockOutcome.Closing)" in handler, "only a real warning goes to Windows"
+

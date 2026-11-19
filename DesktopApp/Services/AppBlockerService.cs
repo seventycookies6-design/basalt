@@ -620,7 +620,16 @@ public class AppBlockerService : IDisposable
                     // Counted here rather than at the kill: the distraction
                     // happened when the app appeared, and an app that takes the
                     // hint and closes itself must still count.
-                    if (firstSighting) Report(app, key, processes, shield, BlockOutcome.Closing, counts: true);
+                    //
+                    // An app that already refused its close this sprint (it
+                    // runs as administrator) and has been opened again is
+                    // counted as noticed. "Closing in 10 seconds" about it a
+                    // second time is a warning the shield knows it may not
+                    // keep, and nothing later took back the "closed" it was
+                    // counted as, so the summary said "closed once".
+                    if (firstSighting)
+                        Report(app, key, processes, shield, quiet ? BlockOutcome.Noted : BlockOutcome.Closing,
+                            counts: true);
                     continue;
                 }
 
