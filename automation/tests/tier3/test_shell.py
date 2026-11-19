@@ -585,3 +585,99 @@ class TestPlans:
             assert fresh_app.current_page_title() == "Today"
         finally:
             fresh_app.stop_sprint()
+
+
+# ================== Basalt's small windows over other apps (overhaul items 23, 24)
+
+class TestSmallWindowsOverOtherApps:
+    """
+    Overhaul item 24: before Firm closes an app, a small band at the top of
+    the screen names it, whatever Windows does with the notification.
+    The suite runs with --short-timers, so the grace period is 2 s; the band's
+    words and timing rules are tier 1's (TestTheOnScreenBand).
+    """
+
+    TARGET = "flowshield-test-target"
+    BAND = "NoticeBandWindow"
+
+    def _decoy(self, tmp_path):
+        import os
+        import shutil
+        import subprocess
+        from pathlib import Path
+
+        exe = tmp_path / f"{self.TARGET}.exe"
+        shutil.copy2(Path(os.environ["WINDIR"]) / "System32" / "PING.EXE", exe)
+        return subprocess.Popen(
+            [str(exe), "-n", "300", "127.0.0.1"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    @staticmethod
+    def _top_window(auto_id, timeout=15):
+        """One of Basalt's own small windows, or None. Raced, not slept on (#146)."""
+        from pywinauto import Desktop
+
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                window = Desktop(backend="uia").window(auto_id=auto_id)
+                if window.exists(timeout=0.5):
+                    return window
+            except Exception:
+                pass
+            time.sleep(0.3)
+        return None
+
+    def test_the_band_appears_when_firm_closes_the_decoy_app(self, fresh_app, tmp_path):
+        import ctypes
+
+        process = self._decoy(tmp_path)
+        try:
+            fresh_app.navigate_to_tab("Blocked Apps")
+            assert fresh_app.add_blocked_app(self.TARGET)
+            time.sleep(0.6)
+            fresh_app.navigate_to_tab("Today")
+            fresh_app.choose("Shield_Firm")
+            time.sleep(0.4)
+            fresh_app.start_sprint()
+
+            band = self._top_window(self.BAND, timeout=20)
+            assert band is not None, "Firm moved to close a blocked app and no band said so on screen"
+
+            # Whichever line is up by the time UI Automation gets there: the
+            # countdown, "is closing", or "was closed". Each names the app.
+            said = ""
+            deadline = time.time() + 6
+            while time.time() < deadline and not said:
+                try:
+                    said = band.child_window(auto_id="NoticeBandText").window_text()
+                except Exception:
+                    time.sleep(0.2)
+            assert self.TARGET.lower() in said.lower(), said
+            assert any(part in said for part in ("closes in", "is closing.", "was closed.")), said
+            assert "!" not in said
+
+            # It never takes the foreground from whatever the customer is in.
+            assert ctypes.windll.user32.GetForegroundWindow() != band.handle, \
+                "the band took the foreground"
+
+            deadline = time.time() + 25
+            while time.time() < deadline and process.poll() is None:
+                time.sleep(0.5)
+            assert process.poll() is not None, "the grace period must end in a close"
+
+            # And it goes away by itself, a few seconds after saying the app was closed.
+            deadline = time.time() + 20
+            gone = False
+            while time.time() < deadline and not gone:
+                try:
+                    gone = not band.is_visible()
+                except Exception:
+                    gone = True
+                if not gone:
+                    time.sleep(0.5)
+            assert gone, "the band stayed on screen"
+        finally:
+            if process.poll() is None:
+                process.kill()
