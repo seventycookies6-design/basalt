@@ -527,7 +527,12 @@ class TestHistoryPage:
             r'<ListBox\b(?=[^>]*ItemsSource="\{Binding LegendSteps\}")'
             r'(?=[^>]*AutomationProperties\.Name="([^"]+)")[^>]*>', xaml, re.S)
         assert legend, "the heatmap legend needs an accessible description"
-        description = legend.group(1).lower()
+        # Item 26: the description is built with each step's minutes, so it is
+        # bound; the words that explain the two ends are in the model.
+        assert legend.group(1) == "{Binding LegendDescription}"
+        model = self._read(self.MODEL)
+        description = model.split("public static string LegendDescription", 1)[1] \
+                           .split("\n    }", 1)[0].lower()
         assert "no focus" in description and "busiest day" in description, (
             "the legend must explain what its low and high levels mean")
         assert re.search(r'ItemsSource="\{Binding [^}]+\}"', legend.group(0)), (
@@ -804,3 +809,49 @@ class TestHistoryRecord:
         assert "WeekStart(DayOf(s))" in overall, "the best week is a Monday-to-Sunday week in local time"
         for forbidden in ("MomentumScore", "CurrentStreak", "BlocksToday", "DateTime.Now"):
             assert forbidden not in overall
+
+    # ----------------------------------------------------------- the heatmap
+
+    def test_the_heatmap_is_whole_weeks_from_monday(self):
+        """
+        The bug: `start = todayLocal.Date.AddDays(-(days - 1))` with 30 days in
+        a seven-column grid, so the last row held two cells and the first
+        column was a different weekday every morning.
+        """
+        model = self._read(self.MODEL)
+        heatmap = model.split("public static IReadOnlyList<Cell> Heatmap", 1)[1].split("\n    }", 1)[0]
+        assert "WeekStart(today).AddDays(-7 * (weeks - 1))" in heatmap, \
+            "the grid starts on a Monday"
+        assert "AddDays(-(days - 1))" not in heatmap, "a rolling window moves the headings daily"
+        assert "weeks * 7" in heatmap, "always whole weeks"
+        assert "Future: true" in heatmap, "days still to come are marked, not left out"
+        assert "DayOf(s) <= today" in heatmap, "nothing after today is counted"
+
+        xaml = self._read(self.XAML)
+        assert '<UniformGrid Columns="7"/>' in xaml
+        assert 'Text="Last 5 weeks"' in xaml and "Last 30 days" not in xaml, \
+            "the title says what the grid covers"
+
+    def test_days_still_to_come_are_drawn_empty_and_say_so(self):
+        xaml = self._read(self.XAML)
+        style = xaml.split('x:Key="HeatDayItem"', 1)[1].split("</Style>", 1)[0]
+        assert 'BasedOn="{StaticResource HeatCellItem}"' in style, \
+            "the cells keep Theme.xaml's shape, focus ring and tooltip"
+        assert 'Binding="{Binding IsFuture}" Value="True"' in style
+        assert 'ItemContainerStyle="{StaticResource HeatDayItem}"' in xaml
+        assert not re.search(r"#[0-9A-Fa-f]{6}", style), "no colour is hard-coded"
+        vm = self._read(self.VM)
+        assert "still to come" in vm, "an empty future square says why it is empty"
+
+    def test_the_legend_ends_are_minutes(self):
+        xaml = self._read(self.XAML)
+        for automation_id, binding in (("HeatmapLegendLow", "LegendLowText"),
+                                       ("HeatmapLegendHigh", "LegendHighText")):
+            block = re.search(
+                r'<TextBlock\b(?=[^>]*AutomationProperties\.AutomationId="' + automation_id + r'")[^>]*>',
+                xaml, re.S)
+            assert block and f'Text="{{Binding {binding}}}"' in block.group(0), \
+                f"{automation_id} should show real minutes"
+        vm = self._read(self.VM)
+        assert "HistoryStats.LegendText(0, peak)" in vm
+        assert "HistoryStats.LegendHigh(peak)" in vm

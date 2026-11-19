@@ -17,6 +17,8 @@ internal static partial class Commands
         "history-dates" => HistoryDateText(request),
         "history-week-back" => HistoryWeekBack(request),
         "history-all-time" => HistoryAllTime(request),
+        "history-heatmap" => HistoryHeatmap(request),
+        "history-legend" => HistoryLegend(request),
         _ => null,
     };
 
@@ -89,6 +91,48 @@ internal static partial class Commands
             ["best_week_minutes"] = all.BestWeekMinutes,
             ["text"] = HistoryStats.AllTimeText(all, culture),
             ["best_text"] = HistoryStats.BestWeekText(all, HistoryLocal(request, "now"), culture),
+        };
+    }
+
+    /// <summary>
+    /// {"sessions", "today"} -> {"cells": [{"day", "weekday" (0 = Monday),
+    /// "minutes", "step", "future"}], "peak"}.
+    /// </summary>
+    private static JsonNode HistoryHeatmap(JsonObject request)
+    {
+        var cells = HistoryStats.Heatmap(HistorySessions(request), HistoryLocal(request, "today"));
+        return new JsonObject
+        {
+            ["peak"] = HistoryStats.Peak(cells),
+            ["cells"] = new JsonArray(cells.Select(c => (JsonNode?)new JsonObject
+            {
+                ["day"] = c.Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                ["weekday"] = ((int)c.Day.DayOfWeek + 6) % 7,
+                ["minutes"] = c.Minutes,
+                ["step"] = c.Step,
+                ["future"] = c.Future,
+            }).ToArray()),
+        };
+    }
+
+    /// <summary>
+    /// {"peak", "minutes"?: [...]} -> the legend's text for each step, both end
+    /// captions, the sentence, and the step HistoryStats.Step gives each of
+    /// "minutes", so a test can hold the legend against the colouring.
+    /// </summary>
+    private static JsonNode HistoryLegend(JsonObject request)
+    {
+        var peak = (int)request["peak"]!;
+        var minutes = request["minutes"]?.AsArray().Select(m => (int)m!).ToList() ?? new List<int>();
+        return new JsonObject
+        {
+            ["steps"] = new JsonArray(Enumerable.Range(0, HistoryStats.Steps)
+                .Select(step => (JsonNode?)JsonValue.Create(HistoryStats.LegendText(step, peak))).ToArray()),
+            ["low"] = HistoryStats.LegendText(0, peak),
+            ["high"] = HistoryStats.LegendHigh(peak),
+            ["description"] = HistoryStats.LegendDescription(peak),
+            ["step_of"] = new JsonArray(minutes
+                .Select(m => (JsonNode?)JsonValue.Create(HistoryStats.Step(m, peak))).ToArray()),
         };
     }
 }

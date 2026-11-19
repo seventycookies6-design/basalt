@@ -805,3 +805,114 @@ class TestHistoryAllTime:
     def test_a_best_week_in_another_year_names_the_year(self):
         answer = self._all(sessions=[_sprint("2025-12-23T12:00:00Z")], now="2026-11-18T09:00:00")
         assert "2025" in answer["best_text"]
+
+
+# ============================================ History: the whole-week heatmap
+
+class TestHistoryHeatmapWholeWeeks:
+    """
+    Item 26: 30 cells in seven columns left two on a row of their own, and the
+    weekday headings moved every morning. The grid is now this week and the
+    four before it, Monday to Sunday.
+    """
+
+    TODAY = "2026-11-18T09:00:00"     # a Wednesday
+
+    def _grid(self, sessions=(), today=None):
+        return probe({"cmd": "history-heatmap", "today": today or self.TODAY,
+                      "sessions": list(sessions)})
+
+    def test_it_is_five_whole_weeks(self):
+        cells = self._grid()["cells"]
+        assert len(cells) == 35 and len(cells) % 7 == 0, "no ragged row"
+        assert cells[0]["day"] == "2026-10-19" and cells[-1]["day"] == "2026-11-22"
+
+    def test_every_column_is_one_weekday_starting_on_monday(self):
+        cells = self._grid()["cells"]
+        for index, cell in enumerate(cells):
+            assert cell["weekday"] == index % 7, f"{cell['day']} is in the wrong column"
+
+    @pytest.mark.parametrize("today", [
+        "2026-11-16T00:10:00",    # Monday
+        "2026-11-19T12:00:00",    # Thursday
+        "2026-11-22T23:50:00",    # Sunday
+    ])
+    def test_the_grid_does_not_move_during_the_week(self, today):
+        cells = self._grid(today=today)["cells"]
+        assert cells[0]["day"] == "2026-10-19" and cells[-1]["day"] == "2026-11-22"
+
+    def test_the_days_of_this_week_still_to_come_are_empty(self):
+        cells = self._grid()["cells"]
+        future = [c["day"] for c in cells if c["future"]]
+        assert future == ["2026-11-19", "2026-11-20", "2026-11-21", "2026-11-22"]
+        assert all(c["minutes"] == 0 and c["step"] == 0 for c in cells if c["future"])
+
+    def test_on_a_sunday_no_day_is_still_to_come(self):
+        cells = self._grid(today="2026-11-22T12:00:00")["cells"]
+        assert not any(c["future"] for c in cells)
+
+    def test_a_sprint_dated_after_today_is_not_counted(self):
+        """A clock put back leaves sprints "in the future"; they must not fill an empty day."""
+        answer = self._grid([_sprint("2026-11-20T12:00:00Z", minutes=90, planned=90),
+                             _sprint("2026-11-17T12:00:00Z")])
+        by_day = {c["day"]: c for c in answer["cells"]}
+        assert by_day["2026-11-20"]["minutes"] == 0 and by_day["2026-11-20"]["future"]
+        assert answer["peak"] == 25, "and it does not set the scale either"
+        assert by_day["2026-11-17"]["step"] == 4
+
+    def test_today_counts(self):
+        answer = self._grid([_sprint("2026-11-18T12:00:00Z")], today="2026-11-18T20:00:00")
+        by_day = {c["day"]: c for c in answer["cells"]}
+        assert by_day["2026-11-18"]["minutes"] == 25 and not by_day["2026-11-18"]["future"]
+
+    def test_a_sprint_before_the_first_monday_is_outside_the_grid(self):
+        answer = self._grid([_sprint("2026-10-15T12:00:00Z", minutes=120, planned=120),
+                             _sprint("2026-10-20T12:00:00Z", minutes=30, planned=30)])
+        assert answer["peak"] == 30
+
+    def test_a_sprint_ended_early_colours_its_day(self):
+        answer = self._grid([_sprint("2026-11-17T12:00:00Z", minutes=10, completed=False)])
+        by_day = {c["day"]: c for c in answer["cells"]}
+        assert by_day["2026-11-17"]["minutes"] == 10
+
+
+class TestHistoryLegendMinutes:
+    """The legend said "Less" and "More". It now gives the minutes each step stands for."""
+
+    def _legend(self, peak, minutes=()):
+        return probe({"cmd": "history-legend", "peak": peak, "minutes": list(minutes)})
+
+    def test_the_ends_are_zero_and_the_busiest_day(self):
+        legend = self._legend(120)
+        assert legend["low"] == "0 min" and legend["high"] == "120 min"
+
+    def test_each_step_names_its_range(self):
+        assert self._legend(120)["steps"] == [
+            "0 min", "1–30 min", "31–60 min", "61–90 min", "91–120 min"]
+
+    @pytest.mark.parametrize("peak", [1, 2, 3, 4, 5, 7, 25, 50, 99, 120, 181])
+    def test_the_ranges_are_the_ones_the_colouring_uses(self, peak):
+        """Every whole minute up to the peak falls in the step whose range names it."""
+        minutes = list(range(0, peak + 1))
+        legend = self._legend(peak, minutes)
+        for m, step in zip(minutes, legend["step_of"]):
+            text = legend["steps"][step]
+            assert text, f"{m} min is drawn at step {step}, which the legend leaves blank"
+            bounds = [int(n) for n in text.replace(" min", "").split("–")]
+            assert bounds[0] <= m <= bounds[-1], f"{m} min is at step {step}, labelled {text!r}"
+
+    def test_a_step_no_minute_can_reach_is_left_out(self):
+        legend = self._legend(2)
+        assert legend["steps"] == ["0 min", "", "1 min", "", "2 min"]
+        assert legend["description"].endswith(": 0 min, 1 min, 2 min.")
+
+    def test_with_no_focus_there_is_no_number_to_give(self):
+        legend = self._legend(0)
+        assert legend["low"] == "0 min" and legend["high"] == "More"
+        assert legend["steps"][1:] == ["", "", "", ""]
+        assert "No focus in these weeks yet" in legend["description"]
+
+    def test_the_sentence_still_says_what_the_ends_mean(self):
+        description = self._legend(120)["description"]
+        assert description.startswith("Five steps, from no focus to the busiest day: ")
+        assert "91–120 min" in description

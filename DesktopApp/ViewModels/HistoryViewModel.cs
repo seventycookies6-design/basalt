@@ -16,11 +16,18 @@ public class HeatCell
     public HeatCell(HistoryStats.Cell cell)
     {
         Step = cell.Step;
-        Name = $"{HistoryDates.Day(cell.Day, DateTime.Now)}: "
-            + (cell.Minutes == 1 ? "1 focus minute" : $"{cell.Minutes} focus minutes");
+        IsFuture = cell.Future;
+        var day = HistoryDates.Day(cell.Day, DateTime.Now);
+        Name = cell.Future
+            ? $"{day}: still to come"
+            : $"{day}: " + (cell.Minutes == 1 ? "1 focus minute" : $"{cell.Minutes} focus minutes");
     }
 
     public int Step { get; }
+
+    /// <summary>A day of this week that has not come yet: drawn faint and empty.</summary>
+    public bool IsFuture { get; }
+
     public string Name { get; }
 }
 
@@ -88,7 +95,7 @@ public class MilestoneRow
 
 /// <summary>
 /// The History page (launch checklist F16, roadmap 3.1 and 3.6): this week's
-/// figures, a 30-day heatmap of focus minutes, and every sprint with its
+/// figures, a five-week heatmap of focus minutes, and every sprint with its
 /// intention and journal line — which is also F17's promised read-back.
 ///
 /// It only ever reads. Every number comes from <see cref="AppSettings.Sessions"/>
@@ -313,6 +320,22 @@ public class HistoryViewModel : ViewModelBase
         private set => Set(ref _heatmapDescription, value);
     }
 
+    private string _legendLowText = "0 min";
+    /// <summary>The light end of the legend, in minutes.</summary>
+    public string LegendLowText { get => _legendLowText; private set => Set(ref _legendLowText, value); }
+
+    private string _legendHighText = "";
+    /// <summary>The dark end of the legend: the busiest day's minutes.</summary>
+    public string LegendHighText { get => _legendHighText; private set => Set(ref _legendHighText, value); }
+
+    private string _legendDescription = "";
+    /// <summary>Each step with the minutes it stands for, for a screen reader and the legend's tooltip.</summary>
+    public string LegendDescription
+    {
+        get => _legendDescription;
+        private set => Set(ref _legendDescription, value);
+    }
+
     /// <summary>The legend's five swatches, lightest to darkest (§7).</summary>
     public IReadOnlyList<int> LegendSteps { get; } =
         Enumerable.Range(0, HistoryStats.Steps).ToList();
@@ -368,13 +391,16 @@ public class HistoryViewModel : ViewModelBase
         HeatmapWeekdays.Clear();
         foreach (var label in HistoryStats.WeekdayLabels(cells)) HeatmapWeekdays.Add(label);
 
-        var peak = cells.Count == 0 ? 0 : cells.Max(c => c.Minutes);
-        HeatmapRangeText = cells.Count == 0
-            ? ""
-            : HistoryDates.Range(cells[0].Day, cells[^1].Day, now);
+        // The range names the days that have happened: the grid's first
+        // Monday to today, not the Sunday this week has yet to reach.
+        var peak = HistoryStats.Peak(cells);
+        HeatmapRangeText = HistoryDates.Range(cells[0].Day, now.Date, now);
         HeatmapPeakText = $"best day {peak} min";
+        LegendLowText = HistoryStats.LegendText(0, peak);
+        LegendHighText = HistoryStats.LegendHigh(peak);
+        LegendDescription = HistoryStats.LegendDescription(peak);
         HeatmapDescription =
-            $"Focus minutes over the last {cells.Count} days, "
+            "Focus minutes for this week and the four before it, "
             + $"{HeatmapRangeText}. The busiest day was {peak} minutes. "
             + "Each square gives its own day and minutes.";
 

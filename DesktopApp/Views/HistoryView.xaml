@@ -7,7 +7,7 @@
          cards before it (four statistic cards, the heatmap, momentum and
          milestones), so the list started at the bottom edge of a 1520 x 816
          window. Now one compact summary sits above it: momentum and its
-         change this week, this week's figures, and the last 30 days with
+         change this week, this week's figures, and the last five weeks with
          weekday labels and a legend. Then every sprint, with its plan and
          journal line (F17's read-back), and the milestones under it.
 
@@ -16,6 +16,20 @@
          can never be resolved and a test asking for it would pass whether the
          content was drawn or not (#134). The ids are all on TextBlocks and
          controls. -->
+    <UserControl.Resources>
+        <!-- Item 26: the heatmap is whole weeks, so the days of this week that
+             have not come yet are in the grid. They are drawn faint and empty,
+             and each still says its own day and "still to come", so arrowing
+             through the grid never skips a square.
+             Everything else is Theme.xaml's HeatCellItem. -->
+        <Style x:Key="HeatDayItem" TargetType="ListBoxItem" BasedOn="{StaticResource HeatCellItem}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsFuture}" Value="True">
+                    <Setter Property="Opacity" Value="0.35"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="0,0,8,8">
 
@@ -146,16 +160,19 @@
                                        AutomationProperties.AutomationId="MostBlockedNote"/>
                         </StackPanel>
 
-                        <!-- the last 30 days -->
+                        <!-- the last five weeks -->
                         <!-- DESIGN_SYSTEM.md section 7 "Charts": five steps from
                              surface-2 to primary, a visible legend, weekday labels
                              (#434), and never colour alone: each cell carries its
                              own day and minutes as its accessible name, which is
                              also its tooltip. -->
                         <StackPanel>
-                            <TextBlock Text="Last 30 days" Style="{StaticResource CardTitle}"/>
+                            <TextBlock Text="Last 5 weeks" Style="{StaticResource CardTitle}"
+                                       AutomationProperties.AutomationId="HeatmapTitle"/>
 
-                            <!-- Seven TextBlocks rather than an ItemsControl, so each
+                            <!-- Item 26: whole weeks, Monday to Sunday, so these
+                                 headings never move and no row is ragged.
+                                 Seven TextBlocks rather than an ItemsControl, so each
                                  is a control UI Automation can read (a string item in an
                                  ItemsControl is not). Same width as a cell and its gap. -->
                             <Grid Margin="0,10,0,4" HorizontalAlignment="Left">
@@ -187,23 +204,25 @@
                             <ListBox ItemsSource="{Binding Heatmap}"
                                      HorizontalAlignment="Left"
                                      Background="Transparent" BorderThickness="0"
-                                     ItemContainerStyle="{StaticResource HeatCellItem}"
+                                     ItemContainerStyle="{StaticResource HeatDayItem}"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                      ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                      AutomationProperties.AutomationId="FocusHeatmap"
                                      AutomationProperties.Name="{Binding HeatmapDescription}">
                                 <ListBox.ItemsPanel>
                                     <ItemsPanelTemplate>
-                                        <!-- Seven across: one week per row, so a column
-                                             is always the same weekday. -->
+                                        <!-- Seven across and whole weeks: one week per
+                                             row, Monday first, this week last. -->
                                         <UniformGrid Columns="7"/>
                                     </ItemsPanelTemplate>
                                 </ListBox.ItemsPanel>
                             </ListBox>
 
-                            <!-- legend -->
+                            <!-- legend: real minutes at each end (item 26), and
+                                 every step's range in its accessible name. -->
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                <TextBlock Text="Less" Style="{StaticResource Caption}"
+                                <TextBlock Text="{Binding LegendLowText}" Style="{StaticResource Caption}"
+                                           Typography.NumeralAlignment="Tabular"
                                            VerticalAlignment="Center" Margin="0,0,8,0"
                                            AutomationProperties.AutomationId="HeatmapLegendLow"/>
                                 <ListBox ItemsSource="{Binding LegendSteps}" VerticalAlignment="Center"
@@ -211,14 +230,15 @@
                                          IsHitTestVisible="False" Focusable="False"
                                          ItemContainerStyle="{StaticResource HeatLegendItem}"
                                          AutomationProperties.AutomationId="HeatmapLegend"
-                                         AutomationProperties.Name="Five steps, from no focus to the busiest day">
+                                         AutomationProperties.Name="{Binding LegendDescription}">
                                     <ListBox.ItemsPanel>
                                         <ItemsPanelTemplate>
                                             <StackPanel Orientation="Horizontal"/>
                                         </ItemsPanelTemplate>
                                     </ListBox.ItemsPanel>
                                 </ListBox>
-                                <TextBlock Text="More" Style="{StaticResource Caption}"
+                                <TextBlock Text="{Binding LegendHighText}" Style="{StaticResource Caption}"
+                                           Typography.NumeralAlignment="Tabular"
                                            VerticalAlignment="Center" Margin="4,0,0,0"
                                            AutomationProperties.AutomationId="HeatmapLegendHigh"/>
                             </StackPanel>

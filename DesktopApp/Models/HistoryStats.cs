@@ -220,8 +220,11 @@ public static class HistoryStats
 
     // --------------------------------------------------------------- heatmap
 
-    /// <summary>Days the heatmap covers.</summary>
-    public const int HeatmapDays = 30;
+    /// <summary>Whole weeks the heatmap covers: this week and the four before it.</summary>
+    public const int HeatmapWeeks = 5;
+
+    /// <summary>Days the heatmap covers: whole weeks, so no row is ever ragged.</summary>
+    public const int HeatmapDays = HeatmapWeeks * 7;
 
     /// <summary>Colour steps, `surface-2` through `primary` (DESIGN_SYSTEM.md §7).</summary>
     public const int Steps = 5;
@@ -230,19 +233,33 @@ public static class HistoryStats
     /// <param name="Day">The local date.</param>
     /// <param name="Minutes">Focus minutes on it, rounded.</param>
     /// <param name="Step">0 for nothing at all, then 1–4 by share of the busiest day.</param>
-    public readonly record struct Cell(DateTime Day, int Minutes, int Step);
+    /// <param name="Future">
+    /// A day of this week that has not come yet. It is in the grid so the last
+    /// row is a whole week, drawn empty, and counts for nothing.
+    /// </param>
+    public readonly record struct Cell(DateTime Day, int Minutes, int Step, bool Future = false);
 
     /// <summary>
-    /// The last <paramref name="days"/> days, oldest first, always exactly that
-    /// many cells so the grid never changes shape.
+    /// Whole weeks, Monday to Sunday, oldest first: the week containing
+    /// <paramref name="todayLocal"/> and the <paramref name="weeks"/> - 1
+    /// before it. Always exactly seven cells a week, so the grid never changes
+    /// shape, every column is one weekday and that weekday never moves (item
+    /// 26: the 30-day window started on a different weekday every morning and
+    /// left two cells on a row of their own).
+    ///
+    /// The days of this week after today are there as <see cref="Cell.Future"/>
+    /// cells with no minutes. A sprint dated after today (a clock put back)
+    /// is not counted: it would fill a day the grid says has not happened.
     /// </summary>
     public static IReadOnlyList<Cell> Heatmap(
-        IEnumerable<FocusSession> sessions, DateTime todayLocal, int days = HeatmapDays)
+        IEnumerable<FocusSession> sessions, DateTime todayLocal, int weeks = HeatmapWeeks)
     {
-        var start = todayLocal.Date.AddDays(-(days - 1));
+        var today = todayLocal.Date;
+        var start = WeekStart(today).AddDays(-7 * (weeks - 1));
+        var days = weeks * 7;
 
         var byDay = sessions
-            .Where(s => DayOf(s) >= start && DayOf(s) <= todayLocal.Date)
+            .Where(s => DayOf(s) >= start && DayOf(s) <= today)
             .GroupBy(DayOf)
             .ToDictionary(g => g.Key, g => (int)Math.Round(g.Sum(s => s.ActualMinutes)));
 
@@ -252,11 +269,20 @@ public static class HistoryStats
         for (var i = 0; i < days; i++)
         {
             var day = start.AddDays(i);
+            if (day > today)
+            {
+                cells.Add(new Cell(day, 0, 0, Future: true));
+                continue;
+            }
             var minutes = byDay.TryGetValue(day, out var m) ? m : 0;
             cells.Add(new Cell(day, minutes, Step(minutes, peak)));
         }
         return cells;
     }
+
+    /// <summary>The busiest day in the grid, in minutes: the top of its scale.</summary>
+    public static int Peak(IReadOnlyList<Cell> cells) =>
+        cells.Count == 0 ? 0 : cells.Max(c => c.Minutes);
 
     /// <summary>
     /// Which of the five steps a day's minutes fall in.
@@ -276,13 +302,50 @@ public static class HistoryStats
     }
 
     /// <summary>
+    /// The minutes a step stands for, given the busiest day: "0 min" for step
+    /// 0, then the range of whole minutes <see cref="Step"/> puts in that step,
+    /// "1–30 min". Empty when no number of minutes can land in it, which
+    /// happens when the busiest day is shorter than four minutes, and for every
+    /// step above 0 when there is no focus at all.
+    /// </summary>
+    public static string LegendText(int step, int peak)
+    {
+        if (step <= 0) return "0 min";
+        if (peak <= 0 || step > Steps - 1) return "";
+        var low = (step - 1) * peak / (Steps - 1) + 1;
+        var high = step * peak / (Steps - 1);
+        if (low > high) return "";
+        return low == high ? $"{low} min" : $"{low}–{high} min";
+    }
+
+    /// <summary>The caption at the dark end of the legend: the busiest day's minutes, "120 min".</summary>
+    /// <remarks>"More" only while there is no focus in the grid, when there is no number to give.</remarks>
+    public static string LegendHigh(int peak) => peak > 0 ? $"{peak} min" : "More";
+
+    /// <summary>
+    /// The legend in one sentence for a screen reader, each step with its
+    /// minutes: "Five steps, from no focus to the busiest day: 0 min, 1–30
+    /// min, 31–60 min, 61–90 min, 91–120 min."
+    /// </summary>
+    public static string LegendDescription(int peak)
+    {
+        const string lead = "Five steps, from no focus to the busiest day";
+        if (peak <= 0) return lead + ". No focus in these weeks yet.";
+        var ranges = Enumerable.Range(0, Steps)
+            .Select(step => LegendText(step, peak))
+            .Where(text => text.Length > 0);
+        return $"{lead}: {string.Join(", ", ranges)}.";
+    }
+
+    /// <summary>
     /// The heatmap's column headings (#434): the weekday of each of its first
-    /// seven cells. Seven cells to a row, so every column is one weekday, but
-    /// which one depends on the day the window starts; the headings follow it
-    /// rather than assuming Monday. Part A: calendars have weekday labels.
+    /// seven cells, in the PC's language. Since item 26 the grid is whole
+    /// weeks, so these are always Monday to Sunday and never move; they are
+    /// still read from the cells, so a heading can never disagree with the
+    /// column under it. Part A: calendars have weekday labels.
     /// </summary>
     public static IReadOnlyList<string> WeekdayLabels(IReadOnlyList<Cell> cells) =>
-        cells.Take(7).Select(c => c.Day.ToString("ddd")).ToList();
+        cells.Take(7).Select(c => HistoryDates.Weekday(c.Day)).ToList();
 
     // ---------------------------------------------------- momentum this week
 
