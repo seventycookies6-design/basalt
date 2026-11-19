@@ -54,6 +54,7 @@ public partial class MainWindow : Window
         ThemeService.Changed += OnThemeChanged;
         Closed += (_, _) => ThemeService.Changed -= OnThemeChanged;
         SetUpTray();
+        SetUpMiniTimer();
     }
 
     /// <summary>Below this client width the rail compacts to icons (DESIGN_SYSTEM.md §4).</summary>
@@ -511,6 +512,7 @@ public partial class MainWindow : Window
             menu.Items.Add(new Forms.ToolStripMenuItem($"{Vm!.Today.RemainingText} left") { Enabled = false });
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("Open", null, (_, _) => RestoreFromTray());
+            menu.Items.Add(MiniTimerCopy.OpenLabel, null, (_, _) => OpenMiniTimer());
             // Goes through the exact F2 flow the Today button uses: bring the
             // window forward and invoke StopCommand, never end it directly.
             menu.Items.Add("End sprint", null, (_, _) => EndSprintFromTray());
@@ -529,6 +531,7 @@ public partial class MainWindow : Window
             menu.Items.Add(onBreak ? "Start next sprint" : "Start sprint (last settings)", null,
                            (_, _) => QuickStart());
             menu.Items.Add("Start…", null, (_, _) => OpenToStartSprint());
+            if (onBreak) menu.Items.Add(MiniTimerCopy.OpenLabel, null, (_, _) => OpenMiniTimer());
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("Open Basalt", null, (_, _) => RestoreFromTray());
         }
@@ -590,6 +593,9 @@ public partial class MainWindow : Window
             oldVm.SoftOverlayRequested -= OnSoftOverlayRequested;
             oldVm.SoftOverlayDismissRequested -= OnSoftOverlayDismissRequested;
             oldVm.NoticeBandRequested -= OnNoticeBandRequested;
+            oldVm.Today.PropertyChanged -= OnTodayChangedForMiniTimer;
+            oldVm.Today.MiniTimerRequested -= OnMiniTimerRequested;
+            CloseMiniTimer();
             oldVm.OpenAppsQuestionRaised -= OnOpenAppsQuestionRaised;
             oldVm.QuickStartRequested -= OnQuickStartRequested;
             oldVm.WindowVisibility = null;
@@ -605,6 +611,8 @@ public partial class MainWindow : Window
             newVm.SoftOverlayRequested += OnSoftOverlayRequested;
             newVm.SoftOverlayDismissRequested += OnSoftOverlayDismissRequested;
             newVm.NoticeBandRequested += OnNoticeBandRequested;
+            newVm.Today.PropertyChanged += OnTodayChangedForMiniTimer;
+            newVm.Today.MiniTimerRequested += OnMiniTimerRequested;
             newVm.OpenAppsQuestionRaised += OnOpenAppsQuestionRaised;
             newVm.QuickStartRequested += OnQuickStartRequested;
             // Whether anyone could see a card on Today right now (F6): not
@@ -631,6 +639,8 @@ public partial class MainWindow : Window
     {
         if (e.PropertyName == nameof(SettingsViewModel.GlobalHotkeyEnabled))
             SetUpGlobalHotkey();
+        if (e.PropertyName == nameof(SettingsViewModel.ShowMiniTimerWhenAway))
+            RefreshMiniTimer();
     }
 
     private void OnEndAbandoned(object? sender, EventArgs e) => _quitWhenSprintEnds = false;
@@ -790,6 +800,107 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             Log.Warn($"could not close the on-screen notice: {ex.Message}");
+        }
+    }
+
+    // ------------------------------------------------ the mini timer (item 23)
+
+    /// <summary>The mini timer. One instance, made when first needed, then shown and hidden.</summary>
+    private Views.MiniTimerWindow? _miniTimer;
+
+    /// <summary>Whether it is on screen and why; every change goes through <see cref="ApplyMiniTimer"/>.</summary>
+    private MiniTimerState _miniTimerState;
+
+    /// <summary>
+    /// Basalt is closing. The main window disappearing is not "out of the
+    /// way": without this, closing during a sprint would open a new mini
+    /// timer on the way out and keep the process alive.
+    /// </summary>
+    private bool _miniTimerRetired;
+
+    /// <summary>The main window going out of the way, or coming back, asks the rule again.</summary>
+    private void SetUpMiniTimer()
+    {
+        IsVisibleChanged += (_, _) => RefreshMiniTimer();
+        StateChanged += (_, _) => RefreshMiniTimer();
+    }
+
+    private void OnTodayChangedForMiniTimer(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(TodayViewModel.IsRunning) or nameof(TodayViewModel.IsOnBreak))
+            RefreshMiniTimer();
+    }
+
+    /// <summary>Today's "Mini timer" button.</summary>
+    private void OnMiniTimerRequested(object? sender, EventArgs e) => OpenMiniTimer();
+
+    /// <summary>
+    /// Opens by itself while a sprint or a break runs and the main window is
+    /// minimised or in the tray; closes by itself when nothing is running.
+    /// </summary>
+    private void RefreshMiniTimer()
+    {
+        if (Vm is not { } vm) return;
+        ApplyMiniTimer(_miniTimerState.Refresh(vm.Today.IsRunning, vm.Today.IsOnBreak,
+            mainWindowAway: !IsVisible || WindowState == WindowState.Minimized,
+            switchOn: vm.Settings.ShowMiniTimerWhenAway));
+    }
+
+    /// <summary>Asked for, from Today or the tray: it opens and stays until the sprint and its break are over.</summary>
+    private void OpenMiniTimer()
+    {
+        if (Vm is not { } vm) return;
+        ApplyMiniTimer(_miniTimerState.Ask(vm.Today.IsRunning, vm.Today.IsOnBreak));
+    }
+
+    /// <summary>Makes the window match the state. The mini timer only shows and hides; ending a sprint stays in this window.</summary>
+    private void ApplyMiniTimer(MiniTimerState state)
+    {
+        if (_miniTimerRetired) return;
+        _miniTimerState = state;
+        try
+        {
+            if (!state.Open)
+            {
+                if (_miniTimer?.IsVisible == true) _miniTimer.Hide();
+                return;
+            }
+            if (Vm is not { } vm) return;
+            if (_miniTimer is null)
+            {
+                _miniTimer = new Views.MiniTimerWindow { DataContext = vm.Today };
+                _miniTimer.OpenRequested += (_, _) => BringToFront();
+                _miniTimer.CloseRequested += (_, _) => ApplyMiniTimer(_miniTimerState.Dismiss());
+                _miniTimer.Moved += (_, corner) =>
+                {
+                    if (Vm is not { } current) return;
+                    current.Settings.MiniTimerLeft = corner.X;
+                    current.Settings.MiniTimerTop = corner.Y;
+                    current.SaveSettings();
+                };
+            }
+            if (!_miniTimer.IsVisible) _miniTimer.ShowAt(vm.Settings.MiniTimerLeft, vm.Settings.MiniTimerTop);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("could not show the mini timer", ex);
+        }
+    }
+
+    private void CloseMiniTimer(bool forGood = false)
+    {
+        if (forGood) _miniTimerRetired = true;
+        var timer = _miniTimer;
+        _miniTimer = null;
+        _miniTimerState = MiniTimerState.Closed;
+        if (timer is null) return;
+        try
+        {
+            timer.Close();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"could not close the mini timer: {ex.Message}");
         }
     }
 
@@ -1112,6 +1223,7 @@ public partial class MainWindow : Window
         {
             CloseSoftOverlay();
             CloseNoticeBand();
+            CloseMiniTimer(forGood: true);
             if (Vm is { } currentVm)
             {
                 currentVm.Today.PropertyChanged -= OnTodayChanged;
@@ -1127,6 +1239,8 @@ public partial class MainWindow : Window
                 currentVm.OpenAppsQuestionRaised -= OnOpenAppsQuestionRaised;
                 currentVm.NotificationRequested -= OnNotificationRequested;
                 currentVm.NoticeBandRequested -= OnNoticeBandRequested;
+                currentVm.Today.PropertyChanged -= OnTodayChangedForMiniTimer;
+                currentVm.Today.MiniTimerRequested -= OnMiniTimerRequested;
             }
             RememberPlacement();
             // Delete everything already removed these settings (#271).

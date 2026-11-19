@@ -643,6 +643,25 @@ public class SettingsViewModel : ViewModelBase
         }
     }
 
+    /// <summary>
+    /// The mini timer opening by itself (overhaul item 23). MainWindow reacts
+    /// to this changing, so the switch takes effect while a sprint runs.
+    /// </summary>
+    public bool ShowMiniTimerWhenAway
+    {
+        get => _main.Settings.ShowMiniTimerWhenAway;
+        set
+        {
+            if (_main.Settings.ShowMiniTimerWhenAway == value) return;
+            _main.Settings.ShowMiniTimerWhenAway = value;
+            _main.SaveSettings();
+            Raise();
+        }
+    }
+
+    public string ShowMiniTimerWhenAwayLabel => MiniTimerCopy.SwitchLabel;
+    public string ShowMiniTimerWhenAwayCaption => MiniTimerCopy.SwitchCaption;
+
     // ----------------------------------------------------------- appearance
 
     /// <summary>

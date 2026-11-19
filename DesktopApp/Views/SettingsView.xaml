@@ -410,6 +410,21 @@
                                                Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </CheckBox>
+
+                            <Border Height="1" Background="{DynamicResource Divider}" Margin="0,16,0,16"/>
+
+                            <!-- Overhaul item 23. -->
+                            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ShowMiniTimerWhenAway}"
+                                      AutomationProperties.AutomationId="ShowMiniTimerToggle"
+                                      AutomationProperties.Name="{Binding ShowMiniTimerWhenAwayLabel}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding ShowMiniTimerWhenAwayLabel}" Style="{StaticResource Label}"
+                                               TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding ShowMiniTimerWhenAwayCaption}"
+                                               Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                               AutomationProperties.AutomationId="ShowMiniTimerCaption"/>
+                                </StackPanel>
+                            </CheckBox>
                         </StackPanel>
                     </Border>
 

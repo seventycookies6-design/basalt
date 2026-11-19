@@ -720,6 +720,21 @@ public class AppSettings
     public bool ShowNoticesOnScreen { get; set; } = true;
 
     /// <summary>
+    /// The mini timer (overhaul item 23) opens by itself when the main window
+    /// is minimised or hidden to the tray while a sprint or a break runs. On
+    /// by default; off, it still opens from Today's button and the tray.
+    /// </summary>
+    public bool ShowMiniTimerWhenAway { get; set; } = true;
+
+    /// <summary>
+    /// Where the mini timer was dragged to: its top-left corner in screen
+    /// pixels. Null until it has been moved. Checked against the screens of
+    /// the day by <see cref="MiniTimerPlacement"/> every time it opens.
+    /// </summary>
+    public double? MiniTimerLeft { get; set; }
+    public double? MiniTimerTop { get; set; }
+
+    /// <summary>
     /// Which colour theme the app draws in (F21, DESIGN_SYSTEM.md §12).
     /// <see cref="AppTheme.System"/> by default: Basalt then follows
     /// Windows' own app theme and changes with it, without a restart. Stored
