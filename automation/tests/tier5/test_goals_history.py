@@ -937,3 +937,53 @@ class TestHistoryRecord:
         assert 'AutomationProperties.AutomationId="HistoryShownText"' in xaml
         assert "{Binding HasEarlierRows, Converter={StaticResource BoolVis}}" in xaml, \
             "the button goes once every sprint is showing"
+
+    # --------------------------------------------------------- the empty state
+
+    def test_the_empty_page_points_to_the_next_action(self):
+        """A new user with no sprints is told what will be here and given the way to Today."""
+        xaml = self._read(self.XAML)
+        text = re.search(
+            r'<TextBlock\b(?=[^>]*AutomationProperties\.AutomationId="HistoryEmptyText")[^>]*>',
+            xaml, re.S).group(0)
+        assert "No sprints yet" in text and "Today" in text
+        assert "{Binding HasNoRows, Converter={StaticResource BoolVis}}" in text
+        button = re.search(
+            r'<Button\b(?=[^>]*AutomationProperties\.AutomationId="HistoryEmptyTodayButton")[^>]*>',
+            xaml, re.S)
+        assert button, "the empty state needs a control that goes to Today"
+        assert 'Command="{Binding GoToTodayCommand}"' in button.group(0)
+        assert "{Binding HasNoRows, Converter={StaticResource BoolVis}}" in button.group(0), \
+            "it shows only while there is nothing to list"
+        assert "BtnPrimary" not in button.group(0) and 'IsTabStop="False"' not in button.group(0)
+        vm = self._read(self.VM)
+        assert "GoToTodayCommand = new RelayCommand(() => _main.CurrentPage = AppPage.Today);" in vm
+
+    def test_an_empty_history_shows_no_row_of_zeros_or_dead_controls(self):
+        xaml = self._read(self.XAML)
+        assert "{Binding HasEarlierRows, Converter={StaticResource BoolVis}}" in xaml
+        assert "{Binding AllTimeText, Converter={StaticResource NonEmptyVis}}" in xaml
+        model = self._read(self.MODEL)
+        assert 'if (all.FirstDay is not { } first) return "";' in model
+        limit = model.split("public static int WeeksBackToFirst", 1)[1].split("\n    }", 1)[0]
+        assert "if (first is null) return 0;" in limit, \
+            "with no sprints Previous week is disabled rather than leading to empty weeks"
+
+    def test_the_new_copy_is_calm_and_uses_the_word_list(self):
+        strings = []
+        for path in (self.XAML, self.MODEL, self.VM):
+            source = self._read(path)
+            lines = [line for line in source.splitlines()
+                     if not line.lstrip().startswith(("//", "///", "*", "<!--"))]
+            strings += re.findall(r'(?:Text|Content|Name|ToolTip)="([^"{][^"]*)"', "\n".join(lines))
+        model = self._read(self.MODEL)
+        for name in ("WeekTitle", "AllTimeText", "BestWeekText", "ShownText", "LegendHigh",
+                     "LegendDescription"):
+            body = model.split(f"public static string {name}(", 1)[1].split("\n    }", 1)[0]
+            strings += re.findall(r'"([^"\n]{3,})"', re.sub(r"\{[^}]*\}", " ", body))
+        copy = " ".join(strings).lower()
+        for forbidden in ("!", "session", "pomodoro", "blacklist", "streak broken", "failed"):
+            assert forbidden not in copy, f"{forbidden!r} is not in Basalt's voice"
+        for expected in ("previous week", "next week", "back to this week", "show earlier sprints",
+                         "go to today", "all time", "best week so far"):
+            assert expected in copy, f"{expected!r} is missing from History"

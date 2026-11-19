@@ -125,10 +125,16 @@ public class HistoryViewModel : ViewModelBase
         NextWeekCommand = new RelayCommand(() => ShowWeek(_weeksBack - 1));
         ThisWeekCommand = new RelayCommand(() => ShowWeek(0));
         ShowEarlierCommand = new RelayCommand(ShowEarlierRows);
+        // The empty page's one action: a new user has nothing to read here
+        // yet, and the place a sprint starts is Today.
+        GoToTodayCommand = new RelayCommand(() => _main.CurrentPage = AppPage.Today);
         Refresh();
     }
 
     private AppSettings S => _main.Settings;
+
+    /// <summary>Today, from the empty state: where the first sprint is started.</summary>
+    public RelayCommand GoToTodayCommand { get; }
 
     /// <summary>Settings → Export your journal, reached from here (F17).</summary>
     public RelayCommand ExportJournalCommand { get; }

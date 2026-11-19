@@ -303,10 +303,19 @@
                                 AutomationProperties.Name="Export your journal"/>
                     </Grid>
 
+                    <!-- The empty state says what will be here and gives the way
+                         to the next action (item 26). Not Primary: the page's
+                         one filled button is Today's Start. -->
                     <TextBlock Style="{StaticResource Body}" Margin="0,4,0,12"
                                Visibility="{Binding HasNoRows, Converter={StaticResource BoolVis}}"
                                AutomationProperties.AutomationId="HistoryEmptyText"
                                Text="No sprints yet. Start one on Today and it will show up here, with whatever you write down afterwards."/>
+                    <Button Style="{StaticResource BtnGhost}" Content="Go to Today"
+                            HorizontalAlignment="Left" Height="36" Padding="14,0" Margin="0,0,0,12"
+                            Command="{Binding GoToTodayCommand}"
+                            Visibility="{Binding HasNoRows, Converter={StaticResource BoolVis}}"
+                            AutomationProperties.AutomationId="HistoryEmptyTodayButton"
+                            AutomationProperties.Name="Go to Today, to start a sprint"/>
 
                     <!-- Rows divided by a hairline, never above the first, as on
                          Plans (#433).
