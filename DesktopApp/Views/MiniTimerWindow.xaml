@@ -1,0 +1,109 @@
+<Window x:Class="FlowShield.Views.MiniTimerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="clr-namespace:FlowShield.Models"
+        Title="Mini timer for Basalt"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
+        AllowsTransparency="True" Background="Transparent" Topmost="True"
+        ShowActivated="False"
+        SizeToContent="WidthAndHeight"
+        FontFamily="{StaticResource FontStack}"
+        TextOptions.TextFormattingMode="Ideal"
+        UseLayoutRounding="True"
+        AutomationProperties.AutomationId="MiniTimerWindow"
+        AutomationProperties.Name="Basalt mini timer">
+
+    <!-- ===================================== the mini timer (overhaul item 23)
+         A small always-on-top countdown for when Basalt is minimised or in
+         the tray: the time left, the shield with its glyph, the plan trimmed
+         to one line, and a thin progress line. During a break it says "Break"
+         and counts in the muted colour the main ring uses.
+
+         Its DataContext is Today's view model, so the countdown is the very
+         text the main ring shows. The shield, the plan and the break colours
+         are set in the code-behind from MiniTimerCopy, through resource
+         references, so they follow a live light/dark switch.
+
+         It never takes focus (ShowActivated off, WS_EX_NOACTIVATE), is not in
+         Alt+Tab, and can be dragged from anywhere on the card. A double-click,
+         or the mark's button, brings the main window back. The close button
+         hides it for the rest of the sprint. Nothing here can end a sprint:
+         that always goes through the main window's own end flow.
+
+         The margin round the card is room for its shadow. The title does not
+         start with "Basalt": the UI suite finds the main window by a title
+         that does.
+
+         Every id is on a real control (a TextBlock or a Button), never on a
+         Border or Grid (#134). -->
+
+    <Border x:Name="Card" Style="{StaticResource CardRaised}"
+            Width="{x:Static models:MiniTimerPlacement.Width}"
+            Height="{x:Static models:MiniTimerPlacement.Height}"
+            Margin="28,14,28,40" Padding="0"
+            MouseLeftButtonDown="OnCardMouseDown" MouseMove="OnCardMouseMove"
+            MouseLeftButtonUp="OnCardMouseUp" LostMouseCapture="OnCardLostCapture">
+        <Grid>
+            <Grid Margin="14,8,6,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="10"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- "24:59". Tabular figures, so the digits do not shuffle
+                     each second; "1:29:59" is wider, and the Viewbox only
+                     ever shrinks it to fit. -->
+                <Viewbox Grid.Column="0" StretchDirection="DownOnly" MaxWidth="94"
+                         HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <TextBlock x:Name="CountdownText" Text="{Binding RemainingText}" Style="{StaticResource Timer}"
+                               FontSize="30" LineHeight="34"
+                               Typography.NumeralAlignment="Tabular"
+                               AutomationProperties.AutomationId="MiniTimerCountdown"/>
+                </Viewbox>
+
+                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Image x:Name="ShieldImage" Width="14" Height="14" Stretch="Uniform"
+                               VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <!-- "Firm", or "Break". -->
+                        <TextBlock x:Name="ShieldText" Style="{StaticResource Label}"
+                                   VerticalAlignment="Center" TextWrapping="NoWrap"
+                                   AutomationProperties.AutomationId="MiniTimerShield"/>
+                    </StackPanel>
+                    <!-- NoWrap so the trimming applies: a long plan stays on one line. -->
+                    <TextBlock x:Name="PlanText" Style="{StaticResource Caption}"
+                               Foreground="{DynamicResource InkDim}" Margin="0,2,0,0"
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                               AutomationProperties.AutomationId="MiniTimerPlan"/>
+                </StackPanel>
+
+                <StackPanel Grid.Column="3" VerticalAlignment="Top" Margin="4,-2,0,0">
+                    <Button x:Name="CloseButton" Style="{StaticResource BtnIcon}" Width="24" Height="24"
+                            Click="OnCloseClicked"
+                            ToolTip="{x:Static models:MiniTimerCopy.Hide}"
+                            AutomationProperties.AutomationId="MiniTimerCloseButton"
+                            AutomationProperties.Name="{x:Static models:MiniTimerCopy.Hide}">
+                        <TextBlock Style="{StaticResource IconSmall}" FontSize="10" Text="{StaticResource IconClose}"/>
+                    </Button>
+                    <Button x:Name="OpenButton" Style="{StaticResource BtnIcon}" Width="24" Height="24" Margin="0,4,0,0"
+                            Click="OnOpenClicked"
+                            ToolTip="{x:Static models:MiniTimerCopy.OpenBasalt}"
+                            AutomationProperties.AutomationId="MiniTimerOpenButton"
+                            AutomationProperties.Name="{x:Static models:MiniTimerCopy.OpenBasalt}">
+                        <Image Source="{StaticResource BrandMarkTile}" Width="14" Height="14" Stretch="Uniform"/>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- The thin progress line: how much of the sprint, or the break, has gone. -->
+            <ProgressBar x:Name="ProgressLine" Style="{StaticResource GoalBar}" Height="3"
+                         VerticalAlignment="Bottom" Margin="14,0,14,7"
+                         Minimum="0" Maximum="1" Value="{Binding Progress, Mode=OneWay}"
+                         IsHitTestVisible="False"
+                         AutomationProperties.AutomationId="MiniTimerProgress"
+                         AutomationProperties.Name="Time gone"/>
+        </Grid>
+    </Border>
+</Window>

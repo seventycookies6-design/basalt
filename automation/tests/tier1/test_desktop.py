@@ -811,3 +811,336 @@ class TestTheWindowRemembersWhereItWas:
                         "workAreas": [self.PRIMARY]})
         assert partly["place"] is None, "a file with only some of the numbers has no rectangle"
 
+
+
+# ===================================== warnings you can see (overhaul item 24)
+
+class TestTheOnScreenBand:
+    """
+    Overhaul item 24: the warning before Firm or Sealed closes an app was a
+    Windows notification, so with Do Not Disturb on the customer saw nothing
+    and the app vanished ten seconds later. A small band of Basalt's own now
+    says it as well. Its words and rules (Models/NoticeBand.cs) are run
+    through ModelProbe.
+    """
+
+    def copy(self, **request):
+        from core.model_probe import probe
+        return probe({"cmd": "notice-band-copy", **request})
+
+    def for_notification(self, kind, **request):
+        from core.model_probe import probe
+        return probe({"cmd": "notice-band-notification", "kind": kind, **request})["band"]
+
+    def countdown(self, left_ms, **request):
+        from core.model_probe import probe
+        return probe({"cmd": "notice-band-countdown", "leftMs": left_ms, **request})
+
+    def rules(self, **request):
+        from core.model_probe import probe
+        return probe({"cmd": "notice-band-rules", **request})
+
+    def test_the_lines_read_as_written(self):
+        said = self.copy(name="Discord", seconds=10, minutesFocused="45 minutes focused",
+                         cycleLabel="Sprint 2 of 3")
+        assert said["closing"] == "Discord closes in 10 seconds. Save your work."
+        assert said["closingNow"] == "Discord is closing."
+        assert said["closed"] == "Discord was closed."
+        assert said["sprintComplete"] == "Sprint complete. 45 minutes focused."
+        assert said["breakOver"] == "Break over. Sprint 2 of 3 is starting."
+        assert said["width"] == 420
+
+    def test_one_second_is_singular_and_the_count_never_reads_zero(self):
+        assert self.copy(seconds=1)["closing"] == "Discord closes in 1 second. Save your work."
+        assert self.copy(seconds=0)["closing"] == "Discord closes in 1 second. Save your work."
+        assert self.countdown(9001)["seconds"] == 10, "rounded up: 9.001 s left still reads 10"
+        assert self.countdown(1000)["seconds"] == 1
+        assert self.countdown(1)["seconds"] == 1
+
+    def test_could_not_close_is_the_sentence_the_toast_already_uses(self):
+        said = self.copy(name="Steam")
+        assert said["couldNotClose"] == said["toastCouldNotClose"]
+        assert said["couldNotClose"].startswith("Basalt could not close Steam.")
+
+    def test_a_break_that_starts_nothing_does_not_say_a_sprint_is_starting(self):
+        assert self.copy()["breakOver"] == "Break over."
+        assert self.copy(minutesFocused="")["sprintComplete"] == "Sprint complete."
+
+    def test_no_line_shouts(self):
+        said = self.copy(name="Discord", minutesFocused="1 minute focused", cycleLabel="Sprint 3 of 3")
+        for key, line in said.items():
+            if isinstance(line, str):
+                assert "!" not in line, (key, line)
+
+    def test_the_switch_says_what_the_band_cannot_do(self):
+        caption = self.copy()["switchCaption"]
+        assert "exclusive full screen" in caption and "cannot appear there" in caption, \
+            "a game in exclusive full screen draws over every window; the switch must say so, not promise"
+        assert "always" not in caption.lower()
+
+    def test_the_end_of_a_sprint_and_of_a_break_bring_a_band(self):
+        done = self.for_notification("SprintComplete", title="Sprint complete", sprintJustEnded=True,
+                                     minutesFocused="45 minutes focused")
+        assert done == {"kind": "SprintComplete", "text": "Sprint complete. 45 minutes focused.",
+                        "app": "", "process": "", "graceSeconds": 0}
+        carrying_on = self.for_notification("BreakOver", title="Break over", cycleLabel="Sprint 2 of 3")
+        assert carrying_on["text"] == "Break over. Sprint 2 of 3 is starting."
+        assert self.for_notification("BreakOver", title="Break over")["text"] == "Break over."
+
+    def test_a_paused_cycle_does_not_claim_its_next_sprint_is_starting(self):
+        from core.model_probe import probe
+        paused_title = probe({"cmd": "notice-band-notification", "kind": "BreakOver"})["pausedTitle"]
+        band = self.for_notification("BreakOver", title=paused_title, cycleLabel="Sprint 2 of 3")
+        assert band["text"] == "Break over."
+
+    @pytest.mark.parametrize("kind", [
+        "FiveMinutesLeft", "SprintStarted", "SprintInterrupted", "ScheduledSprint",
+        "TrialEnding", "UpdateReady", "AppClosing",
+    ])
+    def test_nothing_else_puts_a_band_up(self, kind):
+        # Five minutes left would interrupt the sprint it is about. AppClosing's
+        # band comes from the blocker's own event, with the countdown, not from
+        # the notification.
+        assert self.for_notification(kind, title="x", sprintJustEnded=True,
+                                     minutesFocused="45 minutes focused", cycleLabel="Sprint 2 of 3") is None
+
+    def test_a_sprint_that_finished_while_basalt_was_closed_has_no_band(self):
+        assert self.for_notification("SprintComplete", title="Sprint complete", sprintJustEnded=False,
+                                     minutesFocused="45 minutes focused") is None
+
+    def test_the_countdown_counts_then_waits_for_the_close(self):
+        assert self.countdown(10000)["phase"] == "Counting"
+        assert self.countdown(1)["phase"] == "Counting"
+        assert self.countdown(0)["phase"] == "Finishing"
+        limit = self.countdown(0)["finishingLimitSeconds"]
+        assert self.countdown(-(limit * 1000 - 1))["phase"] == "Finishing"
+        assert self.countdown(-limit * 1000)["phase"] == "Over", \
+            "a close that never reports back must not leave the band up"
+
+    def test_the_countdown_never_outlives_the_close(self):
+        assert self.countdown(7000, appRunning=False)["phase"] == "Gone", \
+            "most apps close when asked: the band must stop counting the moment the app has gone"
+        assert self.countdown(-1000, appRunning=False)["phase"] == "Gone"
+
+    def test_the_countdown_stops_when_the_shield_comes_down(self):
+        assert self.countdown(7000, enforcing=False)["phase"] == "Over"
+        assert self.countdown(7000, enforcing=False, appRunning=False)["phase"] == "Over", \
+            "the sprint ended: Basalt closed nothing, so it does not say it did"
+
+    def test_a_newer_message_replaces_the_older(self):
+        closing = {"kind": "AppClosing", "app": "Discord"}
+        assert self.rules(incoming=closing)["replaces"] is True
+        assert self.rules(shown={"kind": "SprintComplete"}, incoming=closing)["replaces"] is True
+        assert self.rules(shown=closing, incoming={"kind": "AppClosed", "app": "Discord"})["replaces"] is True
+        assert self.rules(shown=closing, incoming={"kind": "AppClosing", "app": "Steam"})["replaces"] is True
+        assert self.rules(shown=closing, incoming={"kind": "CouldNotClose", "app": "Steam"})["replaces"] is True
+        assert self.rules(shown=closing, incoming={"kind": "SprintComplete"})["replaces"] is True
+
+    def test_another_apps_close_does_not_take_a_running_countdown_away(self):
+        result = self.rules(shown={"kind": "AppClosing", "app": "Discord"},
+                            incoming={"kind": "AppClosed", "app": "Steam"})
+        assert result["replaces"] is False
+        same = self.rules(shown={"kind": "AppClosing", "app": "Discord"},
+                          incoming={"kind": "AppClosed", "app": "discord"})
+        assert same["replaces"] is True, "names are compared without case"
+
+    def test_the_follow_up_stays_on_the_screen_the_warning_was_on(self):
+        closing = {"kind": "AppClosing", "app": "Discord"}
+        assert self.rules(shown=closing, incoming={"kind": "AppClosed", "app": "Discord"})["keepsScreen"] is True
+        assert self.rules(shown=closing, incoming={"kind": "CouldNotClose", "app": "Discord"})["keepsScreen"] is True
+        assert self.rules(shown=closing, incoming={"kind": "AppClosed", "app": "Steam"})["keepsScreen"] is False
+        assert self.rules(incoming={"kind": "AppClosed", "app": "Discord"})["keepsScreen"] is False
+        assert self.rules(shown=closing, incoming=closing)["keepsScreen"] is False, \
+            "a new warning looks for the app's window again"
+
+    def test_sprint_and_break_messages_go_to_the_primary_screen(self):
+        assert self.rules(incoming={"kind": "SprintComplete"})["usesPrimaryScreen"] is True
+        assert self.rules(incoming={"kind": "BreakOver"})["usesPrimaryScreen"] is True
+        for kind in ("AppClosing", "AppClosed", "CouldNotClose"):
+            assert self.rules(incoming={"kind": kind, "app": "Discord"})["usesPrimaryScreen"] is False, kind
+
+    def test_the_warning_carries_the_grace_period_it_counts_down(self):
+        band = self.rules(incoming={"kind": "AppClosing", "app": "Discord"})["incoming"]
+        assert band["graceSeconds"] == 10
+        assert band["text"] == "Discord closes in 10 seconds. Save your work."
+
+    def test_it_is_on_by_default_off_with_its_switch_and_never_over_the_soft_notice(self):
+        assert self.rules()["defaultOn"] is True
+        assert self.rules(switchOn=True, softNoticeUp=False)["shouldShow"] is True
+        assert self.rules(switchOn=False, softNoticeUp=False)["shouldShow"] is False
+        assert self.rules(switchOn=True, softNoticeUp=True)["shouldShow"] is False
+
+    def test_every_message_goes_away_by_itself(self):
+        stays = self.rules()["staySeconds"]
+        assert set(stays) == {"AppClosing", "AppClosed", "CouldNotClose", "SprintComplete", "BreakOver"}
+        assert all(3 <= seconds <= 10 for seconds in stays.values()), stays
+        assert stays["CouldNotClose"] > stays["AppClosed"], "two sentences take longer to read than one"
+
+
+# ================================ a compact always-on-top timer (overhaul item 23)
+
+class TestTheMiniTimer:
+    """
+    Overhaul item 23: the countdown lived in the tray overflow. A small
+    always-on-top window now shows it. When it is on screen (MiniTimerState),
+    where it opens (MiniTimerPlacement) and what it says (MiniTimerCopy) are
+    pure rules in Models/MiniTimer.cs, run through ModelProbe. Rectangles are
+    [left, top, width, height].
+    """
+
+    PRIMARY = [0, 0, 1920, 1040]
+    SECOND = [1920, 0, 2560, 1400]
+    LEFT_OF = [-1280, 0, 1280, 984]
+
+    SPRINT_AWAY = {"op": "refresh", "sprint": True, "away": True}
+    SPRINT_HERE = {"op": "refresh", "sprint": True, "away": False}
+    BREAK_AWAY = {"op": "refresh", "break": True, "away": True}
+    NOTHING = {"op": "refresh", "away": True}
+    ASK = {"op": "ask", "sprint": True}
+    DISMISS = {"op": "dismiss"}
+
+    def walk(self, *steps):
+        from core.model_probe import probe
+        return [state["open"] for state in probe({"cmd": "mini-timer-state", "steps": list(steps)})["after"]]
+
+    def place(self, saved=None, areas=None, primary=None, **extra):
+        from core.model_probe import probe
+        areas = [self.PRIMARY] if areas is None else areas
+        request = {"cmd": "mini-timer-place", "workAreas": areas,
+                   "primary": self.PRIMARY if primary is None else primary, **extra}
+        if saved is not None:
+            request["savedLeft"], request["savedTop"] = saved
+        place = probe(request)["place"]
+        return None if place is None else place[:2]
+
+    def words(self, **request):
+        from core.model_probe import probe
+        return probe({"cmd": "mini-timer-copy", **request})
+
+    # ------------------------------------------------------- when it is open
+
+    def test_it_opens_by_itself_when_basalt_goes_out_of_the_way_during_a_sprint(self):
+        assert self.walk(self.SPRINT_HERE, self.SPRINT_AWAY) == [False, True]
+
+    def test_it_goes_again_when_the_main_window_comes_back(self):
+        assert self.walk(self.SPRINT_AWAY, self.SPRINT_HERE) == [True, False], \
+            "one countdown on screen is enough"
+
+    def test_it_stays_through_the_break_and_closes_when_nothing_is_running(self):
+        assert self.walk(self.SPRINT_AWAY, self.BREAK_AWAY, self.NOTHING) == [True, True, False]
+
+    def test_it_never_opens_when_nothing_is_running(self):
+        assert self.walk(self.NOTHING, {"op": "ask"}, {"op": "refresh", "away": False}) == [False, False, False]
+
+    def test_with_the_switch_off_it_does_not_open_by_itself_but_can_be_asked_for(self):
+        off = {**self.SPRINT_AWAY, "switch": False}
+        assert self.walk(off, self.ASK, off) == [False, True, True]
+
+    def test_switching_it_off_closes_one_that_opened_by_itself(self):
+        assert self.walk(self.SPRINT_AWAY, {**self.SPRINT_AWAY, "switch": False}) == [True, False]
+
+    def test_asked_for_it_stays_while_the_main_window_is_in_front(self):
+        assert self.walk(self.SPRINT_HERE, self.ASK, self.SPRINT_HERE, self.SPRINT_AWAY, self.SPRINT_HERE,
+                         {"op": "refresh", "break": True}, self.NOTHING) \
+            == [False, True, True, True, True, True, False]
+
+    def test_the_close_button_hides_it_for_the_rest_of_that_sprint(self):
+        assert self.walk(self.SPRINT_AWAY, self.DISMISS, self.SPRINT_HERE, self.SPRINT_AWAY, self.BREAK_AWAY) \
+            == [True, False, False, False, False], "closed by hand, it must not come back by itself"
+
+    def test_the_next_sprint_starts_fresh(self):
+        assert self.walk(self.SPRINT_AWAY, self.DISMISS, self.BREAK_AWAY, self.SPRINT_AWAY) \
+            == [True, False, False, True]
+        assert self.walk(self.SPRINT_AWAY, self.DISMISS, self.NOTHING, self.SPRINT_AWAY) \
+            == [True, False, False, True]
+
+    def test_asking_brings_back_one_that_was_closed_by_hand(self):
+        assert self.walk(self.SPRINT_AWAY, self.DISMISS, self.ASK, self.SPRINT_HERE) == [True, False, True, True]
+
+    def test_the_close_button_closes_one_that_was_asked_for(self):
+        assert self.walk(self.ASK, self.DISMISS, self.SPRINT_AWAY) == [True, False, False]
+
+    def test_asking_during_a_break_opens_it(self):
+        assert self.walk({"op": "ask", "break": True}, self.NOTHING) == [True, False]
+
+    # ------------------------------------------------------- where it opens
+
+    def test_it_first_opens_in_the_bottom_right_corner_of_the_primary_screen(self):
+        assert self.place() == [1920 - 230 - 24, 1040 - 76 - 24]
+        assert self.place(areas=[self.LEFT_OF, self.PRIMARY, self.SECOND]) == [1666, 940], \
+            "the primary screen, whichever order the screens are reported in"
+
+    def test_it_opens_exactly_where_it_was_left(self):
+        assert self.place([300, 120]) == [300, 120]
+        assert self.place([2400, 700], areas=[self.PRIMARY, self.SECOND]) == [2400, 700]
+        assert self.place([-900, 50], areas=[self.PRIMARY, self.LEFT_OF]) == [-900, 50]
+
+    def test_it_can_sit_flush_against_an_edge(self):
+        assert self.place([0, 0]) == [0, 0]
+        assert self.place([1920 - 230, 1040 - 76]) == [1690, 964]
+
+    def test_a_screen_that_is_gone_brings_it_onto_the_nearest_one(self):
+        left, top = self.place([2400, 700], areas=[self.PRIMARY])
+        assert [left, top] == [1690, 700], "moved fully inside the remaining screen"
+        left, top = self.place([-900, 50], areas=[self.PRIMARY])
+        assert [left, top] == [0, 50]
+
+    def test_it_is_pulled_back_when_left_partly_off_screen(self):
+        assert self.place([-100, -30]) == [0, 0]
+        assert self.place([1900, 1030]) == [1690, 964]
+
+    @pytest.mark.parametrize("saved", [["nan", 100], [100, "inf"], ["inf", "inf"]])
+    def test_a_damaged_position_falls_back_to_the_first_run_corner(self, saved):
+        assert self.place(saved) == [1666, 940]
+
+    def test_a_position_far_off_every_screen_still_lands_on_one(self):
+        left, top = self.place([1e9, -1e9])
+        assert 0 <= left <= 1920 - 230 and 0 <= top <= 1040 - 76
+
+    def test_at_150_percent_the_bigger_window_still_fits_inside(self):
+        # The window reports its size in screen pixels: 230 x 76 at 150% is 345 x 114.
+        placed = self.place(size=[345, 114], gap=36)
+        assert placed == [1920 - 345 - 36, 1040 - 114 - 36]
+        assert self.place([1800, 1000], size=[345, 114]) == [1575, 926]
+
+    def test_no_screen_reported_places_nothing(self):
+        assert self.place(areas=[], primary=[0, 0, 0, 0]) is None
+
+    def test_a_screen_smaller_than_the_timer_keeps_its_top_left_corner_reachable(self):
+        tiny = [0, 0, 200, 60]
+        assert self.place([500, 500], areas=[tiny], primary=tiny) == [0, 0]
+
+    def test_it_is_roughly_230_by_76_and_has_no_position_until_it_is_moved(self):
+        from core.model_probe import probe
+        result = probe({"cmd": "mini-timer-place", "primary": self.PRIMARY, "workAreas": [self.PRIMARY]})
+        assert (result["width"], result["height"]) == (230, 76)
+        assert result["savedByDefault"] is False
+
+    # ---------------------------------------------------------- what it says
+
+    def test_a_sprint_names_its_shield_and_a_break_says_break(self):
+        for shield in ("Soft", "Firm", "Sealed"):
+            assert self.words(shield=shield)["title"] == shield
+            assert self.words(shield=shield, onBreak=True)["title"] == "Break", \
+                "during a break the sprint's shield is down, so it is not named"
+
+    def test_the_plan_is_one_line_and_a_break_shows_none(self):
+        assert self.words(plan="  Write chapter 3 ")["planLine"] == "Write chapter 3"
+        assert self.words(plan="")["planLine"] == ""
+        assert self.words(plan="Write chapter 3", onBreak=True)["planLine"] == ""
+
+    def test_a_screen_reader_hears_what_the_figures_count(self):
+        assert self.words(remainingSeconds=840)["countdownName"] == "14 minutes left in this sprint"
+        assert self.words(remainingSeconds=299, onBreak=True)["countdownName"] == "Break · 4:59"
+
+    def test_its_words(self):
+        said = self.words()
+        assert said["openLabel"] == "Mini timer"
+        assert said["switchLabel"] == "Show the mini timer when Basalt is out of the way"
+        assert said["openBasalt"] == "Open Basalt"
+        assert said["switchOnByDefault"] is True
+        for key, line in said.items():
+            if isinstance(line, str):
+                assert "!" not in line, (key, line)
+        for word in ("end the sprint", "End sprint", "Cancel"):
+            assert word not in said["hide"], "the close button hides the timer; it does not end anything"

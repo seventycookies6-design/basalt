@@ -366,6 +366,13 @@
                                             Command="{Binding StopCommand}" Margin="12,0,0,0"
                                             AutomationProperties.AutomationId="StopSprintButton"
                                             AutomationProperties.Name="{Binding EndButtonLabel}"/>
+                                    <!-- Overhaul item 23: the small always-on-top countdown.
+                                         Quiet, so the row still has no Primary. -->
+                                    <Button Style="{StaticResource BtnQuiet}"
+                                            Content="{x:Static models:MiniTimerCopy.OpenLabel}"
+                                            Command="{Binding ShowMiniTimerCommand}" Margin="4,0,0,0"
+                                            AutomationProperties.AutomationId="MiniTimerButton"
+                                            AutomationProperties.Name="{x:Static models:MiniTimerCopy.OpenLabel}"/>
                                 </StackPanel>
 
                                 <!-- Details, in place (Part A: a disclosure shows more where it is). -->

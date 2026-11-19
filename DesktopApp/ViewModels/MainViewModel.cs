@@ -671,10 +671,46 @@ public class MainViewModel : ViewModelBase
     public bool Notify(NotificationKind kind, string title, string message,
                        NotificationAction action = NotificationAction.OpenApp)
     {
+        RequestNoticeBand(kind, title);
         if (!NotificationPolicy.ShouldShow(kind, Settings, IsFocusInProgress)) return false;
         NotificationRequested?.Invoke(this, new Notification(kind, title, message, action));
         Log.Info($"notification: {kind}");
         return true;
+    }
+
+    // ------------------------------------------ the on-screen band (item 24)
+
+    /// <summary>
+    /// Raised when the small on-screen band should say something. MainWindow
+    /// shows it, unless its switch is off or the Soft notice is up.
+    /// </summary>
+    public event EventHandler<NoticeBandRequest>? NoticeBandRequested;
+
+    /// <summary>
+    /// The band for a notification, asked before the notification's own
+    /// switch: the band has one switch of its own, and exists for the times a
+    /// Windows notification is not seen.
+    /// </summary>
+    private void RequestNoticeBand(NotificationKind kind, string title)
+    {
+        if (Today is null) return;
+        var request = NoticeBandPolicy.ForNotification(kind, title, Today.JournalPromptVisible,
+            Today.SummaryMinutesText, Today.CycleProgressText);
+        if (request is not null) NoticeBandRequested?.Invoke(this, request);
+    }
+
+    /// <summary>The band for what the shield just did to a blocked app. Soft's "noted" has none.</summary>
+    private void RequestNoticeBand(BlockEvent e)
+    {
+        var name = string.IsNullOrWhiteSpace(e.DisplayName) ? e.ProcessName : e.DisplayName;
+        var request = e.Outcome switch
+        {
+            BlockOutcome.Closing => NoticeBandPolicy.Closing(name, e.ProcessName, GracefulClose.Grace),
+            BlockOutcome.Closed => NoticeBandPolicy.Closed(name, e.ProcessName),
+            BlockOutcome.CouldNotClose => NoticeBandPolicy.CouldNotClose(name, e.ProcessName),
+            _ => null,
+        };
+        if (request is not null) NoticeBandRequested?.Invoke(this, request);
     }
 
     /// <summary>
@@ -1061,6 +1097,10 @@ public class MainViewModel : ViewModelBase
             if (e.Outcome == BlockOutcome.Closing)
                 Notify(NotificationKind.AppClosing, $"{e.DisplayName} is closing",
                        GracefulClose.Warning(e.DisplayName), NotificationAction.OpenApp);
+
+            // Do Not Disturb hides that notification, so the same warning is
+            // also shown in a small window of Basalt's own (item 24).
+            RequestNoticeBand(e);
         });
     }
 

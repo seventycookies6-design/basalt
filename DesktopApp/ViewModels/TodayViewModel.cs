@@ -160,6 +160,16 @@ public class TodayViewModel : ViewModelBase
     public RelayCommand SelectShieldFirmCommand { get; }
     public RelayCommand SelectShieldSealedCommand { get; }
 
+    // ------------------------------------------------ the mini timer (item 23)
+
+    /// <summary>Raised by "Mini timer" in the running state. MainWindow opens the small always-on-top countdown.</summary>
+    public event EventHandler? MiniTimerRequested;
+
+    private RelayCommand? _showMiniTimerCommand;
+    /// <summary>Only asks for the mini timer to be shown: it cannot start, change or end anything.</summary>
+    public RelayCommand ShowMiniTimerCommand => _showMiniTimerCommand ??= new RelayCommand(
+        () => MiniTimerRequested?.Invoke(this, EventArgs.Empty), () => IsRunning || IsOnBreak);
+
     // ------------------------------------------------------ ending a sprint (F2)
 
     /// <summary>Raised when an end panel opened by <see cref="RequestEnd"/> closes without ending.</summary>
