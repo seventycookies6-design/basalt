@@ -156,8 +156,8 @@ public class ScheduleViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Cancel on the template editor. It used to leave "Sprint length must
-    /// be…" on the card after the editor it described had gone.
+    /// Cancel on the template editor. It used to leave its "Sprint length"
+    /// error on the card after the editor it described had gone.
     /// </summary>
     private void CancelTemplate()
     {
