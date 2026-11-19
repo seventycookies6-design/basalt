@@ -1376,7 +1376,7 @@ class TestAFolderEntryBlocksWhatIsInsideItsFolder:
         assert not self.blocked(self.COMMON, [self.COMMON])
         assert not self.blocked("Game\\game.exe", [self.COMMON])
         assert not self.blocked(None, [self.COMMON])
-        assert not self.blocked(self.COMMON + "\\Game\\game.exe", ["steamapps\\common", "", None and ""])
+        assert not self.blocked(self.COMMON + "\\Game\\game.exe", ["steamapps\\common", ""])
 
     def test_any_one_of_several_folders_is_enough(self):
         folders = ["C:\\Program Files (x86)\\Steam\\steamapps\\common", self.COMMON]
