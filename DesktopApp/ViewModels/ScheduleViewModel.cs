@@ -360,7 +360,7 @@ public class ScheduleViewModel : ViewModelBase
             }));
         }
 
-        EditorTime = ScheduleText.Time(source.StartMinuteOfDay);
+        EditorTime = TimeText.Typed(TimeSpan.FromMinutes(source.StartMinuteOfDay));
         EditorAskFirst = source.AskFirst;
         StatusText = "";
         ScheduleEditorVisible = true;
@@ -396,9 +396,9 @@ public class ScheduleViewModel : ViewModelBase
     private void SaveSchedule()
     {
         if (!EnsureCanEdit() || !CanSaveSchedule || EditorTemplate is not { } template) return;
-        if (!SleepBlockingViewModel.TryParse(EditorTime, out var time))
+        if (!TimeText.TryParseTime(EditorTime, out var time))
         {
-            StatusText = $"\"{EditorTime}\" isn't a valid time. Use HH:mm, e.g. 17:00.";
+            StatusText = TimeText.NotATime(EditorTime, TimeSpan.FromHours(17));
             return;
         }
 
@@ -417,7 +417,7 @@ public class ScheduleViewModel : ViewModelBase
         Refresh();
         _main.Toast("Schedule saved.");
         Log.Info($"schedule saved: {template.Name} {ScheduleText.Days(schedule.Days)} "
-                 + $"{ScheduleText.Time(schedule.StartMinuteOfDay)}, ask first {schedule.AskFirst}");
+                 + $"{SleepWindowEdit.Format(TimeSpan.FromMinutes(schedule.StartMinuteOfDay))}, ask first {schedule.AskFirst}");
     }
 
     private void DeleteSchedule(ScheduleRow? row)

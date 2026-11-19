@@ -1515,9 +1515,6 @@ class TestShownTimesGoThroughOneHelper:
         "Models/TimeText.cs",               # the helper itself
         "Models/LogFiles.cs",
         "Models/TrialStart.cs",
-        # Being restructured elsewhere; its "Use HH:mm" error is to become
-        # TimeText.NotATime(EditorTime, ...). Remove this entry once it has.
-        "ViewModels/ScheduleViewModel.cs",
     }
 
     def _sources(self):

@@ -692,7 +692,7 @@ public class BlockedAppsViewModel : ViewModelBase
     {
         if (entry is null || !CanEdit()) return;
         var added = AddPicked(entry);
-        if (added) _main.Toast($"{entry.Name} is on the shield.");
+        if (added) _main.Toast($"{entry.Name} is on the blocklist.");
         ApplyFilter();
     }
 
