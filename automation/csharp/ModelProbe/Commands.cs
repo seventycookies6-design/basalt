@@ -13,7 +13,13 @@ using System.Threading;
 
 namespace FlowShield.ModelProbe;
 
-internal static class Commands
+/// <remarks>
+/// Partial on purpose: a new area adds a file <c>Commands.&lt;Area&gt;.cs</c> with a
+/// method <c>private static JsonNode? &lt;Area&gt;AreaCommands(string cmd, JsonObject request)</c>
+/// that returns null for commands it does not know. <see cref="Run"/> finds
+/// those by name, so two changes made at once never edit this file's switch.
+/// </remarks>
+internal static partial class Commands
 {
     /// <summary>Probe times are seconds after this instant, so tests stay readable.</summary>
     private static readonly DateTime Epoch = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -158,7 +164,8 @@ internal static class Commands
                 ["api"] = BackdropPolicy.ApiFor((int)request["build"]!).ToString(),
                 ["requests"] = BackdropPolicy.RequestsMica((int)request["build"]!, (bool?)request["highContrast"] ?? false),
             },
-            _ => throw new ArgumentException($"unknown command '{cmd}'"),
+            _ => RunAreaCommand(cmd, request)
+                 ?? throw new ArgumentException($"unknown command '{cmd}'"),
         };
     }
 
@@ -978,5 +985,27 @@ internal static class Commands
             ["label"] = SettingsRecoveryCopy.BackupLabel(backup, now, culture),
             ["question"] = SettingsRecoveryCopy.RestoreQuestion(backup, now, culture),
         };
+    }
+
+    /// <summary>Asks each <c>*AreaCommands</c> method in the partial class, in name order, until one answers.</summary>
+    private static JsonNode? RunAreaCommand(string cmd, JsonObject request)
+    {
+        var handlers = typeof(Commands)
+            .GetMethods(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)
+            .Where(m => m.Name.EndsWith("AreaCommands", StringComparison.Ordinal))
+            .OrderBy(m => m.Name, StringComparer.Ordinal);
+        foreach (var handler in handlers)
+        {
+            try
+            {
+                if (handler.Invoke(null, new object[] { cmd, request }) is JsonNode answer) return answer;
+            }
+            catch (System.Reflection.TargetInvocationException ex) when (ex.InnerException is not null)
+            {
+                // Surface the command's own failure, not reflection's wrapper.
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+            }
+        }
+        return null;
     }
 }
