@@ -82,6 +82,25 @@ public class BlocklistProfile : INotifyPropertyChanged
 
     public static string NewId() => Guid.NewGuid().ToString("N");
 
+    /// <summary>
+    /// Which blocklist the editor shows (overhaul item 16): the one that was
+    /// opened, for as long as it still exists, and otherwise the one sprints
+    /// use. Opening a blocklist never changes <paramref name="inUse"/>; before
+    /// this rule Edit on another list quietly made it the one enforced.
+    /// </summary>
+    public static BlocklistProfile EditedOf(IEnumerable<BlocklistProfile> all, BlocklistProfile? opened,
+                                            BlocklistProfile inUse) =>
+        opened is not null && all.Any(p => ReferenceEquals(p, opened)) ? opened : inUse;
+
+    /// <summary>
+    /// The line in the open blocklist that says whether sprints use it, so the
+    /// list being changed is never mistaken for the one being enforced.
+    /// </summary>
+    public static string EditedUseText(bool editedIsInUse, string inUseName) =>
+        editedIsInUse
+            ? "Sprints use this blocklist."
+            : $"Sprints use \"{inUseName}\", not this blocklist.";
+
     /// <summary>A separate profile with the same apps, used by Duplicate.</summary>
     public BlocklistProfile Copy(string name) => new()
     {

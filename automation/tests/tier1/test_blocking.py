@@ -229,7 +229,9 @@ class TestPreSprintRunningApps:
         source = self.SERVICE.read_text(encoding="utf-8")
         body = source.split("public IReadOnlyList<string> RunningBlockedApps", 1)[1]
         body = body.split("\n    }", 1)[0]
-        assert "seen.Add(app.DisplayName)" in body
+        # The name is the entry's, or for a whole game library the game's (overhaul item 25).
+        assert "seen.Add(display)" in body
+        assert "display = app.DisplayName;" in body
 
     def test_looking_is_not_enforcing(self):
         """It runs before the sprint does; it must not close anything."""
@@ -769,7 +771,8 @@ class TestStoreAppsAreBlockedTimidly:
         source = self.BLOCKER.read_text(encoding="utf-8")
         ask = "process.CloseMainWindow() || PackagedWindows.CloseFramesOf(process.Id)"
         sweep = source.split("private void Tick", 1)[1].split("if (!graceful)", 1)[1]
-        assert sweep.index(ask) < sweep.index("KillAll(processes, shield);", sweep.index(ask))
+        # The kill is CloseNow, which also checks the app went (overhaul item 5).
+        assert sweep.index(ask) < sweep.index("CloseNow(key, app, processes, shield, counts: false", sweep.index(ask))
         soft = source.split("public int AskToClose(", 1)[1].split("\n    }", 1)[0]
         assert ask in soft
 
@@ -795,3 +798,652 @@ class TestStoreAppsAreBlockedTimidly:
             "private static IEnumerable<PickerEntry> StoreApps()", 1)[0]
         assert "PackagedWindows.Frames()" in running
         assert "IsUnderWindows(path)" in running.split("PackagedWindows.Frames()", 1)[1]
+
+
+class TestTheEditedBlocklistIsNotTheOneInUse:
+    """
+    Overhaul item 16: opening a blocklist to change it never changes which
+    one sprints use. The rule is BlocklistProfile.EditedOf, run for real.
+    """
+
+    @staticmethod
+    def edited(names, opened, in_use):
+        from core.model_probe import probe
+        return probe({"cmd": "blocklist-edited", "names": names, "opened": opened, "inUse": in_use})
+
+    def test_nothing_opened_edits_the_blocklist_in_use(self):
+        answer = self.edited(["School", "Weekend"], None, "School")
+        assert answer["edited"] == "School"
+        assert answer["text"] == "Sprints use this blocklist."
+
+    def test_opening_another_blocklist_leaves_the_one_in_use_alone(self):
+        answer = self.edited(["School", "Weekend"], "Weekend", "School")
+        assert answer["edited"] == "Weekend"
+        assert answer["inUse"] == "School"
+        assert answer["text"] == 'Sprints use "School", not this blocklist.'
+
+    def test_a_deleted_blocklist_falls_back_to_the_one_in_use(self):
+        answer = self.edited(["School", "Weekend"], "Exams", "Weekend")
+        assert answer["edited"] == "Weekend"
+        assert answer["text"] == "Sprints use this blocklist."
+
+
+class TestTheWebsiteNoticeMatchesHonestly:
+    """
+    Overhaul item 15, on the real matcher (Models/WebsiteTitleMatch.cs).
+    Before: x.com was accepted and never matched; mail.google.com reduced to
+    "google" and fired on every Google page; apple.com and medium.com fired
+    on any title holding that word. It is still a notice and nothing more.
+    """
+
+    @staticmethod
+    def match(title: str, site: str, process: str = "chrome"):
+        from core.model_probe import probe
+        return probe({"cmd": "site-match", "process": process, "title": title, "sites": [site]})["site"]
+
+    # ------------------------------------------------------- short names
+
+    @pytest.mark.parametrize("title", [
+        "Home / X - Google Chrome",
+        "(3) Home / X - Google Chrome",
+        "Ada Lovelace (@ada) / X \u2014 Mozilla Firefox",
+        "X - Google Chrome",
+        "x.com - Brave",
+    ])
+    def test_x_is_seen_where_x_puts_its_name(self, title):
+        assert self.match(title, "x.com") == "x.com"
+
+    @pytest.mark.parametrize("title", [
+        "Malcolm X - Wikipedia - Google Chrome",
+        "Project X - Google Chrome",
+        "Generation X: a novel - Books - Google Chrome",
+        "netflix.com - Brave",
+        "Netflix.com shows this week - Google Chrome",
+    ])
+    def test_x_is_not_every_title_with_an_x(self, title):
+        assert self.match(title, "x.com") is None
+
+    def test_the_old_address_is_the_same_site(self):
+        assert self.match("Home / X - Google Chrome", "twitter.com") == "twitter.com"
+        assert self.match("Twitter outage explained - Google Chrome", "x.com") == "x.com"
+
+    # -------------------------------------------------------- subdomains
+
+    @pytest.mark.parametrize("title", [
+        "Calculus notes - Google Docs - Google Chrome",
+        "weather today - Google Search - Google Chrome",
+        "Google - Google Chrome",
+        "Google Maps - Google Chrome",
+    ])
+    def test_gmail_is_not_every_google_page(self, title):
+        assert self.match(title, "mail.google.com") is None
+
+    def test_gmail_is_seen_as_gmail(self):
+        assert self.match("Inbox (3) - ada@example.com - Gmail - Google Chrome",
+                          "mail.google.com") == "mail.google.com"
+        assert self.match("mail.google.com - Brave", "mail.google.com") == "mail.google.com"
+
+    def test_a_subdomain_needs_both_halves_of_its_name(self):
+        assert self.match("My Mix - YouTube Music - Google Chrome", "music.youtube.com") == "music.youtube.com"
+        assert self.match("Lofi beats - YouTube - Google Chrome", "music.youtube.com") is None
+        assert self.match("Budget - Google Docs - Google Chrome", "docs.google.com") == "docs.google.com"
+        assert self.match("Budget - Google Sheets - Google Chrome", "docs.google.com") is None
+
+    def test_the_whole_site_still_covers_its_subdomains(self):
+        assert self.match("My Mix - YouTube Music - Google Chrome", "youtube.com") == "youtube.com"
+        assert self.match("music.youtube.com - Brave", "youtube.com") == "youtube.com"
+
+    @pytest.mark.parametrize("site", ["m.facebook.com", "www.facebook.com", "en.facebook.com", "web.facebook.com"])
+    def test_another_door_to_the_same_site_goes_by_the_sites_name(self, site):
+        host = site.removeprefix("www.")
+        assert self.match("(2) Facebook - Google Chrome", site) == host
+
+    # --------------------------------------- names that are everyday words
+
+    @pytest.mark.parametrize("title,site", [
+        ("Apple Pie Recipe - Allrecipes - Google Chrome", "apple.com"),
+        ("an apple a day - Google Search - Google Chrome", "apple.com"),
+        ("How to cook a medium rare steak - Google Chrome", "medium.com"),
+        ("Medium shirts for men - Shop - Google Chrome", "medium.com"),
+        ("Economic outlook 2027 - Reuters - Google Chrome", "outlook.live.com"),
+        ("Amazon rainforest - Wikipedia - Google Chrome", "amazon.com"),
+    ])
+    def test_an_everyday_word_in_a_sentence_is_not_the_site(self, title, site):
+        assert self.match(title, site) is None
+
+    @pytest.mark.parametrize("title,site", [
+        ("iPhone 17 - Apple - Google Chrome", "apple.com"),
+        ("Apple (United Kingdom) - Google Chrome", "apple.com"),
+        ("A story | by Ann | Medium - Google Chrome", "medium.com"),
+        ("Medium and 2 more pages - Personal - Microsoft\u200b Edge", "medium.com"),
+        ("Mail - Ann - Outlook - Google Chrome", "outlook.live.com"),
+        ("Amazon.com: desk lamp - Google Chrome", "amazon.com"),
+    ])
+    def test_an_everyday_word_is_the_site_where_a_title_names_its_site(self, title, site):
+        process = "msedge" if "Edge" in title else "chrome"
+        assert self.match(title, site, process) == site
+
+    # ------------------------------------------------- what did not change
+
+    def test_a_name_of_its_own_still_matches_as_a_whole_word(self):
+        assert self.match("Reddit thread about YouTube - Google Chrome", "youtube.com") == "youtube.com"
+        assert self.match("Top youtuber news - Google Chrome", "youtube.com") is None
+
+    def test_it_is_still_only_a_notice(self):
+        source = (Path(SERVER_DIR).parent / "DesktopApp" / "Models" / "WebsiteTitleMatch.cs").read_text(
+            encoding="utf-8")
+        assert "Process" not in source.replace("processName", ""), "the matcher never touches a process"
+        xaml = (Path(SERVER_DIR).parent / "DesktopApp" / "Views" / "BlockedAppsView.xaml").read_text(
+            encoding="utf-8")
+        assert 'Text="Websites, notice only"' in xaml
+
+
+class TestThePickerTellsTheTruth:
+    """
+    Overhaul item 19, on the real rules in Models/AppPicker.cs. The search
+    said "No app called X found" while it was still looking; Add by name
+    stored text that could never be a program; and "code" or "python" were
+    refused as "a protected system process", which they are not.
+    """
+
+    PROTECTED = ["explorer", "svchost", "cmd", "powershell", "windowsterminal", "flowshield",
+                 "python", "pythonw", "node", "dotnet", "msbuild", "devenv", "code", "claude"]
+
+    def typed(self, text, name=None):
+        from core.model_probe import probe
+        request = {"cmd": "picker-typed-name", "typed": text, "protected": self.PROTECTED}
+        if name is not None:
+            request["name"] = name
+        return probe(request)
+
+    def notice(self, query, results, scanned):
+        from core.model_probe import probe
+        return probe({"cmd": "picker-notice", "query": query, "results": results, "scanned": scanned,
+                      "protected": self.PROTECTED})["notice"]
+
+    # ------------------------------------------------ still looking
+
+    def test_an_empty_result_during_the_first_scan_says_still_looking(self):
+        notice = self.notice("Minecraft", 0, False)
+        assert notice == "Still looking through the apps on this PC."
+        assert "No app called" not in notice
+
+    def test_after_the_scan_an_empty_result_says_not_found_and_what_to_do(self):
+        assert self.notice(" Minecraft ", 0, True) == \
+            "No app called \u201cMinecraft\u201d found. Type its process name under Add by name."
+
+    @pytest.mark.parametrize("scanned", [False, True])
+    def test_nothing_is_said_when_there_are_results_or_no_search(self, scanned):
+        assert self.notice("disc", 3, scanned) == ""
+        assert self.notice("", 0, scanned) == ""
+        assert self.notice("   ", 0, scanned) == ""
+
+    # ------------------------------------------- the real reason
+
+    @pytest.mark.parametrize("name", ["code", "python", "node", "devenv", "claude"])
+    def test_a_developer_tool_is_refused_for_what_it_is(self, name):
+        out = self.typed(name)
+        assert out["problem"] == "None", "the text is a fine program name; the refusal is the blocker's rule"
+        assert out["kind"] == "DeveloperTool"
+        assert out["reason"] == f"Basalt never closes common developer tools, and \u201c{name}\u201d is one of them."
+        assert "system process" not in out["reason"]
+
+    def test_a_windows_process_a_terminal_and_basalt_each_get_their_own_reason(self):
+        assert self.typed("explorer")["kind"] == "Windows"
+        assert "is part of Windows" in self.typed("explorer")["reason"]
+        assert self.typed("powershell")["kind"] == "Terminal"
+        assert "terminals and command prompts" in self.typed("powershell")["reason"]
+        assert self.typed("flowshield")["kind"] == "Basalt"
+        assert self.typed("flowshield")["reason"] == "That is Basalt itself, which it never closes."
+
+    def test_the_search_gives_the_same_reason_even_mid_scan(self):
+        assert self.notice("code", 0, False) == \
+            "Basalt never closes common developer tools, and \u201ccode\u201d is one of them."
+        assert "never closes Windows system processes" in self.notice("explorer", 0, True)
+
+    def test_an_ordinary_app_has_no_reason(self):
+        out = self.typed("discord")
+        assert out["kind"] == "None" and out["reason"] == ""
+
+    def test_no_reason_carries_an_exclamation_mark(self):
+        for name in self.PROTECTED:
+            assert "!" not in self.typed(name)["reason"]
+
+    # ------------------------------- text that cannot be a program
+
+    @pytest.mark.parametrize("text", [
+        "slack", "Slack.exe", '"C:\\Program Files\\Slack\\slack.exe"', "D:/apps/tool.exe",
+        "notepad++", "com.docker.backend", "Rainbow Six", "limit-probe-3",
+    ])
+    def test_a_name_or_an_exe_path_is_accepted(self, text):
+        out = self.typed(text)
+        assert out["problem"] == "None" and out["message"] == ""
+
+    @pytest.mark.parametrize("text,problem,says", [
+        ("https://www.youtube.com/watch?v=1", "Website", "Add it under Websites, notice only."),
+        ("youtube.com", "Website", "That is a website, not a program."),
+        ("www.reddit.com", "Website", "Websites"),
+        ("Discord.lnk", "Shortcut", "pick the app under Find an app"),
+        ("C:\\Users\\Ada\\Desktop\\Steam.url", "Shortcut", "path to its .exe file"),
+        ("C:\\Games", "NotAProgramPath", "Paste the path to the .exe file"),
+        ("C:\\Games\\Fortnite\\", "NotAProgramPath", "Find an app"),
+        ("what?", "NotAName", "cannot contain ?"),
+        ("a|b", "NotAName", "Type its process name, such as slack"),
+        ("C:", "NotAName", "cannot contain :"),
+        ("...", "NotAName", "pick it under Find an app"),
+        ("x" * 300, "NotAName", "That cannot be a program's name."),
+        ("   ", "Empty", "Type a program's name first."),
+    ])
+    def test_text_that_cannot_be_a_program_is_refused_with_what_to_do(self, text, problem, says):
+        out = self.typed(text)
+        assert out["problem"] == problem
+        assert says.lower() in out["message"].lower()
+        assert "!" not in out["message"]
+
+
+class TestClosedMeansGone:
+    """
+    Overhaul item 5, on the real rule (CloseAttempt in Models/StoppedApps.cs).
+    A blocked app running as administrator refuses the close; the refusal was
+    swallowed and Basalt said "closed by the shield" about it every twelve
+    seconds, and listed it as closed in the summary.
+    """
+
+    @staticmethod
+    def verdicts(tries):
+        from core.model_probe import probe
+        return probe({"cmd": "close-attempt",
+                      "tries": [{"denied": d, "running": r} for d, r in tries]})["verdicts"]
+
+    @staticmethod
+    def summary(steps):
+        from core.model_probe import probe
+        return probe({"cmd": "stopped-apps-honest", "steps": steps})
+
+    def test_gone_is_closed(self):
+        assert self.verdicts([(False, False)]) == ["Closed"]
+
+    def test_a_refused_close_is_reported_once_and_then_retried_quietly(self):
+        tries = [(True, True)] * 6
+        assert self.verdicts(tries) == ["CouldNotClose"] + ["KeepTrying"] * 5
+
+    def test_it_is_never_called_closed_while_it_is_still_running(self):
+        for denied in (False, True):
+            assert "Closed" not in self.verdicts([(denied, True)] * 8)
+
+    def test_an_app_that_is_slow_to_go_is_waited_for_not_reported(self):
+        assert self.verdicts([(False, True), (False, False)]) == ["Wait", "Closed"]
+
+    def test_an_app_that_never_goes_is_reported_once_even_without_a_refusal(self):
+        assert self.verdicts([(False, True)] * 7) == \
+            ["Wait", "Wait", "CouldNotClose", "Wait", "Wait", "KeepTrying", "Wait"]
+
+    def test_a_later_close_that_works_is_closed(self):
+        assert self.verdicts([(True, True), (True, True), (False, False)]) == \
+            ["CouldNotClose", "KeepTrying", "Closed"]
+
+    def test_the_message_gives_the_likely_reason_and_basalts_limit(self):
+        from core.model_probe import probe
+        message = probe({"cmd": "close-attempt", "tries": [], "app": "Steam"})["message"]
+        assert message == ("Basalt could not close Steam. It may be running as administrator, "
+                           "which Basalt never does.")
+        assert "!" not in message
+
+    # ---------------------------------------------------- the summary card
+
+    def test_the_summary_lists_it_as_could_not_be_closed(self):
+        out = self.summary([{"app": "Steam", "closed": True}, {"app": "Steam", "couldNotClose": True}])
+        assert out["text"] == "Steam \u00b7 could not be closed"
+        assert out["takenBack"] == 1, "the sprint's apps-closed count follows"
+        assert out["title"] == "What Basalt caught this sprint", "nothing was stopped, so it does not say so"
+
+    def test_apps_that_did_close_keep_their_count(self):
+        out = self.summary([
+            {"app": "Discord", "closed": True},
+            {"app": "Steam", "closed": True}, {"app": "Steam", "couldNotClose": True},
+            {"app": "Discord", "closed": True},
+        ])
+        assert out["text"].splitlines() == ["Discord \u00b7 closed 2 times", "Steam \u00b7 could not be closed"]
+        assert out["title"] == "What Basalt stopped this sprint"
+
+    def test_an_app_closed_once_and_refused_once_says_both(self):
+        out = self.summary([
+            {"app": "Steam", "closed": True},
+            {"app": "Steam", "closed": True}, {"app": "Steam", "couldNotClose": True},
+        ])
+        assert out["text"] == "Steam \u00b7 closed once, could not be closed"
+
+    def test_a_refusal_with_nothing_counted_takes_nothing_back(self):
+        out = self.summary([{"app": "Steam", "couldNotClose": True}])
+        assert out["takenBack"] == 0 and out["text"] == "Steam \u00b7 could not be closed"
+
+
+class TestGameLibraryFilesAreReadTolerantly:
+    """
+    Overhaul item 25: Steam's and Epic's own files say what is installed and
+    where. They are another program's files, so every odd shape gives the
+    best reading available, or nothing, and never an error. Run on the real
+    parsers (Models/GameLibraries.cs).
+    """
+
+    LIBRARIES = (
+        '"libraryfolders"\n{\n'
+        '\t"contentstatsid"\t\t"-123456"\n'
+        '\t"0"\n\t{\n'
+        '\t\t"path"\t\t"C:\\\\Program Files (x86)\\\\Steam"\n'
+        '\t\t"label"\t\t""\n'
+        '\t\t"apps"\n\t\t{\n\t\t\t"730"\t\t"35000000000"\n\t\t}\n'
+        '\t}\n'
+        '\t"1"\n\t{\n\t\t"path"\t\t"D:\\\\SteamLibrary"\n\t}\n'
+        '}\n'
+    )
+
+    MANIFEST = (
+        '"AppState"\n{\n'
+        '\t"appid"\t\t"730"\n'
+        '\t"Universe"\t\t"1"\n'
+        '\t"name"\t\t"Counter-Strike 2"\n'
+        '\t"StateFlags"\t\t"4"\n'
+        '\t"installdir"\t\t"Counter-Strike Global Offensive"\n'
+        '\t"UserConfig"\n\t{\n\t\t"language"\t\t"english"\n\t}\n'
+        '}\n'
+    )
+
+    EPIC = {
+        "FormatVersion": 0,
+        "bIsIncompleteInstall": False,
+        "AppCategories": ["public", "games", "applications"],
+        "DisplayName": "Fortnite",
+        "InstallLocation": "C:\\Program Files\\Epic Games\\Fortnite",
+        "AppName": "Fortnite",
+        "MainGameAppName": "Fortnite",
+    }
+
+    @staticmethod
+    def libraries(vdf):
+        from core.model_probe import probe
+        return probe({"cmd": "game-steam-libraries", "vdf": vdf})["folders"]
+
+    @staticmethod
+    def steam(acf, library="D:\\SteamLibrary"):
+        from core.model_probe import probe
+        return probe({"cmd": "game-steam-manifest", "acf": acf, "library": library})["game"]
+
+    @staticmethod
+    def epic(text):
+        from core.model_probe import probe
+        return probe({"cmd": "game-epic-manifest", "json": text})["game"]
+
+    # ------------------------------------------------ libraryfolders.vdf
+
+    def test_every_library_folder_is_read_with_its_backslashes_unescaped(self):
+        assert self.libraries(self.LIBRARIES) == ["C:\\Program Files (x86)\\Steam", "D:\\SteamLibrary"]
+
+    def test_the_older_number_to_path_shape_is_read_too(self):
+        old = ('// written by an older Steam\n"LibraryFolders"\n{\n'
+               '\t"TimeNextStatsReport"\t"1700000000"\n'
+               '\t"1"\t\t"D:\\\\Games\\\\Steam"\n'
+               '\t"2"\t\t"E:\\\\More"\n}\n')
+        assert self.libraries(old) == ["D:\\Games\\Steam", "E:\\More"]
+
+    def test_single_backslashes_and_unquoted_words_are_kept_as_written(self):
+        odd = '"libraryfolders" { "0" { "path" "D:\\Games\\Steam" } 1 { path E:\\Steam } }'
+        assert self.libraries(odd) == ["D:\\Games\\Steam", "E:\\Steam"]
+
+    def test_a_library_listed_twice_is_one_library(self):
+        twice = '"libraryfolders" { "0" { "path" "D:\\\\Steam" } "1" { "path" "d:\\\\steam" } }'
+        assert self.libraries(twice) == ["D:\\Steam"]
+
+    @pytest.mark.parametrize("text", [
+        None, "", "   ", "not a vdf file at all", '"libraryfolders"', '"libraryfolders" {',
+        '{{{{ "', '"libraryfolders" { "0" { "label" "no path here" } }', '"somethingelse" { "0" { "path" "D:\\\\S" } }',
+    ])
+    def test_a_missing_or_broken_file_is_no_libraries_not_an_error(self, text):
+        assert self.libraries(text) == []
+
+    def test_a_file_cut_off_halfway_still_gives_what_it_had(self):
+        cut = self.LIBRARIES[: self.LIBRARIES.index('"1"')]
+        assert self.libraries(cut) == ["C:\\Program Files (x86)\\Steam"]
+
+    # ------------------------------------------------- appmanifest_*.acf
+
+    def test_a_manifest_gives_the_name_and_the_games_own_folder(self):
+        game = self.steam(self.MANIFEST)
+        assert game == {
+            "store": "steam", "id": "730", "name": "Counter-Strike 2", "key": "steam:730",
+            "folder": "D:\\SteamLibrary\\steamapps\\common\\Counter-Strike Global Offensive",
+        }
+
+    @pytest.mark.parametrize("library", ["D:\\SteamLibrary\\", "D:/SteamLibrary", "D:/SteamLibrary/"])
+    def test_the_library_folder_may_be_written_any_way(self, library):
+        assert self.steam(self.MANIFEST, library)["folder"] == \
+            "D:\\SteamLibrary\\steamapps\\common\\Counter-Strike Global Offensive"
+
+    def test_a_quote_inside_a_name_is_read(self):
+        game = self.steam(self.MANIFEST.replace("Counter-Strike 2", 'Say \\"Hello\\"'))
+        assert game["name"] == 'Say "Hello"'
+
+    @pytest.mark.parametrize("installdir", ["..", ".", "..\\\\..\\\\Windows", "C:\\\\Windows", "a/b"])
+    def test_an_install_folder_that_is_not_one_folder_name_is_refused(self, installdir):
+        """The manifest must not be able to point a block outside the games folder."""
+        assert self.steam(self.MANIFEST.replace("Counter-Strike Global Offensive", installdir)) is None
+
+    @pytest.mark.parametrize("acf", [
+        None, "", "garbage", '"AppState" { "appid" "730" "name" "No folder" }',
+        '"AppState" { "appid" "730" "installdir" "NoName" }', '"AppState" { "name" "x" "installdir" "y" }',
+        '"AppState" { "appid" "730" "name" "" "installdir" "Empty name" }',
+    ])
+    def test_a_manifest_without_a_game_in_it_is_nothing(self, acf):
+        assert self.steam(acf) is None
+
+    def test_steams_own_runtime_packages_are_not_games(self):
+        redist = self.MANIFEST.replace('"730"', '"228980"').replace(
+            "Counter-Strike 2", "Steamworks Common Redistributables")
+        assert self.steam(redist) is None
+
+    # ------------------------------------------------------ Epic's .item
+
+    def test_an_epic_manifest_gives_the_name_and_the_install_folder(self):
+        assert self.epic(json.dumps(self.EPIC)) == {
+            "store": "epic", "id": "Fortnite", "name": "Fortnite", "key": "epic:Fortnite",
+            "folder": "C:\\Program Files\\Epic Games\\Fortnite",
+        }
+
+    def test_forward_slashes_a_trailing_separator_and_a_trailing_comma_are_fine(self):
+        text = ('{ "DisplayName": "Rocket League", "AppName": "Sugar", '
+                '"InstallLocation": "D:/Epic/rocketleague/", }')
+        assert self.epic(text)["folder"] == "D:\\Epic\\rocketleague"
+
+    @pytest.mark.parametrize("change", [
+        {"bIsIncompleteInstall": True},
+        {"MainGameAppName": "SomeOtherGame"},                 # add-on content inside another game
+        {"AppCategories": ["public", "engines"]},             # Unreal Engine installs the same way
+        {"DisplayName": ""},
+        {"InstallLocation": None},
+    ])
+    def test_what_is_not_an_installed_game_is_left_out(self, change):
+        assert self.epic(json.dumps({**self.EPIC, **change})) is None
+
+    @pytest.mark.parametrize("text", [None, "", "{ not json", "[]", '"a string"', "null"])
+    def test_a_broken_epic_manifest_is_nothing_not_an_error(self, text):
+        assert self.epic(text) is None
+
+    # ------------------------------------------------------- the picker
+
+    def test_the_picker_offers_each_library_and_each_game_under_games(self):
+        from core.model_probe import probe
+        entries = probe({"cmd": "game-picker",
+                         "steamFolders": ["C:\\Program Files (x86)\\Steam\\steamapps\\common",
+                                          "D:\\SteamLibrary\\steamapps\\common"],
+                         "games": [
+                             {"store": "steam", "id": "730", "name": "Counter-Strike 2",
+                              "folder": "D:\\SteamLibrary\\steamapps\\common\\Counter-Strike Global Offensive"},
+                             {"store": "epic", "id": "Fortnite", "name": "Fortnite",
+                              "folder": "C:\\Program Files\\Epic Games\\Fortnite"},
+                             {"store": "epic", "id": "Sugar", "name": "Rocket League",
+                              "folder": "D:\\Epic\\rocketleague"},
+                         ]})["entries"]
+        assert [e["name"] for e in entries] == [
+            "All Epic games", "All Steam games", "Counter-Strike 2", "Fortnite", "Rocket League"]
+        assert {e["group"] for e in entries} == {"Games"}
+        assert all(e["processes"] == 0 for e in entries), "blocked by folder, not by exe name"
+        by_name = {e["name"]: e for e in entries}
+        steam = by_name["All Steam games"]
+        assert steam["library"] == "steam" and steam["id"] == "PickApp_steam_all"
+        assert steam["folders"] == ["C:\\Program Files (x86)\\Steam\\steamapps\\common",
+                                    "D:\\SteamLibrary\\steamapps\\common"]
+        assert "Steam itself stays open" in steam["note"]
+        assert sorted(by_name["All Epic games"]["folders"]) == [
+            "C:\\Program Files\\Epic Games\\Fortnite", "D:\\Epic\\rocketleague"]
+        assert by_name["Counter-Strike 2"]["label"] == "Steam game"
+        assert by_name["Fortnite"]["id"] == "PickApp_epic_Fortnite"
+        assert len({e["id"] for e in entries}) == len(entries), "every entry has its own id"
+
+    def test_a_pc_without_launchers_offers_no_games(self):
+        from core.model_probe import probe
+        assert probe({"cmd": "game-picker", "steamFolders": [], "games": []})["entries"] == []
+
+    def test_a_game_is_found_by_searching_its_name(self):
+        from core.model_probe import probe
+        entries = probe({"cmd": "game-picker", "query": "fort", "steamFolders": [],
+                         "games": [{"store": "epic", "id": "Fortnite", "name": "Fortnite",
+                                    "folder": "C:\\Program Files\\Epic Games\\Fortnite"}]})["entries"]
+        assert [e["name"] for e in entries] == ["Fortnite"]
+
+
+class TestAFolderEntryBlocksWhatIsInsideItsFolder:
+    """
+    Overhaul item 25, the rule (FolderBlock in Models/GameLibraries.cs): a
+    process is blocked by a folder entry when its executable is inside one
+    of the entry's folders. Matching by exe name missed games started from a
+    launcher.
+    """
+
+    COMMON = "D:\\SteamLibrary\\steamapps\\common"
+    KEEP_WHOLE = ["C:\\Windows", "C:\\Program Files", "C:\\Program Files (x86)", "C:\\ProgramData",
+                  "C:\\Users\\ada", "C:\\Users\\ada\\AppData\\Local\\FlowShield"]
+    CRITICAL = ["explorer", "svchost", "flowshield", "cmd", "code"]
+
+    def rule(self, exe, folders, process="game"):
+        from core.model_probe import probe
+        return probe({"cmd": "folder-block", "exe": exe, "process": process, "folders": folders,
+                      "critical": self.CRITICAL, "keepWhole": self.KEEP_WHOLE, "neverInside": ["C:\\Windows"]})
+
+    def blocked(self, exe, folders, process="game"):
+        return self.rule(exe, folders, process)["blockedBy"] is not None
+
+    # ------------------------------------------------ inside and outside
+
+    def test_an_exe_inside_the_folder_is_blocked_at_any_depth(self):
+        assert self.blocked(self.COMMON + "\\Counter-Strike Global Offensive\\game\\bin\\win64\\cs2.exe",
+                            [self.COMMON])
+        assert self.blocked("C:\\Games\\Doom\\doom.exe", ["C:\\Games\\Doom"])
+
+    def test_an_exe_outside_the_folder_is_not(self):
+        assert not self.blocked("C:\\Program Files (x86)\\Steam\\steam.exe", [self.COMMON])
+        assert not self.blocked("D:\\SteamLibrary\\steamapps\\downloading\\tool.exe", [self.COMMON])
+        assert not self.blocked("E:\\SteamLibrary\\steamapps\\common\\Game\\game.exe", [self.COMMON])
+
+    def test_the_steam_client_is_outside_its_own_games_folder(self):
+        common = "C:\\Program Files (x86)\\Steam\\steamapps\\common"
+        for client in ("steam.exe", "bin\\cef\\cef.win7x64\\steamwebhelper.exe", "steamservice.exe"):
+            assert not self.blocked("C:\\Program Files (x86)\\Steam\\" + client, [common])
+
+    def test_a_folder_that_only_starts_the_same_is_not_inside(self):
+        assert not self.blocked("C:\\GamesOther\\doom.exe", ["C:\\Games"])
+        assert not self.blocked("C:\\Games2\\Doom\\doom.exe", ["C:\\Games"])
+        assert not self.blocked("D:\\SteamLibrary\\steamapps\\common2\\x.exe", [self.COMMON])
+
+    def test_case_does_not_matter(self):
+        assert self.blocked("d:\\steamlibrary\\STEAMAPPS\\Common\\Game\\GAME.EXE", [self.COMMON])
+        assert self.blocked(self.COMMON + "\\Game\\game.exe", [self.COMMON.upper()])
+
+    @pytest.mark.parametrize("folder", [
+        "D:\\SteamLibrary\\steamapps\\common", "D:\\SteamLibrary\\steamapps\\common\\",
+        "D:\\SteamLibrary\\steamapps\\common\\\\", "D:/SteamLibrary/steamapps/common/",
+        "D:\\SteamLibrary\\.\\steamapps\\other\\..\\common", '"D:\\SteamLibrary\\steamapps\\common"',
+        "\\\\?\\D:\\SteamLibrary\\steamapps\\common",
+    ])
+    def test_a_trailing_separator_or_another_spelling_is_the_same_folder(self, folder):
+        assert self.blocked(self.COMMON + "\\Game\\game.exe", [folder])
+        assert not self.blocked("D:\\SteamLibrary\\steamapps\\commonplace\\game.exe", [folder])
+
+    def test_dot_dot_cannot_walk_an_exe_into_a_folder_or_out_of_one(self):
+        assert not self.blocked(self.COMMON + "\\..\\..\\steam.exe", [self.COMMON])
+        assert self.blocked("D:\\Elsewhere\\..\\SteamLibrary\\steamapps\\common\\Game\\game.exe", [self.COMMON])
+
+    def test_the_folder_itself_and_a_path_that_is_not_full_match_nothing(self):
+        assert not self.blocked(self.COMMON, [self.COMMON])
+        assert not self.blocked("Game\\game.exe", [self.COMMON])
+        assert not self.blocked(None, [self.COMMON])
+        assert not self.blocked(self.COMMON + "\\Game\\game.exe", ["steamapps\\common", ""])
+
+    def test_any_one_of_several_folders_is_enough(self):
+        folders = ["C:\\Program Files (x86)\\Steam\\steamapps\\common", self.COMMON]
+        out = self.rule(self.COMMON + "\\Hades\\x64\\Hades.exe", folders)
+        assert out["blockedBy"] == self.COMMON + "\\"
+        assert out["child"] == "Hades", "a whole-library entry names the game by its folder"
+
+    # ----------------------------------------------------- what is spared
+
+    @pytest.mark.parametrize("process", ["explorer", "svchost", "FlowShield", "cmd", "code"])
+    def test_a_critical_process_inside_a_blocked_folder_is_spared(self, process):
+        exe = self.COMMON + "\\Game\\" + process + ".exe"
+        assert self.blocked(exe, [self.COMMON], process="game"), "the folder does block an ordinary program"
+        assert not self.blocked(exe, [self.COMMON], process=process)
+
+    @pytest.mark.parametrize("folder", [
+        "C:\\", "C:", "D:\\", "\\\\nas\\games", "C:\\Windows", "C:\\Windows\\System32", "C:\\Program Files",
+        "C:\\Program Files (x86)", "C:\\ProgramData", "C:\\Users", "C:\\Users\\ada",
+        "C:\\Users\\ada\\AppData\\Local", "C:\\Users\\ada\\AppData\\Local\\FlowShield", "relative\\folder", "",
+    ])
+    def test_a_folder_too_broad_to_block_by_is_ignored(self, folder):
+        """Not offered by the picker; a hand-edited settings file must not turn Basalt on the whole PC."""
+        out = self.rule("C:\\Windows\\System32\\notepad.exe", [folder])
+        assert out["usable"] == [] and out["blockedBy"] is None
+        assert not self.blocked("C:\\Users\\ada\\AppData\\Local\\FlowShield\\FlowShield.exe", [folder])
+
+    @pytest.mark.parametrize("folder", [
+        "C:\\Program Files (x86)\\Steam\\steamapps\\common", "D:\\Games", "D:\\SteamLibrary\\steamapps\\common",
+        "C:\\Program Files\\Epic Games\\Fortnite", "C:\\Users\\ada\\Games", "\\\\nas\\games\\Steam",
+    ])
+    def test_a_games_folder_is_usable(self, folder):
+        assert len(self.rule("C:\\x.exe", [folder])["usable"]) == 1
+
+
+class TestFolderEntriesLiveInTheSettingsFile:
+    """Overhaul item 25: the new fields are optional, so every older file loads as it did."""
+
+    @staticmethod
+    def load(apps):
+        from core.model_probe import probe
+        return probe({"cmd": "folder-entry-settings", "settings": {
+            "Profiles": [{"Id": "a", "Name": "Default", "Apps": apps}], "ActiveProfileId": "a"}})
+
+    def test_an_app_saved_before_folder_entries_is_an_ordinary_app(self):
+        out = self.load([{"Name": "Steam", "ProcessName": "steam", "ExtraProcessNames": ["steamwebhelper"]}])
+        app = out["apps"][0]
+        assert app["isFolderEntry"] is False and app["folders"] == [] and app["library"] is None
+        assert app["processes"] == ["steam", "steamwebhelper"]
+        assert app["summary"] == "steam.exe, steamwebhelper.exe"
+
+    @pytest.mark.parametrize("folders", [None, []])
+    def test_a_null_or_empty_folder_list_is_an_ordinary_app(self, folders):
+        app = self.load([{"Name": "Slack", "ProcessName": "slack", "Folders": folders}])["apps"][0]
+        assert app["isFolderEntry"] is False and app["processes"] == ["slack"]
+
+    def test_a_folder_entry_survives_a_save_a_clone_and_a_duplicate(self):
+        entry = {"Name": "All Steam games", "ProcessName": "steam:all", "Library": "steam",
+                 "Folders": ["C:\\Program Files (x86)\\Steam\\steamapps\\common",
+                             "D:\\SteamLibrary\\steamapps\\common"]}
+        out = self.load([entry])
+        for app in (out["apps"][0], out["duplicate"][0]):
+            assert app["isFolderEntry"] is True and app["library"] == "steam"
+            assert app["folders"] == entry["Folders"]
+            assert app["processes"] == [], "its key is not a process name, and blocks nothing by name"
+            assert app["category"] == "Games"
+            assert app["summary"] == ("any program in C:\\Program Files (x86)\\Steam\\steamapps\\common"
+                                      " and 1 more folder")
+        saved = out["saved"]["Profiles"][0]["Apps"][0]
+        assert saved["Folders"] == entry["Folders"] and saved["Library"] == "steam"
+

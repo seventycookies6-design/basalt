@@ -425,7 +425,8 @@ class TestFirmWarnsBeforeItCloses:
         graceful = sweep.split("if (!graceful)", 1)[1]
         # Inside the graceful branch, the ask must come before any Kill.
         ask = graceful.index("CloseMainWindow()")
-        kill = graceful.index("KillAll(processes, shield);", ask)
+        # The kill is CloseNow, which also checks whether the app went (overhaul item 5).
+        kill = graceful.index("CloseNow(key, app, processes, shield, counts: false", ask)
         assert ask < kill
 
     def test_hard_kill_still_skips_the_warning(self):

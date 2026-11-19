@@ -58,7 +58,7 @@ class TestSoftOverlayNeverCloses:
         # read above Soft when the profile has websites, but blocked *apps*
         # are only reported behind the same !terminate gate that separates
         # Soft from Firm, Sealed and hard kill.
-        assert "ReportForeground(targets, sites, reportApps: !terminate);" in source, (
+        assert "ReportForeground(targets, folderTargets, sites, reportApps: !terminate);" in source, (
             "blocked apps must only be looked for in front while Soft is the shield"
         )
         body = source.split("private void ReportForeground", 1)[1].split("\n    }", 1)[0]

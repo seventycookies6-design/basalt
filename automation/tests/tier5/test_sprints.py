@@ -401,14 +401,16 @@ class TestDistractionCountIsPerApp:
         """
         source = self.SERVICE.read_text(encoding="utf-8")
         body = source.split("private void Tick", 1)[1]
-        for call in ("KillAll(processes, shield);",):
+        # CloseNow is the kill plus the check that the app went (overhaul item 5).
+        for call in ("CloseNow(key, app, processes, shield,",):
             for fragment in body.split(call)[:-1]:
                 tail = fragment.rsplit("\n", 3)[-3:]
                 assert not any("if (firstSighting)" in line for line in tail), (
                     "a kill must never be guarded by the first-sighting check, "
                     "or a second process of an already-counted app would survive"
                 )
-        assert "KillAll(processes, shield);" in body
+        assert "CloseNow(key, app, processes, shield," in body
+        assert "KillAll(processes, shield, quiet: alreadyReported)" in body
 
     def test_reporting_is_what_the_first_sighting_check_guards(self):
         source = self.SERVICE.read_text(encoding="utf-8")

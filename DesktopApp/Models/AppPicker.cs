@@ -33,6 +33,24 @@ public class PickerEntry : INotifyPropertyChanged
     /// <summary>An exe on disk to take the icon from, when one is known.</summary>
     public string? ExePath { get; set; }
 
+    /// <summary>
+    /// Folders this entry blocks by instead of process names (overhaul item
+    /// 25): a game's install folder, or a launcher's games folders. Empty for
+    /// every ordinary app.
+    /// </summary>
+    public List<string> Folders { get; init; } = new();
+
+    public bool IsFolderEntry => Folders.Count > 0;
+
+    /// <summary>"steam" or "epic" on an entry for a launcher's whole library; empty otherwise.</summary>
+    public string Library { get; init; } = "";
+
+    /// <summary>A folder entry's identity on the blocklist and in its id: "steam:730", "epic:all".</summary>
+    public string Key { get; init; } = "";
+
+    /// <summary>Said in place of the source when set: "Steam game", "Epic library".</summary>
+    public string SourceText { get; init; } = "";
+
     private ImageSource? _icon;
     public ImageSource? Icon
     {
@@ -67,7 +85,7 @@ public class PickerEntry : INotifyPropertyChanged
     /// <summary>The Group already carries the category for suggested entries
     /// (shown as the tag chip, UI-SPEC.md A3), so this stays blank for those
     /// rather than repeating it in the caption underneath.</summary>
-    public string SourceLabel => Source switch
+    public string SourceLabel => SourceText.Length > 0 ? SourceText : Source switch
     {
         PickerSource.Suggested => "",
         PickerSource.Installed => "Installed",
@@ -78,7 +96,8 @@ public class PickerEntry : INotifyPropertyChanged
 
     /// <summary>Stable id for UI Automation: PickApp_steam.</summary>
     public string AutomationId =>
-        "PickApp_" + new string(Processes.FirstOrDefault("app").Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
+        "PickApp_" + new string((Key.Length > 0 ? Key : Processes.FirstOrDefault("app"))
+            .Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
 }
 
 /// <summary>The built-in suggestions and the rules for searching and merging entries.</summary>
@@ -86,6 +105,121 @@ public static class AppPicker
 {
     public const string ProtectedMessage =
         "Basalt never closes Windows system processes, so your PC stays usable.";
+
+    /// <summary>Why a name is one Basalt never closes. The reasons differ, and so must the words (overhaul item 19).</summary>
+    public enum ProtectedKind { None, Windows, Terminal, DeveloperTool, Basalt }
+
+    /// <summary>
+    /// The developer tools on the blocker's never-close list. "code" and
+    /// "python" were refused as "a protected system process", which they are
+    /// not: Basalt leaves them alone so a blocklist cannot take away the tools
+    /// someone works in. Tier 5 checks each is on
+    /// <c>AppBlockerService.CriticalProcesses</c>.
+    /// </summary>
+    public static readonly IReadOnlySet<string> DeveloperTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "python", "pythonw", "node", "dotnet", "msbuild", "devenv", "code", "claude",
+    };
+
+    /// <summary>The terminals and command prompts on the same list.</summary>
+    public static readonly IReadOnlySet<string> Terminals = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "cmd", "powershell", "pwsh", "wsl", "wslhost", "windowsterminal", "openconsole", "conhost",
+    };
+
+    /// <summary>Which kind of never-closed name this is; None when it may be blocked.</summary>
+    public static ProtectedKind KindOfProtected(string processName, Func<string, bool> isProtected)
+    {
+        if (!isProtected(processName)) return ProtectedKind.None;
+        if (processName.Equals("flowshield", StringComparison.OrdinalIgnoreCase)
+            || processName.Equals("basalt", StringComparison.OrdinalIgnoreCase)) return ProtectedKind.Basalt;
+        if (DeveloperTools.Contains(processName)) return ProtectedKind.DeveloperTool;
+        if (Terminals.Contains(processName)) return ProtectedKind.Terminal;
+        return ProtectedKind.Windows;
+    }
+
+    /// <summary>The true reason a name cannot go on a blocklist, in a sentence. Empty for None.</summary>
+    public static string ProtectedReason(string processName, ProtectedKind kind) => kind switch
+    {
+        ProtectedKind.Windows =>
+            $"“{processName}” is part of Windows. " + ProtectedMessage,
+        ProtectedKind.Terminal =>
+            $"Basalt never closes terminals and command prompts, and “{processName}” is one of them.",
+        ProtectedKind.DeveloperTool =>
+            $"Basalt never closes common developer tools, and “{processName}” is one of them.",
+        ProtectedKind.Basalt => "That is Basalt itself, which it never closes.",
+        _ => "",
+    };
+
+    /// <summary>
+    /// What Find an app says under its search box. While the first look at
+    /// this PC's apps is still running, an empty result means "not found
+    /// yet", so it says it is still looking instead of "No app called X".
+    /// </summary>
+    public static string SearchNotice(string? query, int resultCount, bool firstScanFinished, ProtectedKind kind)
+    {
+        var typed = (query ?? "").Trim();
+        if (typed.Length == 0) return "";
+        if (kind != ProtectedKind.None) return ProtectedReason(typed, kind);
+        if (resultCount > 0) return "";
+        return firstScanFinished
+            ? $"No app called “{typed}” found. Type its process name under Add by name."
+            : "Still looking through the apps on this PC.";
+    }
+
+    /// <summary>What is wrong with text typed into Add by name; None when it can be a program.</summary>
+    public enum TypedNameProblem { None, Empty, Website, Shortcut, NotAProgramPath, NotAName }
+
+    private const string HowToAddInstead =
+        "Type its process name, such as slack, paste the path to its .exe file, or pick it under Find an app.";
+
+    private static readonly string[] WebsiteEndings =
+    {
+        ".com", ".org", ".net", ".tv", ".io", ".gg", ".co", ".uk", ".edu", ".gov", ".app", ".me", ".de", ".fr", ".ca", ".au",
+    };
+
+    /// <summary>
+    /// Whether text typed into Add by name can be a program's name or the
+    /// path to one, and if not, what to do instead (overhaul item 19). Add by
+    /// name used to store anything: a web address, a shortcut, a folder or a
+    /// name Windows does not allow, none of which could ever match a process.
+    /// </summary>
+    public static (TypedNameProblem Problem, string Message) CheckTypedName(string? typed)
+    {
+        var raw = (typed ?? "").Trim().Trim('"').Trim();
+        if (raw.Length == 0)
+            return (TypedNameProblem.Empty, "Type a program's name first. " + HowToAddInstead);
+
+        if (raw.Contains("://", StringComparison.Ordinal) || raw.StartsWith("www.", StringComparison.OrdinalIgnoreCase))
+            return (TypedNameProblem.Website, WebsiteMessage);
+
+        var isPath = raw.Contains('\\') || raw.Contains('/');
+        var name = isPath ? raw[(raw.LastIndexOfAny(new[] { '\\', '/' }) + 1)..] : raw;
+        var lower = name.ToLowerInvariant();
+
+        if (lower.EndsWith(".lnk", StringComparison.Ordinal) || lower.EndsWith(".url", StringComparison.Ordinal))
+            return (TypedNameProblem.Shortcut,
+                "That is a shortcut, not the program it opens. Pick the app under Find an app, or paste the path to its .exe file.");
+
+        if (isPath && !lower.EndsWith(".exe", StringComparison.Ordinal))
+            return (TypedNameProblem.NotAProgramPath,
+                "That path does not end in a program. Paste the path to the .exe file, or pick the app under Find an app.");
+
+        if (lower.EndsWith(".exe", StringComparison.Ordinal)) name = name[..^4];
+        else if (!isPath && !name.Contains(' ') && WebsiteEndings.Any(e => lower.EndsWith(e, StringComparison.Ordinal)))
+            return (TypedNameProblem.Website, WebsiteMessage);
+
+        name = name.Trim();
+        var bad = name.FirstOrDefault(c => c < ' ' || "<>:\"|?*".Contains(c));
+        if (name.Length == 0 || name.Length > 255 || bad != default || name.All(c => c == '.'))
+            return (TypedNameProblem.NotAName,
+                (bad > ' ' ? $"A program's name cannot contain {bad}. " : "That cannot be a program's name. ") + HowToAddInstead);
+
+        return (TypedNameProblem.None, "");
+    }
+
+    private const string WebsiteMessage =
+        "That is a website, not a program. Add it under Websites, notice only.";
 
     private sealed class SuggestionFile
     {
@@ -252,6 +386,8 @@ public static class AppPicker
         return matches
             .OrderBy(e => q.Length > 0 && e.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
             .ThenBy(e => e.Source)
+            // Games sit together after the installed apps, whole libraries first (overhaul item 25).
+            .ThenBy(e => !e.IsFolderEntry ? 0 : e.Library.Length > 0 ? 1 : 2)
             .ThenBy(e => e.Source == PickerSource.Suggested ? "" : e.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }

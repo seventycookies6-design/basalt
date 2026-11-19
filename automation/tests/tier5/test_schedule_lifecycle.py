@@ -1200,13 +1200,18 @@ class TestPlansKeepsItsPromises433:
         templates_link = xaml.split('AutomationProperties.AutomationId="EditTemplatesLink"')[0].rsplit("<Button", 1)[1]
         assert 'Command="{Binding OpenTemplatesCommand}"' in templates_link
 
-    def test_edit_on_another_row_switches_through_the_guarded_path(self):
+    def test_edit_on_another_row_opens_it_through_the_guarded_path(self):
+        """
+        Overhaul item 16: Edit no longer switches the blocklist in use, so the
+        Sealed and ended-trial refusal it used to get from SelectProfile is
+        its own guard, ahead of opening anything.
+        """
         vm = (self.VM / "BlockedAppsViewModel.cs").read_text(encoding="utf-8")
         body = vm.split("private void EditProfile(BlocklistRow? row, EditorFocus focus)")[1].split("\n    }")[0]
-        assert "SelectProfile(row.Profile);" in body, "the switch must be SelectProfile, with its Sealed refusal"
-        assert "if (!ReferenceEquals(ActiveProfile, row.Profile)) return;" in body, \
-            "a refused switch must not open another blocklist for editing"
-        assert body.index("SelectProfile(row.Profile);") < body.index("IsEditing = true;")
+        assert "SelectProfile(" not in body, "opening a blocklist must not put it in use"
+        guard = "if (!row.IsActive && !GuardProfileEdit()) return;"
+        assert guard in body, "a Sealed sprint or an ended trial must not open another blocklist for editing"
+        assert body.index(guard) < body.index("OpenForEditing(row.Profile, focus);")
 
     def test_start_on_plans_is_todays_start(self):
         vm = (self.VM / "ScheduleViewModel.cs").read_text(encoding="utf-8")

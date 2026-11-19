@@ -1522,9 +1522,14 @@ class TestWebsiteTitleMatch:
         assert self.match("chrome", "Calculus notes - Google Chrome", ["google.com"]) is None
         assert self.match("chrome", "Google Docs - Google Chrome", ["google.com"]) == "google.com"
 
-    def test_a_short_name_matches_only_by_its_whole_host(self):
-        """'x' as a word is in far too many titles, so x.com needs "x.com" itself."""
-        assert self.match("chrome", "Home / X - Google Chrome", ["x.com"]) is None
+    def test_a_short_name_matches_by_its_host_or_as_the_titles_last_part(self):
+        """
+        'x' as a word is in far too many titles, so x.com needs "x.com" itself
+        or the name where X puts it, at the end (overhaul item 15: before, x.com
+        was accepted and never matched anything X shows).
+        """
+        assert self.match("chrome", "Home / X - Google Chrome", ["x.com"]) == "x.com"
+        assert self.match("chrome", "Malcolm X - Wikipedia - Google Chrome", ["x.com"]) is None
         assert self.match("chrome", "x.com - Google Chrome", ["x.com"]) == "x.com"
 
     def test_nothing_matches_without_sites_or_a_title(self):
@@ -1624,18 +1629,18 @@ class TestWebsiteNoticeWiring:
             "counted when the notice shows, so an Allow window or a repeat sweep doesn't count it again"
         )
 
-    def test_the_page_edits_the_active_profiles_sites(self):
+    def test_the_page_edits_the_open_blocklists_sites(self):
         vm = self.PAGE_VM.read_text(encoding="utf-8")
         add = vm.split("private void AddSite()", 1)[1].split("\n    }", 1)[0]
         assert "if (!CanEdit()) return;" in add, "sealed and expired-trial guards, as for apps"
         assert "WebsiteTitleMatch.Normalize(NewSiteText)" in add
-        assert "ActiveProfile.Sites.Add(host);" in add
+        assert "EditedProfile.Sites.Add(host);" in add
         assert "_main.SaveSettings();" in add
         remove = vm.split("private void RemoveSite(", 1)[1].split("\n    }", 1)[0]
         assert "if (IsSealed)" in remove
-        assert "AddProfile(wanted, ActiveApps, ActiveProfile.Sites)" in vm
-        reload = vm.split("public void ReloadActiveProfile()", 1)[1].split("\n    }", 1)[0]
-        assert "foreach (var site in ActiveProfile.Sites) Sites.Add(site);" in reload
+        assert "AddProfile(wanted, EditedApps, EditedProfile.Sites)" in vm
+        reload = vm.split("private void ReloadEditedProfile()", 1)[1].split("\n    }", 1)[0]
+        assert "foreach (var site in EditedProfile.Sites) Sites.Add(site);" in reload
 
     def test_the_page_controls_carry_their_ids(self):
         page = self.PAGE.read_text(encoding="utf-8")
