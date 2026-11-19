@@ -1007,3 +1007,70 @@ class TestDeviceCapRescue:
         row = (Path(DESKTOP_DIR) / "ViewModels" / "DeviceRowViewModel.cs").read_text(encoding="utf-8")
         assert "HH:mm" not in row, "a hard-coded 24-hour pattern ignores the PC's format"
         assert "{utc.ToLocalTime():t}" in row
+
+
+# ============ Overhaul item 10c — activation by email no longer leaks a seat
+
+class TestEmailActivationCanReleaseItsSeat:
+    """
+    Activating by email took a seat on the server, but the app stored no key
+    (the server never tells an email-only caller the key), and Deactivate
+    released only by key: the seat could never be given back. The app now keeps
+    the per-device seat token /validate returns and releases with that.
+    """
+
+    SERVICE = (Path(DESKTOP_DIR) / "Services" / "LicenseService.cs").read_text(encoding="utf-8")
+    SERVER = (Path(DESKTOP_DIR).parent / "Server" / "server.js").read_text(encoding="utf-8")
+    TOKENS = (Path(DESKTOP_DIR).parent / "Server" / "devicetoken.js").read_text(encoding="utf-8")
+
+    def own_seat(self) -> str:
+        return self.SERVICE.split("private async Task<SeatRelease> ReleaseOwnSeatAsync")[1].split(
+            "\n    }")[0]
+
+    def test_the_app_stores_the_seat_token_on_activation(self):
+        assert '[JsonPropertyName("seatToken")]' in self.SERVICE
+        activated = self.SERVICE.split("if (body.IsPro)")[1].split("return new LicenseResult")[0]
+        assert 's.LicenseSeatToken = body.SeatToken ?? "";' in activated
+
+    def test_without_a_key_the_release_is_by_device_id_and_seat_token(self):
+        body = self.own_seat()
+        by_token = body.split("device seat release\");")[1]
+        payload = by_token.split("PostWithRetryAsync(url, new")[1].split("}")[0]
+        assert "seatToken = settings.LicenseSeatToken" in payload
+        assert "deviceId = DeviceIdentity.Id" in payload
+        assert "email" not in payload and "licenseKey" not in payload
+
+    def test_an_install_from_before_seat_tokens_fetches_one_first(self):
+        body = self.own_seat()
+        assert 'await ValidateAsync("", settings.LicenseEmail, settings, progress)' in body
+        assert "if (!check.Definitive) return SeatRelease.Failed;" in body, \
+            "an unreachable server must not be read as 'no seat to release'"
+
+    def test_email_activation_still_stores_no_key_it_was_not_given(self):
+        activated = self.SERVICE.split("if (body.IsPro)")[1].split("return new LicenseResult")[0]
+        assert "s.LicenseKey = body.LicenseKey ?? key;" in activated
+        validate = self.SERVER.split("app.post('/validate'")[1].split("\napp.")[0]
+        assert "if (key !== row.license_key) {\n    delete view.licenseKey;" in validate
+
+    def test_deactivating_forgets_the_seat_token(self):
+        body = self.SERVICE.split("public async Task<DeactivateResult> DeactivateAsync")[1].split(
+            "\n    }")[0]
+        assert 's.LicenseSeatToken = "";' in body
+
+    def test_the_server_branch_needs_no_key_and_accepts_no_email(self):
+        devices = self.SERVER.split("app.post('/devices'")[1].split("\napp.")[0]
+        branch = devices.split("if (!key && action === 'release' && ownIds.length && presentedSeatToken)")[1].split(
+            "if (!key) {")[0]
+        assert "tokensMatch(seatToken(d.license_key, d.device_id), presentedSeatToken)" in branch
+        assert "licenseKey" not in branch and "devices:" not in branch, \
+            "the seat-token answer must carry no key and no device list"
+        assert "req.body?.email" not in devices and "body.email" not in devices, \
+            "/devices must not read an email address from the request"
+
+    def test_the_seat_token_is_a_separate_secret_from_the_list_token(self):
+        assert "`seattoken|${licenseKey}|${deviceId}`" in self.TOKENS
+        assert "timingSafeEqual" in self.TOKENS
+
+    def test_the_data_export_does_not_carry_the_seat_token(self):
+        export = (Path(DESKTOP_DIR) / "Services" / "DataPrivacyService.cs").read_text(encoding="utf-8")
+        assert "LicenseSeatToken" not in export

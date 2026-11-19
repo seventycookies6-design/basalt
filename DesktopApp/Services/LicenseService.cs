@@ -111,6 +111,7 @@ public class LicenseService
         [JsonPropertyName("licenseKey")] public string? LicenseKey { get; set; }
         [JsonPropertyName("deviceCount")] public int? DeviceCount { get; set; }
         [JsonPropertyName("deviceLimit")] public int? DeviceLimit { get; set; }
+        [JsonPropertyName("seatToken")] public string? SeatToken { get; set; }
     }
 
     /// <summary>
@@ -227,6 +228,9 @@ public class LicenseService
                     s.IsPro = true;
                     s.LicenseKey = body.LicenseKey ?? key;
                     s.LicenseEmail = body.Email ?? mail;
+                    // What this PC needs to give its own seat back when it
+                    // holds no key (see ReleaseOwnSeatAsync).
+                    s.LicenseSeatToken = body.SeatToken ?? "";
                     s.LicenseStatus = body.Status ?? "active";
                     s.LicenseCheckedUtc = DateTime.UtcNow;
                     s.DeviceCount = body.DeviceCount ?? 0;
@@ -379,6 +383,7 @@ public class LicenseService
             s.IsPro = false;
             s.LicenseKey = "";
             s.LicenseEmail = "";
+            s.LicenseSeatToken = "";
             s.LicenseStatus = "";
             s.LicenseCheckedUtc = null;
             s.DeviceCount = 0;
@@ -398,29 +403,86 @@ public class LicenseService
         Failed,
     }
 
-    /// <summary>Gives this PC's own seat back, waiting out a sleeping server.</summary>
+    /// <summary>
+    /// Gives this PC's own seat back, waiting out a sleeping server.
+    ///
+    /// With a stored key the release is by key, as it always was. Activation
+    /// by email stores no key: the server gives the seat but deliberately
+    /// never tells an email-only caller the key, because then knowing a
+    /// buyer's address would be enough to read their key, list their devices
+    /// and release them. That left the app holding a seat it could never give
+    /// back. The choice made here is the per-device seat token the server
+    /// returns from /validate (Server/devicetoken.js, seatToken): sent back
+    /// with this PC's own device id it releases exactly this PC's seat, and
+    /// the answer carries no key and no device list. Storing the key after an
+    /// email activation was the alternative, and was rejected for the reason
+    /// above.
+    ///
+    /// A PC activated by email before seat tokens existed holds neither, so
+    /// it asks /validate once (by the same email) for its token first.
+    /// </summary>
     private async Task<SeatRelease> ReleaseOwnSeatAsync(AppSettings settings, IProgress<string>? progress)
     {
-        var key = settings.LicenseKey;
-        if (string.IsNullOrWhiteSpace(key))
-            return SeatRelease.NothingToRelease;
-
         var url = settings.LicenseServerUrl.TrimEnd('/') + "/devices";
-        using var response = await PostWithRetryAsync(url, new
+
+        if (!string.IsNullOrWhiteSpace(settings.LicenseKey))
         {
-            licenseKey = key,
-            action = "release",
-            deviceId = DeviceIdentity.Id,
-        }, progress, "device seat release");
+            using var response = await PostWithRetryAsync(url, new
+            {
+                licenseKey = settings.LicenseKey,
+                action = "release",
+                deviceId = DeviceIdentity.Id,
+            }, progress, "device seat release");
 
-        if (response is null) return SeatRelease.Failed;
+            if (response is null) return SeatRelease.Failed;
 
-        Log.Info($"device seat release: HTTP {(int)response.StatusCode}");
-        if (response.IsSuccessStatusCode) return SeatRelease.Released;
+            Log.Info($"device seat release: HTTP {(int)response.StatusCode}");
+            if (response.IsSuccessStatusCode) return SeatRelease.Released;
 
-        // The server knows no such licence, so it holds no seat for it either.
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            // The server knows no such licence, so it holds no seat for it either.
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+                return SeatRelease.NothingToRelease;
+
+            return SeatRelease.Failed;
+        }
+
+        if (string.IsNullOrWhiteSpace(settings.LicenseEmail) && string.IsNullOrWhiteSpace(settings.LicenseSeatToken))
             return SeatRelease.NothingToRelease;
+
+        // Two tries at most: the second only after asking for a fresh token,
+        // when there was none or the server no longer accepts the stored one.
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            if (string.IsNullOrWhiteSpace(settings.LicenseSeatToken))
+            {
+                if (string.IsNullOrWhiteSpace(settings.LicenseEmail)) return SeatRelease.Failed;
+
+                var check = await ValidateAsync("", settings.LicenseEmail, settings, progress);
+                if (!check.Definitive) return SeatRelease.Failed;
+                // Not activated by the server's own answer: the purchase is no
+                // longer active, or every seat is taken by other devices.
+                // Either way this PC holds no seat.
+                if (!check.IsPro) return SeatRelease.NothingToRelease;
+                if (string.IsNullOrWhiteSpace(settings.LicenseSeatToken)) return SeatRelease.Failed;
+            }
+
+            using var response = await PostWithRetryAsync(url, new
+            {
+                action = "release",
+                deviceId = DeviceIdentity.Id,
+                seatToken = settings.LicenseSeatToken,
+            }, progress, "device seat release by seat token");
+
+            if (response is null) return SeatRelease.Failed;
+
+            Log.Info($"device seat release by seat token: HTTP {(int)response.StatusCode}");
+            // 200 also covers "no seat was held under this id": either way
+            // this PC holds none now.
+            if (response.IsSuccessStatusCode) return SeatRelease.Released;
+
+            if (response.StatusCode != System.Net.HttpStatusCode.Forbidden) return SeatRelease.Failed;
+            MutateAndSave(settings, s => s.LicenseSeatToken = "");
+        }
 
         return SeatRelease.Failed;
     }
