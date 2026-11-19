@@ -1346,3 +1346,24 @@ class TestARefusedScheduledStartIsReportedAndOffered:
         source = self.MAIN.read_text(encoding="utf-8")
         assert "Scheduler.Ticked += (_, now) => OfferDeferredStart(now);" in source
 
+
+
+class TestTheTemplateEditorOpensByItsButton:
+    """
+    Overhaul item 29: New template opened its editor under the last template
+    row, a card's length from the button, while the Schedules card beside it
+    stretched to the same height with nothing in it.
+    """
+
+    XAML = (Path(DESKTOP_DIR) / "Views" / "ScheduleView.xaml").read_text(encoding="utf-8")
+
+    def test_the_editor_sits_between_the_new_template_button_and_the_rows(self):
+        button = self.XAML.index('AutomationProperties.AutomationId="NewTemplateButton"')
+        editor = self.XAML.index('x:Name="TemplateEditor"')
+        rows = self.XAML.index('ItemsSource="{Binding Templates}"')
+        assert button < editor < rows
+
+    def test_neither_card_stretches_to_match_the_other(self):
+        for card in ("SchedulesCard", "TemplatesCard"):
+            tag = self.XAML.split(f'x:Name="{card}"')[1].split(">")[0]
+            assert 'VerticalAlignment="Top"' in tag, f"{card} must keep its own height"

@@ -28,7 +28,7 @@ public partial class ScheduleView : UserControl
         TemplatesMenu.IsOpen = true;
     }
 
-    /// <summary>An editor opened under the rows: once it is laid out, the page brings it into view.</summary>
+    /// <summary>An editor opened in its section: once it is laid out, the page brings it into view.</summary>
     private void OnEditorOpened(object? sender, ScheduleViewModel.PlansEditor editor)
     {
         FrameworkElement target = editor switch
