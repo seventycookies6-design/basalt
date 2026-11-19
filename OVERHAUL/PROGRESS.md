@@ -40,32 +40,38 @@ No usage data (windows / leftPercent / resetsAt) came back from the capabilities
 | Plan item 1: text fields (Field style) | 8c3b3b7 |
 | Plan items 2, 3: first-run Enter; Windows names the app Basalt | 5440afd |
 | Tools: `vm-check.sh`, walkthrough keyboard step | cc58bac |
+| **Plan item 4: settings never reset in silence** (backups, recovery, notice, restore, complete delete) | 705e6f5, fd4aff1, eadc13f |
+| ModelProbe: area command files (`Commands.<Area>.cs`, found by reflection) | (next commit after eadc13f) |
 
-Verified in the VM after items 1 to 3: build clean, fast tests **1901 passed**, click-through of first run (keyboard), setup panel, Plans editors and lock screen all pass; custom length reads "37".
+Verified in the VM after item 4: build clean, fast tests **1929 passed**, the three tier 4 UI tests that damage settings.json pass (`pytest automation/tests/test_tier4_adversarial.py -k TamperedSettings`). Not yet looked at on screen: Settings > Your data > Restore a backup, and the notice card on Today (do it in the next click-through).
 
 ## In progress
 
-- **Lead (this worktree): plan item 4, settings can never silently reset.** Design: `settings.json.bak` (last good, via File.Replace, only when the current file is known good), one verified backup per day in `%APPDATA%\FlowShield\backups\` (7 kept), Load() falls back to .bak then backups newest first and records `LastLoad` for a notice card on Today, Reset() also clears .bak and backups, Delete everything also removes `.corrupt-*` and the startup registry value, Settings > Your data gets "Restore a backup". Tests through ModelProbe (add `Services/SettingsService.cs` to the probe). UI test `test_tier4_adversarial.py::test_a_corrupt_settings_file_does_not_brick_the_app` may need its expectation checked.
-- **Three sub-agents (Keenan, workflow) in their own worktrees, to be reviewed and cherry-picked in:**
+**Keenan hit its 5-hour limit a second time (about 14:50 CST, reset 18:00).** Build round 1 died with it: the blocking agent had saved nothing, history had 1 commit, licence 2 commits plus uncommitted server edits. Round 2 was launched at 18:10 CST.
 
-| Worktree | Branch | Plan items | Files it owns |
+**Build round 2 (workflow `wf_f2c1da61-69a`, task `w1g916cm1`): five agents, each in its own worktree and branch, committing after every item.** All five worktrees already contain `overhaul/competitive-pass` up to the ModelProbe change.
+
+| Worktree | Branch | Plan items (in its order) | State when launched |
 | --- | --- | --- | --- |
-| `/home/miles/flowshield-ov-blocking` | `overhaul/wip-blocking` | 5, 15, 16, 19, 25 | `Services/AppBlockerService.cs`, `Services/AppCatalog.cs`, `Models/AppPicker.cs`, `Models/WebsiteTitleMatch.cs`, `Models/StoppedApps.cs`, `ViewModels/BlockedAppsViewModel.cs`, `Views/BlockedAppsView.xaml`, new game-library models |
-| `/home/miles/flowshield-ov-history` | `overhaul/wip-history` | 6, 26 | `Models/DailyGoal.cs`, `Models/HistoryStats.cs`, `ViewModels/HistoryViewModel.cs`, `Views/HistoryView.xaml(.cs)` |
-| `/home/miles/flowshield-ov-licence` | `overhaul/wip-licence` | 10, 11 | `Services/LicenseService.cs`, licence parts of `SettingsViewModel.cs` / `SettingsView.xaml`, lock screen in `MainWindow.xaml` / `MainViewModel.cs`, `Server/*.js`, `Website/checkout.js` |
+| `/home/miles/flowshield-ov-blocking` | `overhaul/wip-blocking` | 16, 15, 19, 5, 25 | nothing yet |
+| `/home/miles/flowshield-ov-history` | `overhaul/wip-history` | 26 (6 done: 019dbb7) | streak fix committed |
+| `/home/miles/flowshield-ov-licence` | `overhaul/wip-licence` | 10b, 10a, 10c, 10d, 10e (11a 5ea7153, 11b b41435f done) | uncommitted server edits for 10 |
+| `/home/miles/flowshield-ov-sprint` | `overhaul/wip-sprint` | 14, 7a, 7b, 8, 22 | new |
+| `/home/miles/flowshield-ov-shell` | `overhaul/wip-shell` | 13a, 18, 31, 17, 13b, 12, 28 | new |
 
-Merge each back with `git cherry-pick` (or `git merge --no-ff`) into `overhaul/competitive-pass`, run `OVERHAUL/tools/vm-check.sh`, then `git worktree remove` the sub-worktree and delete its branch.
+**To collect a branch (whether or not the workflow finished):** `git -C <worktree> log --oneline overhaul/competitive-pass..HEAD`, read the diff, then in this worktree `git merge --no-ff overhaul/wip-<slug>`, resolve, `OVERHAUL/tools/vm-check.sh`, fix what fails, and tick the items here. Uncommitted work in a sub-worktree after a cut-off is unfinished: relaunch that agent (the round 2 script tells agents to check `git log` and `git status` and continue) rather than merging it. When a branch is fully merged: `git worktree remove <path>` and `git branch -d overhaul/wip-<slug>`.
 
 ## Next 3 items
 
-1. Finish item 4; review and merge the three sub-agent branches; VM fast tests and click-through.
-2. Items 7, 8 (open-apps question and cycles; monotonic sprint time), then 9 (price: cherry-pick PR #443's commits from `origin/feat/442-early-adopter-price` and resolve against the redesign), 12, 13, 14, 17, 18.
-3. Items 22, 24, 23 (Sealed exit, on-screen band, mini timer), then 20, 21 (time format, copy pass) once the other branches are merged.
+1. Collect and merge the five round 2 branches (order: history, shell, blocking, sprint, licence), VM fast tests after each, then the click-through (`OVERHAUL/tools/walkthrough.py`).
+2. Item 9 (price): cherry-pick PR #443's commits from `origin/feat/442-early-adopter-price` after the licence branch is in, resolve against the redesign. Then items 20 and 21 (one time format, copy pass) across the merged tree.
+3. Items 24 and 23 (on-screen band, mini timer), 27 (self-restart) if safe, then batch 5 polish and Phase 5.
 
 ## Gotchas
 
 - Run VM PowerShell with `OVERHAUL/tools/vm-ps.sh [--desktop] [--timeout MIN] <<'PS' ... PS` (avoids ssh quoting; `--desktop` for anything with a window). Fast tests: `python -m pytest automation/tests -m "not ui and not stripe" -q` through `--desktop`.
 - The fast tests cannot run on Linux as-is (`conftest.py` imports pywinauto). Run them in the VM.
+- **Usage, measured twice:** a window lasts about 1.5 hours of this kind of work. Coding inside this (large-context) thread is the most expensive way to do it; fresh sub-agents with tight briefs are several times cheaper per tool call. The lead should orchestrate, merge and verify in few turns, and hand implementation to agents.
 - **Usage:** one Keenan 5-hour window does not cover 7 xhigh readers plus 7 research children plus this thread. Run sub-agents at medium/high effort, cap parallel fan-out near 6, and make every agent write its file early and append, so a limit hit loses minutes, not the run.
 - **The VM dies when this thread is paused** (qemu was a child of the session). Start it detached: `setsid -f bash -c 'basalt-vm start'`. Check `basalt-vm status` after any resume.
 - Local test runner on Linux: `~/.venv-basalt-overhaul/bin/python -m pytest <files> --noconftest -q -p no:cacheprovider` from `automation/` (static tests only; probe and UI tests need the VM).
