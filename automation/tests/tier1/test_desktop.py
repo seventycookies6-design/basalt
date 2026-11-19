@@ -585,3 +585,44 @@ class TestSleepEditorDoneSavesOrReverts:
         finish = sleep.split("public void FinishEditing()")[1].split("\n    }")[0]
         assert "SleepWindowEdit.OnDone(" in finish and "_main.Toast(result.Message)" in finish
 
+
+class TestLogFilesRollAndExpire:
+    """
+    Overhaul item 31: the log's file name was fixed at the first write, so a
+    copy left in the tray wrote every later day into the first day's file, no
+    file was ever removed, and an error was logged without its stack trace.
+    The real rules (Models/LogFiles.cs) are run through ModelProbe.
+    """
+
+    def rules(self, now, names=()):
+        from core.model_probe import probe
+        return probe({"cmd": "log-files", "now": now, "names": list(names)})
+
+    def test_each_local_day_has_its_own_file(self):
+        assert self.rules("2026-11-18T23:59:59")["name"] == "flowshield-2026-11-18.log"
+        assert self.rules("2026-11-19T00:00:00")["name"] == "flowshield-2026-11-19.log"
+
+    def test_fourteen_days_are_kept_and_older_files_go(self):
+        result = self.rules("2026-11-18T09:00:00", [
+            "flowshield-2026-11-18.log",      # today
+            "flowshield-2026-11-04.log",      # 14 days old: kept
+            "flowshield-2026-11-03.log",      # 15 days old: goes
+            "flowshield-2025-12-31.log",      # last year: goes
+        ])
+        assert result["keepDays"] == 14
+        assert result["expired"] == ["flowshield-2026-11-03.log", "flowshield-2025-12-31.log"]
+
+    def test_only_our_own_dated_files_are_ever_removed(self):
+        result = self.rules("2026-11-18T09:00:00", [
+            "settings.json", "notes-2020-01-01.log", "flowshield-old.log",
+            "flowshield-2020-01-01.log.bak", "flowshield-2020-13-45.log",
+            "flowshield-2027-01-01.log",      # a clock set forward, then back
+        ])
+        assert result["expired"] == []
+
+    def test_an_error_is_described_with_its_trace_and_inner_exception(self):
+        described = self.rules("2026-11-18T09:00:00")["described"]
+        assert "InvalidOperationException: outer problem" in described
+        assert "FormatException: inner problem" in described, "the inner exception is usually the real cause"
+        assert "   at " in described and "ThrowsDeep" in described, "the stack trace names the method"
+

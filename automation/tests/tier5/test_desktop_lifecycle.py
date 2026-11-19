@@ -727,3 +727,51 @@ class TestFriendlyErrorDialog:
             encoding="utf-8").lower()
         for claim in ("still guarding", "are safe", "is safe", "protected"):
             assert claim not in dialog, f"the error dialog claims '{claim}' but cannot verify it"
+
+
+class TestLogsHelpSupport:
+    """
+    Overhaul item 31. The logger wrote an error's type and message only, kept
+    the file name it chose at its first write for as long as the copy ran, and
+    never removed a file. Copy details in the error dialog carried no trace
+    either. tier1's TestLogFilesRollAndExpire runs the rules; this pins that
+    the logger and the dialog use them.
+    """
+
+    LOG = Path(DESKTOP_DIR) / "Services" / "Log.cs"
+    DIALOG = Path(DESKTOP_DIR) / "Views" / "FriendlyErrorDialog.xaml.cs"
+
+    def test_an_error_is_logged_with_its_trace(self):
+        log = self.LOG.read_text(encoding="utf-8")
+        error = log.split("public static void Error(string message, Exception ex)")[1].split(";")[0]
+        assert "LogFiles.Describe(ex)" in error
+        assert "ex.Message" not in error, "the message alone cannot be traced to a line"
+        models = (Path(DESKTOP_DIR) / "Models" / "LogFiles.cs").read_text(encoding="utf-8")
+        assert "public static string Describe(Exception ex) => ex.ToString();" in models
+
+    def test_the_file_name_is_worked_out_for_every_line(self):
+        log = self.LOG.read_text(encoding="utf-8")
+        write = log.split("private static void Write(string level, string message)")[1].split("\n    }")[0]
+        assert "LogFiles.NameFor(now)" in write, "a copy running past midnight must move to the new day's file"
+        assert "_path" not in log, "the path must not be cached again"
+        assert "public static string Path => System.IO.Path.Combine(Folder, LogFiles.NameFor(DateTime.Now));" in log
+
+    def test_old_files_are_pruned_once_and_failure_is_swallowed(self):
+        log = self.LOG.read_text(encoding="utf-8")
+        write = log.split("private static void Write(string level, string message)")[1].split("\n    }")[0]
+        assert "if (!_pruned)" in write and "Prune(folder, now);" in write
+        prune = log.split("private static void Prune(string folder, DateTime now)")[1]
+        assert "LogFiles.Expired(names, now)" in prune, "only names the rule recognises may be deleted"
+        assert prune.count("catch") >= 2, "a locked file or an unreadable folder must not stop logging"
+
+    def test_a_fatal_error_is_logged_with_its_trace_too(self):
+        app = (Path(DESKTOP_DIR) / "App.xaml.cs").read_text(encoding="utf-8")
+        assert 'Log.Error("fatal", fatal);' in app
+
+    def test_copy_details_carries_the_trace_and_the_version(self):
+        dialog = self.DIALOG.read_text(encoding="utf-8")
+        assert "_diagnostic = Diagnostic(exception);" in dialog
+        diagnostic = dialog.split("private static string Diagnostic(Exception exception)")[1].split("\n    }")[0]
+        assert "LogFiles.Describe(exception)" in diagnostic
+        assert "Log.Path" in diagnostic and "GetName().Version" in diagnostic
+

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Windows;
+using FlowShield.Models;
 using FlowShield.Services;
 
 namespace FlowShield.Views;
@@ -18,8 +19,21 @@ public partial class FriendlyErrorDialog : Window
     public FriendlyErrorDialog(Exception exception)
     {
         InitializeComponent();
-        _diagnostic = $"{exception.GetType().Name}: {exception.Message}\nLog: {Log.Path}";
+        _diagnostic = Diagnostic(exception);
         Owner = Application.Current?.MainWindow;
+    }
+
+    /// <summary>
+    /// What Copy details puts on the clipboard: the version, the exception
+    /// with its stack trace (the same text the log holds), and where the log
+    /// is. Without the trace, a pasted report named an error but not its line.
+    /// </summary>
+    private static string Diagnostic(Exception exception)
+    {
+        var version = typeof(FriendlyErrorDialog).Assembly.GetName().Version?.ToString(3) ?? "unknown";
+        return $"Basalt {version} on {Environment.OSVersion.VersionString}\n"
+               + $"{LogFiles.Describe(exception)}\n"
+               + $"Log: {Log.Path}";
     }
 
     private void OnCopyDetails(object sender, RoutedEventArgs e)
