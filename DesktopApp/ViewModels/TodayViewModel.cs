@@ -74,7 +74,7 @@ public class TodayViewModel : ViewModelBase
 
         // F5: breaks and cycles. Three buttons on the summary card and the
         // cycle chooser above it; every rule they follow lives in CycleState.
-        StartBreakCommand = new RelayCommand(StartBreak, () => BreakOfferVisible && !IsOnBreak);
+        StartBreakCommand = new RelayCommand(StartBreak, () => StartBreakVisible);
         SkipBreakCommand = new RelayCommand(SkipBreak, () => IsOnBreak);
         StartNextSprintCommand = new RelayCommand(StartNextSprint, () => BreakOfferVisible || IsOnBreak);
 
@@ -542,6 +542,8 @@ public class TodayViewModel : ViewModelBase
             Raise(nameof(SealedRestartHintVisible));
             Raise(nameof(SoftHardKillHintVisible));
             Raise(nameof(SprintOptionsSummary));
+            // A paused cycle's card says what its next sprint does to open apps.
+            if (CyclePaused) Raise(nameof(BreakPanelText));
         }
     }
 
@@ -730,6 +732,9 @@ public class TodayViewModel : ViewModelBase
         private set
         {
             if (!Set(ref _breakOfferVisible, value)) return;
+            // A paused cycle is an offer on the break card; when the card
+            // goes (a sprint starts, the cycle is ended), so does the pause.
+            if (!value) CyclePaused = false;
             Raise(nameof(BreakPanelVisible));
             Raise(nameof(BreakPanelTitle));
             Raise(nameof(BreakPanelText));
@@ -739,19 +744,44 @@ public class TodayViewModel : ViewModelBase
 
     public bool BreakPanelVisible => BreakOfferVisible || IsOnBreak;
 
-    public bool StartBreakVisible => BreakOfferVisible && !IsOnBreak;
+    private bool _cyclePaused;
+    /// <summary>
+    /// A cycle's break ended while nobody was watching (the PC slept through
+    /// it), so the next sprint was not started (overhaul item 7b). The break
+    /// card stays up as an offer: "Start next sprint" carries the cycle on,
+    /// "End cycle" drops it. Only ever true together with
+    /// <see cref="BreakOfferVisible"/>.
+    /// </summary>
+    public bool CyclePaused
+    {
+        get => _cyclePaused;
+        private set
+        {
+            if (!Set(ref _cyclePaused, value)) return;
+            Raise(nameof(BreakPanelTitle));
+            Raise(nameof(BreakPanelText));
+            Raise(nameof(StartBreakVisible));
+        }
+    }
+
+    /// <summary>No break is offered while a cycle is paused: its break is the one that just ended.</summary>
+    public bool StartBreakVisible => BreakOfferVisible && !IsOnBreak && !CyclePaused;
 
     /// <summary>"End break", while one runs: the old Skip break's mid-break use (#431).</summary>
     public bool EndBreakVisible => IsOnBreak;
 
-    public string BreakPanelTitle => IsOnBreak ? "On a break" : "Take a break";
+    public string BreakPanelTitle => IsOnBreak ? "On a break"
+        : CyclePaused ? BreakCopy.PausedTitle
+        : "Take a break";
 
     /// <summary>
     /// The offer, or the break running. Both name the nightly sleep shield when
     /// its window is open (#272, #301); the words live in <see cref="BreakCopy"/>.
     /// </summary>
-    public string BreakPanelText => BreakCopy.PanelText(AppBlockerService.IsWithinSleepWindow(S),
-        IsOnBreak, OfferedBreakIsLong, OfferedBreakMinutes, SleepBlockingViewModel.Format(S.SleepBlockEndTime));
+    public string BreakPanelText => CyclePaused && !IsOnBreak
+        ? BreakCopy.PausedText(_cycle.CycleLabel, closesOpenApps: SelectedShield != ShieldLevel.Soft)
+        : BreakCopy.PanelText(AppBlockerService.IsWithinSleepWindow(S),
+            IsOnBreak, OfferedBreakIsLong, OfferedBreakMinutes, SleepBlockingViewModel.Format(S.SleepBlockEndTime));
 
     /// <summary>
     /// The break the last completed sprint earned: the template's own length
@@ -813,7 +843,7 @@ public class TodayViewModel : ViewModelBase
     /// </summary>
     private void StartBreak()
     {
-        if (IsRunning || IsOnBreak || !BreakOfferVisible) return;
+        if (IsRunning || IsOnBreak || !StartBreakVisible) return;
 
         var minutes = OfferedBreakMinutes;
         var now = DateTime.UtcNow;
@@ -905,6 +935,40 @@ public class TodayViewModel : ViewModelBase
                     : "Back to it when you're ready.");
     }
 
+    /// <summary>
+    /// The cycle waits: the break card offers its next sprint, and nothing
+    /// starts until someone presses it (or Start, which carries the cycle on
+    /// the same way). Nothing is saved, so closing Basalt drops the cycle, as
+    /// a break that ran out while Basalt was closed always has.
+    /// </summary>
+    private void PauseCycle()
+    {
+        if (!_cycle.StartsNextSprint) return;
+
+        CyclePaused = true;
+        BreakOfferVisible = true;
+        ShowIdleStatus(RingCaption.CyclePaused);
+        UpdateIdleDisplay();
+        CommandManager.InvalidateRequerySuggested();
+        _main.Notify(NotificationKind.BreakOver, BreakCopy.PausedTitle,
+            BreakCopy.PausedNotice(_cycle.CycleLabel));
+    }
+
+    private RelayCommand? _endCycleCommand;
+    /// <summary>"End cycle" on a paused cycle's card: free, like skipping a break. Nothing is recorded.</summary>
+    public RelayCommand EndCycleCommand => _endCycleCommand ??= new RelayCommand(() =>
+    {
+        if (!CyclePaused) return;
+        Log.Info("paused cycle ended by hand");
+        BreakOfferVisible = false;
+        _cycle = CycleState.Nothing;
+        Raise(nameof(CycleProgressText));
+        Raise(nameof(CycleProgressVisible));
+        ShowIdleStatus(RingCaption.Ready);
+        UpdateIdleDisplay();
+        CommandManager.InvalidateRequerySuggested();
+    }, () => CyclePaused);
+
     /// <summary>In a cycle, the next sprint starts by itself; otherwise Today goes quiet.</summary>
     private void ContinueCycleOrIdle()
     {
@@ -917,6 +981,17 @@ public class TodayViewModel : ViewModelBase
         var remaining = _breakEndsUtc - DateTime.UtcNow;
         if (remaining <= TimeSpan.Zero)
         {
+            // Seen late, the next sprint is never started for anyone: the PC
+            // slept through the break's end and nobody may be at the desk
+            // (overhaul item 7b). CycleState decides what "late" is.
+            if (_cycle.WhenBreakRunsOut(-remaining) == BreakRunOut.PauseCycle)
+            {
+                Log.Info($"break ended {(-remaining).TotalMinutes:0} minute(s) ago, unseen; cycle paused");
+                EndBreak(notify: false);
+                PauseCycle();
+                return;
+            }
+
             EndBreak(notify: true);
             ContinueCycleOrIdle();
             return;
@@ -1828,6 +1903,12 @@ public class TodayViewModel : ViewModelBase
         // Say what is about to be closed while there is still time to save
         // (F7, roadmap 1.8). Asked once per press: answering it calls back in
         // here, and a second panel would be a loop.
+        //
+        // Mid-cycle the question counts as answered (overhaul item 7b): that
+        // sprint was promised when the cycle began, and waiting on an answer
+        // in a window nobody may be looking at left nothing enforced. An open
+        // blocked app is then warned and closed as one opened mid-sprint is.
+        if (!_cycle.AsksAboutOpenApps) _runningAppsAnswered = true;
         if (!_runningAppsAnswered)
         {
             var open = _main.Blocker.RunningBlockedApps(S);
@@ -1844,6 +1925,12 @@ public class TodayViewModel : ViewModelBase
             }
         }
         _runningAppsAnswered = false;
+        RunningAppsPanelVisible = false;
+
+        // In a cycle the next sprint starts by itself and takes the last
+        // sprint's card away. Whatever was being typed in "What moved?" is
+        // kept with that sprint first, and saved with this one below.
+        KeepTypedNote();
 
         // A break on offer is over the moment a sprint starts, and a break still
         // running is cut short rather than left counting down behind the sprint.
@@ -2503,6 +2590,22 @@ public class TodayViewModel : ViewModelBase
         {
             S.MomentumScore = EndSprintPolicy.MomentumAfterEndingEarly(S.MomentumScore, session.Shield);
         }
+    }
+
+    /// <summary>
+    /// The summary card is about to close by itself (overhaul item 7b). A
+    /// note that was being typed goes to the sprint the card is about, the
+    /// same one Save note writes to; the caller saves settings.
+    /// </summary>
+    private void KeepTypedNote()
+    {
+        if (JournalNote.KeptWhenTheCardCloses(JournalPromptVisible, JournalText) is not { } note) return;
+        if (S.Sessions.LastOrDefault() is not { } last) return;
+
+        last.Journal = note;
+        JournalText = "";
+        Log.Info("a note being typed was kept as the next sprint started");
+        _main.Toast(JournalNote.KeptToast);
     }
 
     private void SaveJournal()

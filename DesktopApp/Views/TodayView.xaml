@@ -716,6 +716,13 @@
                                     Visibility="{Binding EndBreakVisible, Converter={StaticResource BoolVis}}"
                                     AutomationProperties.AutomationId="SkipBreakButton"
                                     AutomationProperties.Name="End break"/>
+                            <!-- Only while a cycle is paused (overhaul item 7b): its break
+                                 ended unseen, so the next sprint waits for a person. -->
+                            <Button Style="{StaticResource BtnQuiet}" Content="End cycle"
+                                    Command="{Binding EndCycleCommand}" Margin="0,4,0,4"
+                                    Visibility="{Binding CyclePaused, Converter={StaticResource BoolVis}}"
+                                    AutomationProperties.AutomationId="EndCycleButton"
+                                    AutomationProperties.Name="End cycle, without starting the next sprint"/>
                         </WrapPanel>
                     </Grid>
                 </ContentControl>

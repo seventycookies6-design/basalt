@@ -391,3 +391,105 @@ class TestBreakCopyInTheSleepWindow:
         """DESIGN_SYSTEM §9: no exclamation marks anywhere the customer reads."""
         source = self.source()
         assert '!"' not in source and "! " not in source, source
+
+
+# ================= cycles keep their promise (overhaul item 7b), real C#
+
+class TestCyclePromises:
+    """
+    Three decisions a cycle makes without anyone pressing anything, run
+    against the real CycleState, JournalNote and BreakCopy through ModelProbe.
+    """
+
+    @staticmethod
+    def _probe(request):
+        from core.model_probe import probe
+        return probe(request)
+
+    # ---- (1) the open-apps question is for a person who pressed Start
+
+    @pytest.mark.parametrize("planned,done,asks", [
+        (0, 0, True),      # a single sprint
+        (1, 0, True),      # "1 sprint in a row" is a single sprint too
+        (3, 0, True),      # the first sprint of a cycle: someone pressed Start
+        (3, 1, False),     # mid-cycle: promised when the cycle began
+        (3, 2, False),
+        (3, 3, True),      # the cycle is finished; the next Start is a fresh one
+        (4, 3, False),
+    ])
+    def test_start_asks_about_open_apps_only_outside_a_cycle(self, planned, done, asks):
+        out = self._probe({"cmd": "cycle-open-apps", "planned": planned, "done": done, "phase": "Idle"})
+        assert out["asks"] is asks
+
+    def test_the_first_sprint_of_a_cycle_is_asked_about(self):
+        """Nothing has run yet, so the cycle is not 'mid' anything."""
+        out = self._probe({"cmd": "cycle-open-apps", "planned": 0, "done": 0, "phase": "Idle"})
+        assert out["asks"] is True
+
+    # ---- (2) a break seen late never starts a sprint
+
+    def test_the_limit_is_two_minutes(self):
+        out = self._probe({"cmd": "cycle-break-run-out", "planned": 3, "done": 1, "late_seconds": 0})
+        assert out["limit_seconds"] == 120
+
+    @pytest.mark.parametrize("late,decision", [
+        (0, "StartNextSprint"),
+        (1.5, "StartNextSprint"),          # an ordinary last tick
+        (120, "StartNextSprint"),          # exactly at the limit still starts
+        (121, "PauseCycle"),
+        (8 * 3600, "PauseCycle"),          # the lid was closed overnight
+    ])
+    def test_a_cycles_break_seen_late_pauses_instead_of_starting(self, late, decision):
+        out = self._probe({"cmd": "cycle-break-run-out", "planned": 3, "done": 1, "late_seconds": late})
+        assert out["decision"] == decision
+
+    @pytest.mark.parametrize("planned,done", [(0, 0), (1, 1), (3, 3)])
+    @pytest.mark.parametrize("late", [0, 8 * 3600])
+    def test_a_single_sprints_break_just_ends(self, planned, done, late):
+        """Nothing was promised after it, so there is nothing to pause."""
+        out = self._probe({"cmd": "cycle-break-run-out", "planned": planned, "done": done, "late_seconds": late})
+        assert out["decision"] == "GoIdle"
+
+    def test_the_last_break_of_a_cycle_starts_the_last_sprint_on_time(self):
+        out = self._probe({"cmd": "cycle-break-run-out", "planned": 4, "done": 3, "late_seconds": 1})
+        assert out["decision"] == "StartNextSprint"
+
+    # ---- (3) a note being typed is kept when the card closes by itself
+
+    @pytest.mark.parametrize("visible,typed,note", [
+        (True, "Finished chapter 3", "Finished chapter 3"),
+        (True, "  half a sent", "half a sent"),          # mid-word, trimmed, kept as it is
+        (True, "", None),
+        (True, "   ", None),                             # spaces are not a note
+        (True, None, None),
+        (False, "left over from an earlier card", None),   # no card, nothing to keep
+    ])
+    def test_what_was_typed_is_kept(self, visible, typed, note):
+        out = self._probe({"cmd": "journal-kept", "visible": visible, "typed": typed})
+        assert out["note"] == note
+
+    def test_the_kept_note_says_so_calmly(self):
+        toast = self._probe({"cmd": "journal-kept", "visible": True, "typed": "x"})["toast"]
+        assert toast == "Your note was saved with the last sprint."
+        assert "!" not in toast
+
+    # ---- the paused cycle's words
+
+    def test_the_paused_card_names_the_sprint_and_what_starting_does(self):
+        out = self._probe({"cmd": "break-paused-copy", "label": "Sprint 2 of 3", "closes": True})
+        assert out["title"] == "Cycle paused"
+        assert out["text"] == ("The break ended a while ago, so sprint 2 of 3 was not started for you. "
+                               "Start it when you are ready. Blocked apps that are open will be asked to close.")
+        assert out["notice"] == "The break ended a while ago. Sprint 2 of 3 starts when you say so."
+        assert out["status"] == "Cycle paused. Nothing is blocked."
+
+    def test_at_soft_the_card_promises_no_close(self):
+        out = self._probe({"cmd": "break-paused-copy", "label": "Sprint 2 of 3", "closes": False})
+        assert "close" not in out["text"], "Soft closes nothing, so the card must not say it will"
+        assert out["text"].endswith("Start it when you are ready.")
+
+    def test_the_paused_copy_claims_nothing_it_cannot_know(self):
+        """Basalt saw the break's end late; it does not know why."""
+        out = self._probe({"cmd": "break-paused-copy", "label": "Sprint 2 of 3", "closes": True})
+        for claim in ("asleep", "slept", "hibernat", "!"):
+            assert claim not in out["text"] and claim not in out["notice"], claim

@@ -18,6 +18,9 @@ public static class RingCaption
     public const string Ready = "";
     public const string Cancelled = "Sprint cancelled.";
     public const string BreakOver = "Break over.";
+
+    /// <summary>A cycle's break ended unseen, and the next sprint waits to be started (overhaul item 7b).</summary>
+    public const string CyclePaused = "Cycle paused.";
     public const string Complete = "Sprint complete.";
     public const string Interrupted = "Sprint interrupted.";
     public const string EndedEarly = "Sprint ended early.";
@@ -58,7 +61,7 @@ public static class RingCaption
     public static IReadOnlyList<(string Text, bool Running)> Every()
     {
         var every = new List<(string Text, bool Running)>();
-        foreach (var lead in new[] { Ready, Cancelled, BreakOver, Complete, Interrupted, EndedEarly, FinishedWhileClosed })
+        foreach (var lead in new[] { Ready, Cancelled, BreakOver, CyclePaused, Complete, Interrupted, EndedEarly, FinishedWhileClosed })
             foreach (var sleep in new[] { false, true })
                 every.Add((Status(lead, sleep), false));
         foreach (var shield in Enum.GetValues<ShieldLevel>())
