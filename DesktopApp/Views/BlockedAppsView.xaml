@@ -352,7 +352,10 @@
                     </StackPanel>
                 </inf:AdaptiveColumns>
 
-                <Button Style="{StaticResource BtnGhost}" Content="Done" HorizontalAlignment="Right" Margin="0,16,0,0" Padding="24,0"
+                <!-- Done, where the other editors on Plans have Save and
+                     Cancel (overhaul item 29). Every change here has applied
+                     already, so there is nothing to save and nothing to cancel. -->
+                <Button Style="{StaticResource BtnGhost}" Content="Done" HorizontalAlignment="Left" Margin="0,16,0,0"
                         Command="{Binding DoneEditingCommand}"
                         AutomationProperties.AutomationId="BlocklistDoneButton"
                         AutomationProperties.Name="Done editing this blocklist"/>

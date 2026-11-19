@@ -14,7 +14,7 @@ public class SleepBlockingViewModel : ViewModelBase
         _startText = Format(main.Settings.SleepBlockStartTime);
         _endText = Format(main.Settings.SleepBlockEndTime);
 
-        SaveCommand = new RelayCommand(Save);
+        SaveCommand = new RelayCommand(() => TrySave());
         GetProCommand = new RelayCommand(() => _main.OpenUpgradePage());
         RefreshStatus();
     }
@@ -111,23 +111,28 @@ public class SleepBlockingViewModel : ViewModelBase
         return Math.Clamp(minutes / TimeSpan.FromDays(1).TotalMinutes, 0, 1);
     }
 
-    private void Save()
+    /// <summary>
+    /// Save window. True when the typed times were saved, so Plans can close
+    /// the editor; false leaves it open with the reason on its own line.
+    /// </summary>
+    public bool TrySave()
     {
         if (_main.IsLocked)
         {
             _main.Toast("Your free trial has ended. Buy Basalt to use sleep blocking.");
-            return;
+            return false;
         }
 
         if (SleepWindowEdit.Problem(StartText, EndText, out var start, out var end) is { } problem)
         {
             // The saved window's own line stays below; this is about the boxes.
             EditProblemText = problem;
-            return;
+            return false;
         }
 
         Apply(start, end);
         _main.Toast("Sleep window saved.");
+        return true;
     }
 
     private void Apply(TimeSpan start, TimeSpan end)
@@ -149,22 +154,13 @@ public class SleepBlockingViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Done on the editor (overhaul item 18). It used to only hide the editor,
-    /// leaving typed times in the boxes as though they were in force. Valid
-    /// edits are saved, ones that cannot be saved are dropped, and a toast
-    /// says which. Nothing is said when nothing was changed.
+    /// Cancel on the editor, and what closing it for another editor does
+    /// (overhaul item 29): the saved window goes back in the boxes and the
+    /// complaint about them is cleared, so nothing typed is left looking as
+    /// though it were in force (item 18's promise, kept). Saving is Save
+    /// window's job alone now, as it is in the schedule and template editors.
     /// </summary>
-    public void FinishEditing()
-    {
-        // The boxes are disabled once the trial has ended; nothing typed there is kept.
-        if (_main.IsLocked) { ShowSaved(); return; }
-
-        var result = SleepWindowEdit.OnDone(StartText, EndText,
-            _main.Settings.SleepBlockStartTime, _main.Settings.SleepBlockEndTime);
-        if (result.Outcome == SleepWindowEditOutcome.Save) Apply(result.Start, result.End);
-        else ShowSaved();
-        if (result.Message.Length > 0) _main.Toast(result.Message);
-    }
+    public void CancelEditing() => ShowSaved();
 
     public void RefreshStatus()
     {

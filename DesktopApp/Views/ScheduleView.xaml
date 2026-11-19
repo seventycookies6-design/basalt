@@ -164,17 +164,30 @@
                             <TextBlock Text="Ask five minutes before" Style="{StaticResource Body}"/>
                         </CheckBox>
 
+                        <!-- Every editor on Plans ends the same way (overhaul item
+                             29): Save, a quiet Cancel, the reason a disabled Save
+                             is disabled, and Delete at the far end. -->
                         <Grid Margin="0,16,0,0">
-                            <StackPanel Orientation="Horizontal">
-                                <Button Style="{StaticResource BtnGhost}" Content="Save schedule"
-                                        Command="{Binding SaveScheduleCommand}"
-                                        AutomationProperties.AutomationId="SaveScheduleButton"/>
-                                <Button Style="{StaticResource BtnQuiet}" Content="Cancel" Margin="12,0,0,0"
-                                        Command="{Binding CancelScheduleCommand}"
-                                        AutomationProperties.AutomationId="CancelScheduleButton"/>
-                            </StackPanel>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Style="{StaticResource BtnGhost}" Content="Save schedule"
+                                    Command="{Binding SaveScheduleCommand}"
+                                    AutomationProperties.AutomationId="SaveScheduleButton"
+                                    AutomationProperties.HelpText="{Binding ScheduleSaveReason}"/>
+                            <Button Grid.Column="1" Style="{StaticResource BtnQuiet}" Content="Cancel" Margin="12,0,0,0"
+                                    Command="{Binding CancelScheduleCommand}"
+                                    AutomationProperties.AutomationId="CancelScheduleButton"/>
+                            <TextBlock Grid.Column="2" Text="{Binding ScheduleSaveReason}" Style="{StaticResource Caption}"
+                                       VerticalAlignment="Center" Margin="12,0,12,0" TextWrapping="Wrap"
+                                       Visibility="{Binding ScheduleSaveReason, Converter={StaticResource NonEmptyVis}}"
+                                       AutomationProperties.AutomationId="ScheduleSaveReason"
+                                       AutomationProperties.LiveSetting="Polite"/>
                             <!-- Delete lives here, not on every row (#433). -->
-                            <Button Style="{StaticResource BtnQuiet}" Content="Delete schedule" HorizontalAlignment="Right"
+                            <Button Grid.Column="3" Style="{StaticResource BtnQuiet}" Content="Delete schedule" HorizontalAlignment="Right"
                                     Margin="0,0,-12,0"
                                     Visibility="{Binding CanDeleteEditedSchedule, Converter={StaticResource BoolVis}}"
                                     Command="{Binding DeleteScheduleCommand}"
@@ -312,17 +325,30 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
+                        <!-- Every editor on Plans ends the same way (overhaul item
+                             29): Save, a quiet Cancel, the reason a disabled Save
+                             is disabled, and Delete at the far end. -->
                         <Grid Margin="0,16,0,0">
-                            <StackPanel Orientation="Horizontal">
-                                <Button Style="{StaticResource BtnGhost}" Content="Save template"
-                                        Command="{Binding SaveTemplateCommand}"
-                                        AutomationProperties.AutomationId="SaveTemplateButton"/>
-                                <Button Style="{StaticResource BtnQuiet}" Content="Cancel" Margin="12,0,0,0"
-                                        Command="{Binding CancelTemplateCommand}"
-                                        AutomationProperties.AutomationId="CancelTemplateButton"/>
-                            </StackPanel>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Style="{StaticResource BtnGhost}" Content="Save template"
+                                    Command="{Binding SaveTemplateCommand}"
+                                    AutomationProperties.AutomationId="SaveTemplateButton"
+                                    AutomationProperties.HelpText="{Binding TemplateSaveReason}"/>
+                            <Button Grid.Column="1" Style="{StaticResource BtnQuiet}" Content="Cancel" Margin="12,0,0,0"
+                                    Command="{Binding CancelTemplateCommand}"
+                                    AutomationProperties.AutomationId="CancelTemplateButton"/>
+                            <TextBlock Grid.Column="2" Text="{Binding TemplateSaveReason}" Style="{StaticResource Caption}"
+                                       VerticalAlignment="Center" Margin="12,0,12,0" TextWrapping="Wrap"
+                                       Visibility="{Binding TemplateSaveReason, Converter={StaticResource NonEmptyVis}}"
+                                       AutomationProperties.AutomationId="TemplateSaveReason"
+                                       AutomationProperties.LiveSetting="Polite"/>
                             <!-- Delete lives here, not on every row (#433). -->
-                            <Button Style="{StaticResource BtnQuiet}" Content="Delete template" HorizontalAlignment="Right"
+                            <Button Grid.Column="3" Style="{StaticResource BtnQuiet}" Content="Delete template" HorizontalAlignment="Right"
                                     Margin="0,0,-12,0"
                                     Visibility="{Binding CanDeleteEditedTemplate, Converter={StaticResource BoolVis}}"
                                     Command="{Binding DeleteTemplateCommand}"

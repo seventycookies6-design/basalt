@@ -163,6 +163,9 @@ public class BlockedAppsViewModel : ViewModelBase
     /// </summary>
     private void OpenForEditing(BlocklistProfile profile, EditorFocus focus)
     {
+        // One inline editor at a time on Plans (overhaul item 29): the sleep,
+        // schedule and template editors close as their Cancel closes them.
+        _main.Schedule?.CloseEditorsForBlocklist();
         _editedProfile = profile;
         DeleteProfileConfirmVisible = false;
         // The name field shows the open blocklist's own name (overhaul item
