@@ -514,10 +514,15 @@ public class LicenseService
     /// Roadmap 5.7 — the licence's "Your devices" list. Fetched on demand
     /// only (the Settings card calls this when it's expanded, or on its
     /// Refresh button) — never polled.
+    ///
+    /// <paramref name="licenseKey"/> is for the one case where there is no
+    /// stored key yet: activation was refused because every seat is taken, and
+    /// the list is of the licence whose key was just typed. The server lists
+    /// by key alone, so a PC holding no seat can still see and free one.
     /// </summary>
-    public async Task<DeviceListResult> ListDevicesAsync(AppSettings settings)
+    public async Task<DeviceListResult> ListDevicesAsync(AppSettings settings, string? licenseKey = null)
     {
-        var key = settings.LicenseKey;
+        var key = string.IsNullOrWhiteSpace(licenseKey) ? settings.LicenseKey : licenseKey.Trim();
         if (string.IsNullOrWhiteSpace(key))
             return new DeviceListResult(false, Array.Empty<DeviceInfo>(), 0, 0,
                 "No license key to look up.");
@@ -564,9 +569,13 @@ public class LicenseService
     /// machine's own seat instead goes through <see cref="DeactivateAsync"/>,
     /// which already knows its own id.
     /// </summary>
-    public async Task<bool> ReleaseDeviceAsync(AppSettings settings, string deviceToken)
+    public async Task<bool> ReleaseDeviceAsync(
+        AppSettings settings, string deviceToken, string? licenseKey = null)
     {
-        var key = settings.LicenseKey;
+        // licenseKey: see ListDevicesAsync. This PC's own device id is left out
+        // of the request on purpose: the server releases by device id when one
+        // is sent, and the row being released is another device's.
+        var key = string.IsNullOrWhiteSpace(licenseKey) ? settings.LicenseKey : licenseKey.Trim();
         if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(deviceToken))
             return false;
 

@@ -712,7 +712,7 @@ class TestDeviceCapShowsTheListInline:
         activate = self.SETTINGS_VM.split("private async Task ActivateAsync")[1].split(
             "\n    private async Task DeactivateAsync")[0]
         cap_branch = activate.split('result.Status == "device_limit_reached"')[1].split(
-            "else")[0]
+            "\n            else\n")[0]
         assert "devices" in cap_branch
         assert "Release one to activate here" in cap_branch
 
@@ -720,7 +720,7 @@ class TestDeviceCapShowsTheListInline:
         activate = self.SETTINGS_VM.split("private async Task ActivateAsync")[1].split(
             "\n    private async Task DeactivateAsync")[0]
         cap_branch = activate.split('result.Status == "device_limit_reached"')[1].split(
-            "else")[0]
+            "\n            else\n")[0]
         assert "LoadDevicesAsync" in cap_branch
         assert "IsDevicesExpanded = true" in cap_branch
 
@@ -911,3 +911,99 @@ class TestDeactivateTellsTheTruth:
         assert "was not released" in message and "still activated here" in message
         assert "Try again when you are online" in message
         assert "!" not in message
+
+
+# ============ Overhaul item 10a — the device cap can be escaped from a new PC
+
+class TestDeviceCapRescue:
+    """
+    A buyer on three devices who activated on a fourth was told "Release one to
+    activate here", but the device list needed a stored key (saved only after a
+    successful activation) and the panel was hidden unless already licensed, so
+    there was nothing to release from. The key typed in the refused attempt now
+    lists that licence's devices, releases one and finishes the activation.
+    """
+
+    SERVICE = (Path(DESKTOP_DIR) / "Services" / "LicenseService.cs").read_text(encoding="utf-8")
+    VM = (Path(DESKTOP_DIR) / "ViewModels" / "SettingsViewModel.cs").read_text(encoding="utf-8")
+    SETTINGS_XAML = (Path(DESKTOP_DIR) / "Views" / "SettingsView.xaml").read_text(encoding="utf-8")
+    MAIN_XAML = (Path(DESKTOP_DIR) / "MainWindow.xaml").read_text(encoding="utf-8")
+
+    def cap_branch(self) -> str:
+        activate = self.VM.split("private async Task ActivateAsync(string keyInput")[1].split(
+            "\n    private async Task DeactivateAsync")[0]
+        return activate.split('result.Status == "device_limit_reached"')[1].split(
+            "\n            else\n")[0]
+
+    def lock_panel(self) -> str:
+        return self.MAIN_XAML.split('AutomationId="TrialEndedPanel"')[1].split(
+            "first run (F18)")[0]
+
+    def test_listing_and_releasing_accept_the_typed_key(self):
+        listing = self.SERVICE.split("public async Task<DeviceListResult> ListDevicesAsync(")[1].split(
+            "\n    }")[0]
+        assert "string? licenseKey = null" in listing
+        assert "string.IsNullOrWhiteSpace(licenseKey) ? settings.LicenseKey : licenseKey.Trim()" in listing
+
+        release = self.SERVICE.split("public async Task<bool> ReleaseDeviceAsync(")[1].split("\n    }")[0]
+        assert "string? licenseKey = null" in release
+        payload = release.split("PostAsJsonAsync(url, new")[1].split("}")[0]
+        assert "releaseToken = deviceToken" in payload
+        assert "deviceId" not in payload, \
+            "the server releases by device id when one is sent, which would not be the chosen row"
+
+    def test_the_refused_key_is_kept_in_memory_and_never_saved(self):
+        branch = self.cap_branch()
+        assert "_rescueKey = typedKey;" in branch and "IsDeviceRescue = true;" in branch
+        assert "Settings.LicenseKey =" not in self.VM, "the view model must not write the key to settings"
+        assert "_rescueKey" not in self.SERVICE
+
+    def test_the_list_and_the_release_use_the_kept_key(self):
+        load = self.VM.split("private async Task LoadDevicesAsync")[1].split("\n    }")[0]
+        assert "ListDevicesAsync(_main.Settings, rescue ? _rescueKey : null)" in load
+        release = self.VM.split("private async Task ReleaseDeviceAsync")[1].split("\n    }")[0]
+        assert "ReleaseDeviceAsync(_main.Settings, device.DeviceToken, rescueKey)" in release
+
+    def test_releasing_a_device_finishes_the_activation_without_retyping(self):
+        release = self.VM.split("private async Task ReleaseDeviceAsync")[1].split("\n    }")[0]
+        rescued = release.split("if (ok && rescueKey is not null)")[1].split("else if (ok)")[0]
+        assert "await ActivateAsync(rescueKey, LicenseEmailInput);" in rescued
+
+    def test_an_email_alone_is_asked_for_the_key_instead_of_shown_devices(self):
+        branch = self.cap_branch()
+        no_key = branch.split("if (typedKey.Length == 0)")[1].split("else")[0]
+        assert "Enter its license key" in no_key
+        assert "LoadDevicesAsync" not in no_key and "IsDeviceRescue = true" not in no_key
+
+    def test_the_rescue_ends_on_success_and_when_the_key_field_changes(self):
+        activate = self.VM.split("private async Task ActivateAsync(string keyInput")[1].split(
+            "\n    private async Task DeactivateAsync")[0]
+        success = activate.split("if (result.IsPro)")[1].split("else if")[0]
+        assert "EndDeviceRescue();" in success
+
+        setter = self.VM.split("public string LicenseKeyInput")[1].split("\n    }")[0]
+        assert "EndDeviceRescue();" in setter
+
+        end = self.VM.split("private void EndDeviceRescue()")[1].split("\n    }")[0]
+        assert '_rescueKey = "";' in end and "Devices.Clear();" in end
+
+    def test_the_settings_card_shows_the_list_while_rescuing(self):
+        assert "public bool ShowDevices => IsPro || IsDeviceRescue;" in self.VM
+        panel = self.SETTINGS_XAML.split("your devices (Roadmap 5.7)")[1].split("<Border Height")[0]
+        assert 'Visibility="{Binding ShowDevices, Converter={StaticResource BoolVis}}"' in panel
+
+    def test_the_lock_screen_shows_the_list_and_can_release(self):
+        panel = self.lock_panel()
+        for needle in ('Visibility="{Binding IsDeviceRescue, Converter={StaticResource BoolVis}}"',
+                       'ItemsSource="{Binding Devices}"',
+                       "DataContext.RequestReleaseCommand",
+                       "DataContext.ConfirmReleaseCommand",
+                       "DataContext.CancelReleaseCommand",
+                       "StringFormat=LockReleaseDevice_{0}",
+                       "StringFormat=LockConfirmReleaseDevice_{0}"):
+            assert needle in panel, f"the lock screen's device list lost {needle}"
+
+    def test_last_seen_uses_the_pcs_own_time_format(self):
+        row = (Path(DESKTOP_DIR) / "ViewModels" / "DeviceRowViewModel.cs").read_text(encoding="utf-8")
+        assert "HH:mm" not in row, "a hard-coded 24-hour pattern ignores the PC's format"
+        assert "{utc.ToLocalTime():t}" in row

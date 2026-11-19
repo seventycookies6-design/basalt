@@ -150,7 +150,18 @@ public class SettingsViewModel : ViewModelBase
     // ------------------------------------------------------------- licensing
 
     private string _licenseKeyInput;
-    public string LicenseKeyInput { get => _licenseKeyInput; set => Set(ref _licenseKeyInput, value); }
+    public string LicenseKeyInput
+    {
+        get => _licenseKeyInput;
+        set
+        {
+            if (!Set(ref _licenseKeyInput, value)) return;
+            // The devices on show belong to the key that was refused. A
+            // different key in the field is a different license.
+            if (IsDeviceRescue && !string.Equals((value ?? "").Trim(), _rescueKey, StringComparison.OrdinalIgnoreCase))
+                EndDeviceRescue();
+        }
+    }
 
     private string _licenseEmailInput;
     public string LicenseEmailInput { get => _licenseEmailInput; set => Set(ref _licenseEmailInput, value); }
@@ -181,8 +192,11 @@ public class SettingsViewModel : ViewModelBase
     private bool _isBusy;
     public bool IsBusy { get => _isBusy; private set => Set(ref _isBusy, value); }
 
-    private async Task ActivateAsync()
+    private Task ActivateAsync() => ActivateAsync(LicenseKeyInput, LicenseEmailInput);
+
+    private async Task ActivateAsync(string keyInput, string emailInput)
     {
+        if (IsBusy) return;
         IsBusy = true;
         // The licence server may be a sleeping Render free instance — the
         // first request after idle can take up to a minute. Roadmap 5.2:
@@ -202,11 +216,12 @@ public class SettingsViewModel : ViewModelBase
 
         try
         {
-            var result = await _license.ValidateAsync(LicenseKeyInput, LicenseEmailInput, _main.Settings, progress);
+            var result = await _license.ValidateAsync(keyInput, emailInput, _main.Settings, progress);
             answered = true;
 
             if (result.IsPro)
             {
+                EndDeviceRescue();
                 LicenseKeyInput = _main.Settings.LicenseKey;
                 LicenseEmailInput = _main.Settings.LicenseEmail;
                 _main.OnTierChanged();
@@ -224,11 +239,32 @@ public class SettingsViewModel : ViewModelBase
             {
                 // Roadmap 5.7: show the cap right where it blocked the user,
                 // with the list to act on inline, instead of just an error.
+                //
+                // Nothing is stored for this license yet (the key is saved
+                // only once activation succeeds), so the key just typed is
+                // kept in memory for this attempt: it is what lists the
+                // devices, releases one, and then finishes activating without
+                // being typed again. It is never written to settings here.
                 LicenseStatusText = "Not activated";
                 var limit = _main.Settings.DeviceLimit > 0 ? _main.Settings.DeviceLimit : 3;
-                LicenseDetailText = $"This license is on {limit} devices. Release one to activate here.";
-                await LoadDevicesAsync(force: true);
-                IsDevicesExpanded = true;
+                var typedKey = (keyInput ?? "").Trim();
+                if (typedKey.Length == 0)
+                {
+                    // Activated by email: an email address alone must never
+                    // list or release devices, so the key is asked for.
+                    EndDeviceRescue();
+                    LicenseDetailText = $"This license is on {limit} devices. Enter its license key, "
+                        + "from your receipt email, to see them and release one.";
+                }
+                else
+                {
+                    _rescueKey = typedKey;
+                    IsDeviceRescue = true;
+                    LicenseDetailText = $"This license is on {limit} devices. Release one to activate here.";
+                    IsBusy = false;
+                    await LoadDevicesAsync(force: true);
+                    IsDevicesExpanded = true;
+                }
             }
             else
             {
@@ -339,11 +375,55 @@ public class SettingsViewModel : ViewModelBase
         Raise(nameof(IsNotPro));
         Raise(nameof(HasAccess));
         Raise(nameof(HasDeviceInfo));
+        Raise(nameof(ShowDevices));
         Raise(nameof(IsTrial));
         Raise(nameof(TrialDaysLeft));
     }
 
     public bool HasDeviceInfo => !string.IsNullOrEmpty(DeviceText);
+
+    // ------------------------------------- device-cap rescue (overhaul 10a)
+
+    /// <summary>
+    /// The license key typed in an activation that was refused because every
+    /// seat is taken. Memory only, for that attempt: never saved, cleared when
+    /// activation succeeds or the key field changes.
+    /// </summary>
+    private string _rescueKey = "";
+
+    private bool _isDeviceRescue;
+    /// <summary>
+    /// Activation was refused at the device limit and the refused license's
+    /// devices are on show so one can be released, here and on the trial-ended
+    /// lock screen.
+    /// </summary>
+    public bool IsDeviceRescue
+    {
+        get => _isDeviceRescue;
+        private set
+        {
+            if (Set(ref _isDeviceRescue, value)) Raise(nameof(ShowDevices));
+        }
+    }
+
+    /// <summary>The devices list has a license to list: the one activated
+    /// here, or the one whose activation was just refused for the cap.</summary>
+    public bool ShowDevices => IsPro || IsDeviceRescue;
+
+    private void EndDeviceRescue()
+    {
+        if (!IsDeviceRescue && _rescueKey.Length == 0) return;
+        _rescueKey = "";
+        IsDeviceRescue = false;
+        // That list was another license's, or is out of date now that this PC
+        // has a seat: drop it, and let the next expand fetch a fresh one.
+        _devicesGeneration++;
+        IsLoadingDevices = false;
+        Devices.Clear();
+        DevicesStatusText = "";
+        _devicesLoadedOnce = false;
+        IsDevicesExpanded = false;
+    }
 
     // -------------------------------------------- devices (Roadmap 5.7)
 
@@ -393,7 +473,8 @@ public class SettingsViewModel : ViewModelBase
         DevicesStatusText = "";
         try
         {
-            var result = await _license.ListDevicesAsync(_main.Settings);
+            var rescue = IsDeviceRescue;
+            var result = await _license.ListDevicesAsync(_main.Settings, rescue ? _rescueKey : null);
             if (generation != _devicesGeneration) return;
             _devicesLoadedOnce = true;
 
@@ -412,7 +493,9 @@ public class SettingsViewModel : ViewModelBase
             // Routed through LicenseService.SaveDeviceCounts (its
             // MutateAndSave) rather than written directly here — #202.
             _license.SaveDeviceCounts(_main.Settings, result.DeviceCount, result.DeviceLimit);
-            RefreshLicenseStatus();
+            // Not while rescuing: the card is showing why activation was
+            // refused, and a refresh would replace that with the trial line.
+            if (!rescue) RefreshLicenseStatus();
         }
         finally
         {
@@ -431,8 +514,17 @@ public class SettingsViewModel : ViewModelBase
         device.IsReleasing = true;
         try
         {
-            var ok = await _license.ReleaseDeviceAsync(_main.Settings, device.DeviceToken);
-            if (ok)
+            var rescueKey = IsDeviceRescue ? _rescueKey : null;
+            var ok = await _license.ReleaseDeviceAsync(_main.Settings, device.DeviceToken, rescueKey);
+            if (ok && rescueKey is not null)
+            {
+                // The seat this PC was refused is free now: finish the
+                // activation with the key from that attempt, so nothing has
+                // to be typed again.
+                Devices.Remove(device);
+                await ActivateAsync(rescueKey, LicenseEmailInput);
+            }
+            else if (ok)
             {
                 Devices.Remove(device);
                 _main.Toast($"Released {device.Name}. That seat is free for another device.");
