@@ -711,3 +711,50 @@ class TestEditingABlocklistDoesNotPutItInUse:
     def test_another_blocklist_cannot_be_opened_while_sealed(self):
         edit = self.body("private void EditProfile(BlocklistRow? row, EditorFocus focus)")
         assert "if (!row.IsActive && !GuardProfileEdit()) return;" in edit
+
+
+class TestThePickerNeverGivesAFalseReason:
+    """
+    Overhaul item 19. Add by name told someone typing "code" that it was "a
+    protected system process", the search said "No app called X found" while
+    the first scan of the PC was still running, and any text at all was
+    stored as an app. The rules are in Models/AppPicker.cs (tier 1 runs
+    them); this pins that the page uses them.
+    """
+
+    VM = (Path(DESKTOP_DIR) / "ViewModels" / "BlockedAppsViewModel.cs").read_text(encoding="utf-8")
+    PICKER = (Path(DESKTOP_DIR) / "Models" / "AppPicker.cs").read_text(encoding="utf-8")
+    BLOCKER = (Path(DESKTOP_DIR) / "Services" / "AppBlockerService.cs").read_text(encoding="utf-8")
+
+    @staticmethod
+    def names(source: str, declaration: str) -> set[str]:
+        block = source.split(declaration, 1)[1].split("};", 1)[0]
+        return set(re.findall(r'"([a-z0-9]+)"', block))
+
+    def test_the_untrue_sentence_is_gone(self):
+        assert "protected system process" not in self.VM
+        assert "can't be blocked" not in self.VM
+
+    def test_add_by_name_checks_the_text_and_then_gives_the_real_reason(self):
+        add = self.VM.split("private void AddApp()", 1)[1].split("\n    }", 1)[0]
+        assert "AppPicker.CheckTypedName(raw)" in add
+        assert "AppPicker.KindOfProtected(processName, IsProtected)" in add
+        assert "_main.Toast(AppPicker.ProtectedReason(processName, kind));" in add
+        assert add.index("CheckTypedName") < add.index("AddProcesses("), "refused before anything is stored"
+
+    def test_the_search_knows_whether_the_first_scan_has_finished(self):
+        apply_filter = self.VM.split("private void ApplyFilter()", 1)[1].split("\n    }", 1)[0]
+        assert "AppPicker.SearchNotice(" in apply_filter and "_firstScanFinished" in apply_filter
+        refresh = self.VM.split("private void RefreshPicker()", 1)[1].split("\n    }", 1)[0]
+        assert refresh.index("_allEntries = merged;") < refresh.index("_firstScanFinished = true;") \
+            < refresh.index("ApplyFilter();"), "set on the UI thread, with the results, before the notice is rebuilt"
+
+    def test_every_named_developer_tool_and_terminal_is_one_the_blocker_spares(self):
+        critical = self.names(self.BLOCKER, "CriticalProcesses = new(StringComparer.OrdinalIgnoreCase)")
+        tools = self.names(self.PICKER, "DeveloperTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)")
+        terminals = self.names(self.PICKER, "Terminals = new HashSet<string>(StringComparer.OrdinalIgnoreCase)")
+        assert tools and terminals
+        assert tools <= critical, tools - critical
+        assert terminals <= critical, terminals - critical
+        assert {"code", "python"} <= tools
+

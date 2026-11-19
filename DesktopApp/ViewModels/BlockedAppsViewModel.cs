@@ -508,6 +508,9 @@ public class BlockedAppsViewModel : ViewModelBase
     private static bool IsProtected(string processName) =>
         AppBlockerService.CriticalProcesses.Contains(NormalizeProcessName(processName));
 
+    /// <summary>False until the first look at this PC's apps has come back; the picker is empty until then.</summary>
+    private bool _firstScanFinished;
+
     private void RefreshPicker()
     {
         var suggestions = AppPicker.Suggestions(IsProtected);
@@ -527,6 +530,7 @@ public class BlockedAppsViewModel : ViewModelBase
                     foreach (var process in entry.Processes) _iconsByProcess.TryAdd(process, icon);
                 }
                 _allEntries = merged;
+                _firstScanFinished = true;
                 ApplyFilter();
                 RebuildRows();
             });
@@ -543,12 +547,11 @@ public class BlockedAppsViewModel : ViewModelBase
             PickerResults.Add(entry);
         }
 
+        // The true reason for a name Basalt never closes, and "still looking"
+        // rather than "not found" while the first scan runs (overhaul item 19).
         var query = NormalizeProcessName(PickerQuery ?? "");
-        PickerNotice = query.Length > 0 && IsProtected(query)
-            ? AppPicker.ProtectedMessage
-            : results.Count == 0 && query.Length > 0
-                ? $"No app called “{PickerQuery!.Trim()}” found. Type its process name under Add by name."
-                : "";
+        PickerNotice = AppPicker.SearchNotice(query.Length == 0 ? "" : PickerQuery, results.Count,
+            _firstScanFinished, AppPicker.KindOfProtected(query, IsProtected));
     }
 
     private bool IsOnList(PickerEntry entry) =>
@@ -708,11 +711,22 @@ public class BlockedAppsViewModel : ViewModelBase
 
         if (!CanEdit()) return;
 
+        // Text that cannot be a program is refused with what to do instead,
+        // not stored as an entry that could never match (overhaul item 19).
+        var (problem, problemMessage) = AppPicker.CheckTypedName(raw);
+        if (problem != AppPicker.TypedNameProblem.None)
+        {
+            _main.Toast(problemMessage);
+            return;
+        }
+
         var processName = NormalizeProcessName(raw);
 
-        if (AppBlockerService.CriticalProcesses.Contains(processName))
+        // The real reason: "code" is not a system process, it is a developer tool.
+        var kind = AppPicker.KindOfProtected(processName, IsProtected);
+        if (kind != AppPicker.ProtectedKind.None)
         {
-            _main.Toast($"\"{processName}\" is a protected system process and can't be blocked.");
+            _main.Toast(AppPicker.ProtectedReason(processName, kind));
             return;
         }
 

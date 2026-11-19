@@ -933,3 +933,107 @@ class TestTheWebsiteNoticeMatchesHonestly:
         xaml = (Path(SERVER_DIR).parent / "DesktopApp" / "Views" / "BlockedAppsView.xaml").read_text(
             encoding="utf-8")
         assert 'Text="Websites, notice only"' in xaml
+
+
+class TestThePickerTellsTheTruth:
+    """
+    Overhaul item 19, on the real rules in Models/AppPicker.cs. The search
+    said "No app called X found" while it was still looking; Add by name
+    stored text that could never be a program; and "code" or "python" were
+    refused as "a protected system process", which they are not.
+    """
+
+    PROTECTED = ["explorer", "svchost", "cmd", "powershell", "windowsterminal", "flowshield",
+                 "python", "pythonw", "node", "dotnet", "msbuild", "devenv", "code", "claude"]
+
+    def typed(self, text, name=None):
+        from core.model_probe import probe
+        request = {"cmd": "picker-typed-name", "typed": text, "protected": self.PROTECTED}
+        if name is not None:
+            request["name"] = name
+        return probe(request)
+
+    def notice(self, query, results, scanned):
+        from core.model_probe import probe
+        return probe({"cmd": "picker-notice", "query": query, "results": results, "scanned": scanned,
+                      "protected": self.PROTECTED})["notice"]
+
+    # ------------------------------------------------ still looking
+
+    def test_an_empty_result_during_the_first_scan_says_still_looking(self):
+        notice = self.notice("Minecraft", 0, False)
+        assert notice == "Still looking through the apps on this PC."
+        assert "No app called" not in notice
+
+    def test_after_the_scan_an_empty_result_says_not_found_and_what_to_do(self):
+        assert self.notice(" Minecraft ", 0, True) == \
+            "No app called \u201cMinecraft\u201d found. Type its process name under Add by name."
+
+    @pytest.mark.parametrize("scanned", [False, True])
+    def test_nothing_is_said_when_there_are_results_or_no_search(self, scanned):
+        assert self.notice("disc", 3, scanned) == ""
+        assert self.notice("", 0, scanned) == ""
+        assert self.notice("   ", 0, scanned) == ""
+
+    # ------------------------------------------- the real reason
+
+    @pytest.mark.parametrize("name", ["code", "python", "node", "devenv", "claude"])
+    def test_a_developer_tool_is_refused_for_what_it_is(self, name):
+        out = self.typed(name)
+        assert out["problem"] == "None", "the text is a fine program name; the refusal is the blocker's rule"
+        assert out["kind"] == "DeveloperTool"
+        assert out["reason"] == f"Basalt never closes common developer tools, and \u201c{name}\u201d is one of them."
+        assert "system process" not in out["reason"]
+
+    def test_a_windows_process_a_terminal_and_basalt_each_get_their_own_reason(self):
+        assert self.typed("explorer")["kind"] == "Windows"
+        assert "is part of Windows" in self.typed("explorer")["reason"]
+        assert self.typed("powershell")["kind"] == "Terminal"
+        assert "terminals and command prompts" in self.typed("powershell")["reason"]
+        assert self.typed("flowshield")["kind"] == "Basalt"
+        assert self.typed("flowshield")["reason"] == "That is Basalt itself, which it never closes."
+
+    def test_the_search_gives_the_same_reason_even_mid_scan(self):
+        assert self.notice("code", 0, False) == \
+            "Basalt never closes common developer tools, and \u201ccode\u201d is one of them."
+        assert "never closes Windows system processes" in self.notice("explorer", 0, True)
+
+    def test_an_ordinary_app_has_no_reason(self):
+        out = self.typed("discord")
+        assert out["kind"] == "None" and out["reason"] == ""
+
+    def test_no_reason_carries_an_exclamation_mark(self):
+        for name in self.PROTECTED:
+            assert "!" not in self.typed(name)["reason"]
+
+    # ------------------------------- text that cannot be a program
+
+    @pytest.mark.parametrize("text", [
+        "slack", "Slack.exe", '"C:\\Program Files\\Slack\\slack.exe"', "D:/apps/tool.exe",
+        "notepad++", "com.docker.backend", "Rainbow Six", "limit-probe-3",
+    ])
+    def test_a_name_or_an_exe_path_is_accepted(self, text):
+        out = self.typed(text)
+        assert out["problem"] == "None" and out["message"] == ""
+
+    @pytest.mark.parametrize("text,problem,says", [
+        ("https://www.youtube.com/watch?v=1", "Website", "Add it under Websites, notice only."),
+        ("youtube.com", "Website", "That is a website, not a program."),
+        ("www.reddit.com", "Website", "Websites"),
+        ("Discord.lnk", "Shortcut", "pick the app under Find an app"),
+        ("C:\\Users\\Ada\\Desktop\\Steam.url", "Shortcut", "path to its .exe file"),
+        ("C:\\Games", "NotAProgramPath", "Paste the path to the .exe file"),
+        ("C:\\Games\\Fortnite\\", "NotAProgramPath", "Find an app"),
+        ("what?", "NotAName", "cannot contain ?"),
+        ("a|b", "NotAName", "Type its process name, such as slack"),
+        ("C:", "NotAName", "cannot contain :"),
+        ("...", "NotAName", "pick it under Find an app"),
+        ("x" * 300, "NotAName", "That cannot be a program's name."),
+        ("   ", "Empty", "Type a program's name first."),
+    ])
+    def test_text_that_cannot_be_a_program_is_refused_with_what_to_do(self, text, problem, says):
+        out = self.typed(text)
+        assert out["problem"] == problem
+        assert says.lower() in out["message"].lower()
+        assert "!" not in out["message"]
+
