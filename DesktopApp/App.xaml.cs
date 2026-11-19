@@ -25,7 +25,11 @@ public partial class App : Application
 
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
-            Log.Error($"fatal: {(args.ExceptionObject as Exception)?.Message ?? "unknown"}");
+        {
+            // With its trace: this is the last line a crashed copy writes.
+            if (args.ExceptionObject is Exception fatal) Log.Error("fatal", fatal);
+            else Log.Error("fatal: unknown");
+        };
 
         var args = e.Args ?? Array.Empty<string>();
         // Links are left out of the log: an activation link carries a licence key.
@@ -243,7 +247,7 @@ public partial class App : Application
     private static void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         Log.Error("unhandled UI exception", e.Exception);
-        new Views.FriendlyErrorDialog(e.Exception).ShowDialog();
+        Views.FriendlyErrorDialog.ShowFor(e.Exception);
         e.Handled = true;
     }
 

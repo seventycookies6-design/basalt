@@ -1258,3 +1258,86 @@ class TestPlansFindingsFromARealPc433:
         add = vm.split("private void AddApp()", 1)[1].split("private void RemoveApp", 1)[0]
         assert "System.IO.File.Exists(typedPath)" in add
         assert "processes, iconPath))" in add, "the typed path is saved as the icon"
+
+
+class TestDeletingAScheduleAsksFirst:
+    """
+    Overhaul item 13a: Delete schedule removed the schedule on one click, while
+    a template and a blocklist both ask. It asks now, naming what it starts and
+    when, and checks the Sealed refusal again after the question, because a
+    sprint can start behind an open dialog.
+    """
+
+    VM = Path(DESKTOP_DIR) / "ViewModels" / "ScheduleViewModel.cs"
+
+    def _body(self):
+        source = self.VM.read_text(encoding="utf-8")
+        return source.split("private void DeleteSchedule(ScheduleRow? row)")[1].split("\n    }")[0]
+
+    def test_nothing_is_removed_before_the_question(self):
+        body = self._body()
+        assert '_main.Confirm(question, "Delete")' in body
+        assert body.index("_main.Confirm(") < body.index("S.Schedules.Remove(row.Schedule);")
+        assert 'if (!_main.Confirm(question, "Delete")) return;' in body, \
+            "Cancel and Escape must leave the schedule alone"
+
+    def test_the_question_names_the_template_the_time_and_the_days(self):
+        body = self._body()
+        question = body.split("var question =")[1].split(";")[0]
+        assert "row.TemplateName" in question
+        assert "ScheduleText.Time(row.Schedule.StartMinuteOfDay)" in question
+        assert "ScheduleText.Days(row.Schedule.Days)" in question
+
+    def test_sealed_is_checked_again_after_the_question(self):
+        body = self._body()
+        after = body.split("_main.Confirm(")[1]
+        assert "if (!EnsureCanEdit()) return;" in after
+        assert after.index("if (!EnsureCanEdit()) return;") < after.index("S.Schedules.Remove(row.Schedule);")
+
+
+class TestARefusedScheduledStartIsReportedAndOffered:
+    """
+    Overhaul item 13b. OnScheduleAction dropped a start that met a running
+    sprint, a break or the open-apps question with only "skipped: busy or
+    gated" in the log. tier1's TestARefusedScheduledStartSaysSo runs the
+    rules; this pins that the view model applies them, through the existing
+    notification switch and the existing missed-start offer.
+    """
+
+    MAIN = Path(DESKTOP_DIR) / "ViewModels" / "MainViewModel.cs"
+
+    def body(self, signature):
+        source = self.MAIN.read_text(encoding="utf-8")
+        return source.split(signature)[1].split("\n    }")[0]
+
+    def test_the_refusal_is_reported_before_the_guard_returns(self):
+        guard = self.body("private void OnScheduleAction(ScheduleAction action)").split("switch (action.Kind)")[0]
+        assert guard.index("ReportRefusedStart(action, template);") < guard.rindex("return;")
+
+    def test_it_goes_through_the_scheduled_sprint_switch_and_opens_today(self):
+        report = self.body("private void ReportRefusedStart(ScheduleAction action, StudyTemplate template)")
+        assert "if (!ScheduleRefusal.IsReported(action.Kind, reason, cardWasShown)) return;" in report
+        assert ("Notify(NotificationKind.ScheduledSprint, ScheduleRefusal.Title, sentence, "
+                "NotificationAction.OpenToday);") in report
+        assert "_deferredStart = action;" in report
+        assert "TimeZoneInfo.ConvertTimeFromUtc(action.StartUtc, TimeZoneInfo.Local)" in report
+
+    def test_the_card_shown_for_a_start_is_remembered(self):
+        on_action = self.body("private void OnScheduleAction(ScheduleAction action)")
+        heads_up = on_action.split("case ScheduleActionKind.HeadsUp:")[1].split("break;")[0]
+        assert "_cardShownFor = SchedulePlanner.HeadsUpKey(action.Schedule, action.StartUtc);" in heads_up
+
+    def test_the_refused_start_is_offered_never_started(self):
+        offer = self.body("private void OfferDeferredStart(DateTime nowUtc)")
+        assert "new ScheduleAction(ScheduleActionKind.OfferMissed, schedule, deferred.StartUtc)" in offer, \
+            "spec 3.3: a start nobody was here for is only ever offered"
+        assert "StartTemplate(" not in offer
+        assert "IsFocusInProgress || ModalPanelVisible || Today.HeadsUpVisible" in offer
+        for check in ("Settings.Schedules.Contains(schedule)", "schedule.Enabled",
+                      "!schedule.IsSkipped(startLocal.Date)"):
+            assert check in offer, f"the offer must be dropped unless {check}"
+
+    def test_the_offer_is_checked_on_every_scheduler_tick(self):
+        source = self.MAIN.read_text(encoding="utf-8")
+        assert "Scheduler.Ticked += (_, now) => OfferDeferredStart(now);" in source
+

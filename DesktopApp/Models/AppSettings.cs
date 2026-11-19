@@ -651,6 +651,20 @@ public class AppSettings
     public string? LastNotifiedUpdateVersion { get; set; }
 
     /// <summary>
+    /// Where the main window was when it was last closed or sent to the tray,
+    /// in device-independent pixels: its size and position when not
+    /// maximised. Null until it has been shown once. Checked against the
+    /// monitors of the day by <see cref="WindowPlacement"/> before it is used.
+    /// </summary>
+    public double? WindowLeft { get; set; }
+    public double? WindowTop { get; set; }
+    public double? WindowWidth { get; set; }
+    public double? WindowHeight { get; set; }
+
+    /// <summary>Whether the window was maximised then; it reopens maximised on the same monitor.</summary>
+    public bool WindowMaximized { get; set; }
+
+    /// <summary>
     /// Off by default (F4, roadmap 3.9). When on, Ctrl+Alt+F starts the last
     /// sprint from anywhere, registered with <c>RegisterHotKey</c> — no admin
     /// rights, no global keyboard hook. Turned back off automatically if the
@@ -727,14 +741,57 @@ public class AppSettings
 
     /// <summary>When the free trial began: the first launch of a build that has one.</summary>
     public DateTime? TrialStartedUtc { get; set; }
-    /// <summary>
-    /// Where licence validation goes. Points at the deployed service so a
-    /// shipped build works without configuration; override it in Settings, or
-    /// with --server= on the command line, to test against a local server.
-    /// </summary>
-    public string LicenseServerUrl { get; set; } = "https://flowshield-license-server.onrender.com";
+    private string? _licenseServerOverride;
+    private string? _websiteOverride;
 
-    public string WebsiteUrl { get; set; } = "https://seventycookies6-design.github.io/flowshield";
+    /// <summary>
+    /// Where license validation goes: this build's server
+    /// (<see cref="AppAddresses.LicenseServer"/>) unless an override is stored.
+    /// Setting it to nothing, to this build's address or to an earlier
+    /// build's default clears the override. Not saved itself; see
+    /// <see cref="LicenseServerOverride"/>.
+    /// </summary>
+    [JsonIgnore]
+    public string LicenseServerUrl
+    {
+        get => AppAddresses.Effective(_licenseServerOverride, AppAddresses.LicenseServer);
+        set => LicenseServerOverride = value;
+    }
+
+    /// <summary>
+    /// What settings.json holds under "LicenseServerUrl": only an address
+    /// someone chose (the --dev field in Settings, or --server=), and nothing
+    /// at all otherwise. The address used to be saved with its default, which
+    /// froze that default into every copy that had run; a file from such a
+    /// copy reads here as no override.
+    /// </summary>
+    [JsonPropertyName("LicenseServerUrl")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LicenseServerOverride
+    {
+        get => _licenseServerOverride;
+        set => _licenseServerOverride = AppAddresses.AsOverride(
+            value, AppAddresses.LicenseServer, AppAddresses.EarlierLicenseServers);
+    }
+
+    /// <summary>The website in force: Buy, Terms, privacy and help open under it. As <see cref="LicenseServerUrl"/>.</summary>
+    [JsonIgnore]
+    public string WebsiteUrl
+    {
+        get => AppAddresses.Effective(_websiteOverride, AppAddresses.Website);
+        set => WebsiteOverride = value;
+    }
+
+    /// <summary>What settings.json holds under "WebsiteUrl": an override (--website=) or nothing.</summary>
+    [JsonPropertyName("WebsiteUrl")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WebsiteOverride
+    {
+        get => _websiteOverride;
+        set => _websiteOverride = AppAddresses.AsOverride(
+            value, AppAddresses.Website, AppAddresses.EarlierWebsites);
+    }
+
     public DateTime? LicenseCheckedUtc { get; set; }
     public string LicenseStatus { get; set; } = "";
 

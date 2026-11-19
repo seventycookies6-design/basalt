@@ -62,6 +62,13 @@
 
             <TextBlock Text="24-hour time, such as 22:00." Style="{StaticResource Caption}" Margin="0,8,0,0"/>
 
+            <!-- Why the typed times were not saved. The line under it stays on the saved window. -->
+            <TextBlock Text="{Binding EditProblemText}" Style="{StaticResource Caption}" Margin="0,12,0,0" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Ink}"
+                       Visibility="{Binding EditProblemText, Converter={StaticResource NonEmptyVis}}"
+                       AutomationProperties.AutomationId="SleepEditProblemText"
+                       AutomationProperties.LiveSetting="Polite"/>
+
             <TextBlock Text="{Binding StatusText}" Style="{StaticResource Caption}" Margin="0,12,0,0" TextWrapping="Wrap"
                        Foreground="{DynamicResource InkDim}"
                        AutomationProperties.AutomationId="SleepStatusText"/>

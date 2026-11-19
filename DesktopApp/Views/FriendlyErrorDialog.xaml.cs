@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Windows;
+using FlowShield.Models;
 using FlowShield.Services;
 
 namespace FlowShield.Views;
@@ -10,16 +11,92 @@ namespace FlowShield.Views;
 /// </summary>
 public partial class FriendlyErrorDialog : Window
 {
-    private const string SupportUrl =
-        "https://seventycookies6-design.github.io/flowshield/support.html";
+    /// <summary>
+    /// The help page under the same website address as Buy and Terms (an
+    /// override included), or this build's website when the error came before
+    /// there were settings to ask. It used to be its own constant, which a
+    /// host move would have left pointing at the old site.
+    /// </summary>
+    private static string SupportUrl
+    {
+        get
+        {
+            string? website = null;
+            try { website = (Application.Current as App)?.ViewModel?.Settings.WebsiteUrl; }
+            catch { /* settings unavailable mid-failure: this build's address will do */ }
+            return AppAddresses.SupportPage(website);
+        }
+    }
 
     private readonly string _diagnostic;
 
     public FriendlyErrorDialog(Exception exception)
     {
         InitializeComponent();
-        _diagnostic = $"{exception.GetType().Name}: {exception.Message}\nLog: {Log.Path}";
-        Owner = Application.Current?.MainWindow;
+        _diagnostic = Diagnostic(exception);
+
+        // WPF refuses an Owner that was never shown, and that refusal used to
+        // be thrown from inside the handler for the first error: a copy
+        // started straight to the tray (Start with Windows) crashed instead
+        // of showing this. With no window on screen to sit over, the dialog
+        // centres on the screen and takes a taskbar button so it can be found.
+        if (ShownOwner(Application.Current?.MainWindow) is { } owner)
+        {
+            Owner = owner;
+        }
+        else
+        {
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            ShowInTaskbar = true;
+        }
+    }
+
+    /// <summary>
+    /// The window a dialog may be owned by and centred on: one that is on
+    /// screen now. Hidden in the tray, minimised or never shown gives null.
+    /// </summary>
+    private static Window? ShownOwner(Window? candidate) =>
+        candidate is { IsLoaded: true, IsVisible: true } && candidate.WindowState != WindowState.Minimized
+            ? candidate
+            : null;
+
+    private static bool _open;
+
+    /// <summary>
+    /// Shows the dialog for an unhandled error and waits for it to close.
+    /// Never throws: this runs inside the unhandled-exception handler, where
+    /// a second exception ends the process. One at a time, so an error that
+    /// repeats on a timer cannot stack dialogs; the repeats are in the log.
+    /// </summary>
+    public static void ShowFor(Exception exception)
+    {
+        if (_open) return;
+        _open = true;
+        try
+        {
+            new FriendlyErrorDialog(exception).ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("the error dialog could not be shown", ex);
+        }
+        finally
+        {
+            _open = false;
+        }
+    }
+
+    /// <summary>
+    /// What Copy details puts on the clipboard: the version, the exception
+    /// with its stack trace (the same text the log holds), and where the log
+    /// is. Without the trace, a pasted report named an error but not its line.
+    /// </summary>
+    private static string Diagnostic(Exception exception)
+    {
+        var version = typeof(FriendlyErrorDialog).Assembly.GetName().Version?.ToString(3) ?? "unknown";
+        return $"Basalt {version} on {Environment.OSVersion.VersionString}\n"
+               + $"{LogFiles.Describe(exception)}\n"
+               + $"Log: {Log.Path}";
     }
 
     private void OnCopyDetails(object sender, RoutedEventArgs e)

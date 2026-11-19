@@ -228,8 +228,12 @@ class TestTheWindowFitsTheWorkArea296:
         assert "FitToWorkArea();" in self.member(code, "protected override void OnSourceInitialized(EventArgs e)")
         restore = self.member(code, "private void RestoreFromTray()")
         assert "FitToWorkArea();" in restore
-        assert restore.index("WindowState = WindowState.Normal;") < restore.index("FitToWorkArea();"), \
+        # Overhaul item 28: only out of minimised, and back to what it was;
+        # setting Normal every time un-maximised a maximised window.
+        unminimise = "if (WindowState == WindowState.Minimized) WindowState = _stateBeforeMinimize;"
+        assert restore.index(unminimise) < restore.index("FitToWorkArea();"), \
             "fit after restoring: a maximised or minimised window is skipped"
+        assert "WindowState = WindowState.Normal;" not in restore
 
     def test_it_uses_the_monitors_work_area_not_the_whole_screen(self):
         fit = self.member(self.WINDOW.read_text(encoding="utf-8"), "private void FitToWorkArea()")
@@ -418,3 +422,59 @@ class TestTodayPolishFromThe1011VmRun:
         assert "RefreshStats();" in on_new_day
         refresh = today.split("public void RefreshStats()", 1)[1].split("\n    }", 1)[0]
         assert "_statsDay = today;" in refresh
+
+
+# ============================== the window remembers where it was (overhaul item 28)
+
+class TestTheWindowRemembersItsPlacement:
+    """
+    The window opened centred at 1180 x 760 on every launch, and coming back
+    from the tray set it to Normal, un-maximising it. Size, position and the
+    maximised state are saved on close and on hide to the tray, and restored
+    through the pure WindowPlacement rule (tier 1 runs it) before the first
+    draw, with FitToWorkArea still run after it.
+    """
+
+    WINDOW = Path(DESKTOP_DIR) / "MainWindow.xaml.cs"
+
+    def member(self, signature: str) -> str:
+        parts = self.WINDOW.read_text(encoding="utf-8").split(signature, 1)
+        assert len(parts) == 2, f"{signature} not found in MainWindow.xaml.cs"
+        return parts[1].split("\n    }")[0]
+
+    def test_start_up_restores_then_fits_then_maximises(self):
+        init = self.member("protected override void OnSourceInitialized(EventArgs e)")
+        assert init.index("RestorePlacement();") < init.index("FitToWorkArea();") \
+            < init.index("if (_openMaximized) WindowState = WindowState.Maximized;"), \
+            "placed first, so it maximises on the monitor it was on, and fitted in between as a second check"
+
+    def test_the_saved_rectangle_is_checked_against_every_monitor(self):
+        restore = self.member("private void RestorePlacement()")
+        assert "Models.WindowPlacement.Restore(saved, WorkAreas(), MinWidth, MinHeight)" in restore
+        assert "catch (Exception ex)" in restore, "a failure must leave the default placement, not stop the launch"
+        areas = self.member("private List<Models.ScreenRect> WorkAreas()")
+        assert "EnumDisplayMonitors(" in areas and "info.rcWork" in areas and "info.rcMonitor" not in areas
+        assert "TransformFromDevice" in areas, "work areas are in device pixels; the window in DIPs"
+
+    def test_the_unmaximised_rectangle_is_what_is_saved(self):
+        remember = self.member("private void RememberPlacement()")
+        assert "RestoreBounds" in remember, "while maximised or minimised, Left and Top are not the window's own"
+        assert "if (!IsLoaded" in remember, "a window never shown (a tray start) has nothing to note"
+        assert "_stateBeforeMinimize" in remember, "closed while minimised, it was still a maximised window"
+        assert "Models.WindowPlacement.IsUsable(rect)" in remember
+
+    def test_it_is_saved_on_close_and_on_hide_to_the_tray(self):
+        closing = self.member("protected override void OnClosing(CancelEventArgs e)")
+        hide = closing.split("e.Cancel = true;")[1].split("return;")[0]
+        assert hide.index("RememberPlacement();") < hide.index("Vm.SaveSettings();") < hide.index("Hide();")
+        assert closing.count("RememberPlacement();") == 2
+        final = closing.split("RememberPlacement();")[2]
+        assert "if (Vm?.SkipSaveOnExit != true) Vm?.SaveSettings();" in final, \
+            "Delete everything must still not write the settings back (#271)"
+
+    def test_the_settings_hold_the_placement(self):
+        settings = (Path(DESKTOP_DIR) / "Models" / "AppSettings.cs").read_text(encoding="utf-8")
+        for name in ("WindowLeft", "WindowTop", "WindowWidth", "WindowHeight"):
+            assert f"public double? {name} {{ get; set; }}" in settings
+        assert "public bool WindowMaximized { get; set; }" in settings
+

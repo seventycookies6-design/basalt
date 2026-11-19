@@ -526,3 +526,288 @@ class TestBackdropIsLiveAndReadOnly:
         assert '"BackdropClear"' in source
         theme = (self.DESKTOP / "Styles" / "Theme.xaml").read_text(encoding="utf-8-sig")
         assert '<SolidColorBrush x:Key="BackdropClear" Color="Transparent"/>' in theme
+
+
+class TestSleepEditorDoneSavesOrReverts:
+    """
+    Overhaul item 18: Done on the sleep editor only hid it, so typed times
+    stayed in the boxes and the status line described them as in force. Done
+    now saves valid edits, drops ones that cannot be saved, and says which.
+    The real rule (Models/SleepWindowEdit.cs) is run through ModelProbe.
+    """
+
+    SAVED = {"savedStart": 22 * 60, "savedEnd": 6 * 60}
+
+    def done(self, start, end):
+        from core.model_probe import probe
+        return probe({"cmd": "sleep-window-done", "start": start, "end": end, **self.SAVED})
+
+    def test_untouched_times_say_nothing(self):
+        result = self.done("22:00", "06:00")
+        assert result["outcome"] == "Unchanged" and result["message"] == ""
+        assert (result["start"], result["end"]) == (22 * 60, 6 * 60)
+
+    def test_the_same_time_typed_another_way_is_not_a_change(self):
+        assert self.done("2200", "6:00")["outcome"] == "Unchanged"
+
+    def test_valid_edits_are_saved_and_named(self):
+        result = self.done("23:30", "07:15")
+        assert result["outcome"] == "Save"
+        assert (result["start"], result["end"]) == (23 * 60 + 30, 7 * 60 + 15)
+        assert result["message"] == "Sleep window saved: 23:30 to 07:15."
+
+    @pytest.mark.parametrize("start, end", [
+        ("25:99", "06:00"),      # not a time
+        ("22:00", "soon"),       # not a time
+        ("", "06:00"),           # emptied
+        ("07:00", "07:00"),      # a window that never opens
+    ])
+    def test_edits_that_cannot_be_saved_keep_the_saved_window(self, start, end):
+        result = self.done(start, end)
+        assert result["outcome"] == "Revert"
+        assert (result["start"], result["end"]) == (22 * 60, 6 * 60)
+        assert result["message"] == "Those times weren't saved. The sleep window is still 22:00 to 06:00."
+        assert result["problem"], "Save window must have a reason to show for the same input"
+
+    def test_the_status_line_reads_the_saved_window_not_the_boxes(self):
+        vm = (Path(SERVER_DIR).parent / "DesktopApp" / "ViewModels" / "SleepBlockingViewModel.cs").read_text(encoding="utf-8")
+        refresh = vm.split("public void RefreshStatus()")[1].split("\n    }")[0]
+        assert "StartText" not in refresh and "EndText" not in refresh, \
+            "the status and the Plans row describe what is saved, never what is being typed"
+        assert "_main.Settings.SleepBlockStartTime" in refresh and "_main.Settings.SleepBlockEndTime" in refresh
+
+    def test_done_goes_through_the_rule_before_the_editor_closes(self):
+        root = Path(SERVER_DIR).parent / "DesktopApp" / "ViewModels"
+        schedule = (root / "ScheduleViewModel.cs").read_text(encoding="utf-8")
+        done = schedule.split("CloseSleepEditorCommand = new RelayCommand(")[1].split("});")[0]
+        assert done.index("Sleep.FinishEditing();") < done.index("SleepEditorVisible = false;")
+        sleep = (root / "SleepBlockingViewModel.cs").read_text(encoding="utf-8")
+        finish = sleep.split("public void FinishEditing()")[1].split("\n    }")[0]
+        assert "SleepWindowEdit.OnDone(" in finish and "_main.Toast(result.Message)" in finish
+
+
+class TestLogFilesRollAndExpire:
+    """
+    Overhaul item 31: the log's file name was fixed at the first write, so a
+    copy left in the tray wrote every later day into the first day's file, no
+    file was ever removed, and an error was logged without its stack trace.
+    The real rules (Models/LogFiles.cs) are run through ModelProbe.
+    """
+
+    def rules(self, now, names=()):
+        from core.model_probe import probe
+        return probe({"cmd": "log-files", "now": now, "names": list(names)})
+
+    def test_each_local_day_has_its_own_file(self):
+        assert self.rules("2026-11-18T23:59:59")["name"] == "flowshield-2026-11-18.log"
+        assert self.rules("2026-11-19T00:00:00")["name"] == "flowshield-2026-11-19.log"
+
+    def test_fourteen_days_are_kept_and_older_files_go(self):
+        result = self.rules("2026-11-18T09:00:00", [
+            "flowshield-2026-11-18.log",      # today
+            "flowshield-2026-11-04.log",      # 14 days old: kept
+            "flowshield-2026-11-03.log",      # 15 days old: goes
+            "flowshield-2025-12-31.log",      # last year: goes
+        ])
+        assert result["keepDays"] == 14
+        assert result["expired"] == ["flowshield-2026-11-03.log", "flowshield-2025-12-31.log"]
+
+    def test_only_our_own_dated_files_are_ever_removed(self):
+        result = self.rules("2026-11-18T09:00:00", [
+            "settings.json", "notes-2020-01-01.log", "flowshield-old.log",
+            "flowshield-2020-01-01.log.bak", "flowshield-2020-13-45.log",
+            "flowshield-2027-01-01.log",      # a clock set forward, then back
+        ])
+        assert result["expired"] == []
+
+    def test_an_error_is_described_with_its_trace_and_inner_exception(self):
+        described = self.rules("2026-11-18T09:00:00")["described"]
+        assert "InvalidOperationException: outer problem" in described
+        assert "FormatException: inner problem" in described, "the inner exception is usually the real cause"
+        assert "   at " in described and "ThrowsDeep" in described, "the stack trace names the method"
+
+
+class TestARefusedScheduledStartSaysSo:
+    """
+    Overhaul item 13b: a scheduled start that met a running sprint, a break
+    or the open-apps question was dropped with a log line. It is now reported
+    in one sentence and kept to be offered once the way is clear. The real
+    rules (Models/ScheduleRefusal.cs) are run through ModelProbe.
+    """
+
+    def rules(self, **request):
+        from core.model_probe import probe
+        return probe({"cmd": "schedule-refusal", **request})
+
+    @pytest.mark.parametrize("state, reason, because", [
+        ({"sprintRunning": True}, "SprintRunning", "a sprint was already running"),
+        ({"onBreak": True}, "OnBreak", "a break was running"),
+        ({"openAppsQuestion": True}, "OpenAppsQuestion", "Basalt was waiting for your answer about open apps"),
+    ])
+    def test_the_sentence_names_the_template_the_time_and_the_reason(self, state, reason, because):
+        result = self.rules(kind="Start", template="Homework evening", **state)
+        assert result["reason"] == reason and result["reported"] is True
+        # .NET writes en-US times with a narrow no-break space before PM.
+        sentence = result["sentence"].replace("\u202f", " ")
+        assert sentence == f"Homework evening did not start at 5:00 PM because {because}."
+        assert "!" not in result["sentence"] and "!" not in result["title"]
+
+    def test_the_time_is_written_as_the_pc_writes_times(self):
+        result = self.rules(kind="Start", sprintRunning=True, culture="de-DE")
+        assert "did not start at 17:00 because" in result["sentence"]
+
+    def test_behind_a_gate_nothing_is_said(self):
+        result = self.rules(kind="Start", gated=True, sprintRunning=True)
+        assert result["reason"] == "Gated" and result["reported"] is False, \
+            "a copy whose trial has ended must not notify about sprints it cannot start"
+
+    def test_a_heads_up_or_a_missed_offer_is_not_reported(self):
+        for kind in ("HeadsUp", "OfferMissed"):
+            assert self.rules(kind=kind, sprintRunning=True)["reported"] is False
+
+    def test_a_start_whose_card_was_shown_stays_quiet(self):
+        """Start now on the card starts the sprint; the start that follows minutes later meets it."""
+        assert self.rules(kind="Start", sprintRunning=True, cardWasShown=True)["reported"] is False
+
+    def test_the_refused_start_waits_then_is_offered_within_the_late_window(self):
+        late = self.rules()["lateWindowMinutes"]
+        assert self.rules(busy=True, minutesSinceStart=10)["next"] == "Wait"
+        assert self.rules(busy=False, minutesSinceStart=10)["next"] == "Offer"
+        assert self.rules(busy=False, minutesSinceStart=late)["next"] == "Offer"
+        assert self.rules(busy=False, minutesSinceStart=late + 1)["next"] == "Drop"
+        assert self.rules(busy=True, minutesSinceStart=late + 1)["next"] == "Drop"
+
+    def test_a_schedule_deleted_switched_off_or_skipped_is_never_offered(self):
+        assert self.rules(busy=False, stillWanted=False, minutesSinceStart=1)["next"] == "Drop"
+
+
+class TestAddressesAreNotFrozenIntoSettings:
+    """
+    Overhaul item 12: LicenseServerUrl and WebsiteUrl were saved into
+    settings.json with their defaults, so every copy that had run kept the old
+    addresses after a host move. A settings file now holds an address only
+    when someone chose a different one. The real AppSettings and
+    Models/AppAddresses.cs are run through ModelProbe.
+    """
+
+    OLD_SERVER = "https://flowshield-license-server.onrender.com"
+    OLD_WEBSITE = "https://seventycookies6-design.github.io/flowshield"
+
+    def addresses(self, settings=None, **request):
+        from core.model_probe import probe
+        return probe({"cmd": "app-addresses", "settingsJson": json.dumps(settings or {}), **request})
+
+    def test_a_file_that_saved_the_defaults_holds_no_override(self):
+        result = self.addresses({"LicenseServerUrl": self.OLD_SERVER, "WebsiteUrl": self.OLD_WEBSITE + "/"})
+        assert result["server"] == result["defaultServer"] and result["website"] == result["defaultWebsite"]
+        assert result["savesServerKey"] is False and result["savesWebsiteKey"] is False, \
+            "the next save must not write the default back into the file"
+
+    def test_an_old_file_with_the_old_default_gets_the_new_default_after_a_move(self):
+        """The rule as the build after a host move runs it: this build's address is then an earlier default."""
+        default = self.addresses()["defaultServer"]
+        moved = self.addresses(stored=default, newDefault="https://license.example.test")
+        assert moved["moved"] == "https://license.example.test"
+        assert self.addresses(stored=default.upper() + "/", newDefault="https://license.example.test")["moved"] \
+            == "https://license.example.test", "case and a trailing slash are not a different address"
+
+    def test_a_missing_or_empty_value_means_this_builds_default(self):
+        for settings in ({}, {"LicenseServerUrl": "", "WebsiteUrl": "   "}, {"LicenseServerUrl": None}):
+            result = self.addresses(settings)
+            assert result["server"] == result["defaultServer"]
+            assert result["website"] == result["defaultWebsite"]
+            assert result["savesServerKey"] is False
+
+    def test_a_real_override_survives_a_save_and_a_move(self):
+        result = self.addresses({"LicenseServerUrl": " http://localhost:3000 ", "WebsiteUrl": "http://localhost:5500"})
+        assert result["server"] == "http://localhost:3000" and result["website"] == "http://localhost:5500"
+        assert result["savedServer"] == "http://localhost:3000" and result["savedWebsite"] == "http://localhost:5500"
+        assert result["rereadServer"] == "http://localhost:3000" and result["rereadWebsite"] == "http://localhost:5500"
+        assert self.addresses(stored="http://localhost:3000")["moved"] == "http://localhost:3000"
+
+    def test_launch_arguments_and_the_dev_field_set_an_override_and_emptying_it_clears_it(self):
+        chosen = self.addresses(setServer="http://127.0.0.1:59999", setWebsite="http://localhost:5501")
+        assert chosen["server"] == "http://127.0.0.1:59999" and chosen["savedServer"] == "http://127.0.0.1:59999"
+        assert chosen["website"] == "http://localhost:5501"
+        cleared = self.addresses({"LicenseServerUrl": "http://127.0.0.1:59999"}, setServer="")
+        assert cleared["server"] == cleared["defaultServer"] and cleared["savesServerKey"] is False
+
+    def test_help_opens_under_the_website_in_force(self):
+        assert self.addresses()["supportPage"] == self.OLD_WEBSITE + "/support.html"
+        assert self.addresses({"WebsiteUrl": "http://localhost:5500/"})["supportPage"] \
+            == "http://localhost:5500/support.html"
+
+    def test_the_launch_arguments_still_go_through_the_settings(self):
+        app = (Path(SERVER_DIR).parent / "DesktopApp" / "App.xaml.cs").read_text(encoding="utf-8")
+        assert 'ViewModel.Settings.LicenseServerUrl = serverArg["--server=".Length..].Trim();' in app
+        assert 'ViewModel.Settings.WebsiteUrl = websiteArg["--website=".Length..].Trim();' in app
+
+
+class TestTheWindowRemembersWhereItWas:
+    """
+    Overhaul item 28: the window opened centred at its default size on every
+    launch. Its size, position and maximised state are now saved, and checked
+    against the monitors of the day so it never opens off screen. The real
+    rule (Models/WindowPlacement.cs) is run through ModelProbe. Rectangles
+    are [left, top, width, height] in device-independent pixels.
+    """
+
+    PRIMARY = [0, 0, 1920, 1040]
+    SECOND = [1920, 0, 2560, 1400]        # to the right of the primary
+    LEFT_OF = [-1280, 0, 1280, 984]       # a monitor at negative coordinates
+
+    def place(self, saved, areas, **extra):
+        from core.model_probe import probe
+        return probe({"cmd": "window-placement", "saved": saved, "workAreas": areas, **extra})["place"]
+
+    def test_a_window_inside_a_work_area_opens_exactly_where_it_was(self):
+        assert self.place([300, 120, 1000, 700], [self.PRIMARY]) == [300, 120, 1000, 700]
+        assert self.place([2100, 200, 1400, 900], [self.PRIMARY, self.SECOND]) == [2100, 200, 1400, 900]
+        assert self.place([-1200, 50, 900, 600], [self.PRIMARY, self.LEFT_OF]) == [-1200, 50, 900, 600]
+
+    def test_nothing_saved_opens_as_a_first_launch_does(self):
+        assert self.place(None, [self.PRIMARY]) is None
+
+    def test_a_window_on_a_monitor_that_is_gone_comes_back_onto_the_nearest_one(self):
+        placed = self.place([2100, 200, 1400, 900], [self.PRIMARY])
+        assert placed == [520, 140, 1400, 900], "moved fully inside the remaining screen, at its own size"
+        left, top, width, height = placed
+        assert left >= 0 and top >= 0 and left + width <= 1920 and top + height <= 1040
+
+    def test_a_window_straddling_two_monitors_goes_to_the_one_holding_most_of_it(self):
+        # 300 px on the primary, 700 px on the second.
+        assert self.place([1620, 100, 1000, 700], [self.PRIMARY, self.SECOND]) == [1920, 100, 1000, 700]
+
+    def test_a_smaller_screen_shrinks_the_window_but_never_below_its_minimum(self):
+        laptop = [0, 0, 1366, 728]
+        assert self.place([200, 100, 1600, 900], [laptop]) == [0, 0, 1366, 728]
+        tiny = [0, 0, 640, 440]
+        assert self.place([200, 100, 1600, 900], [tiny]) == [0, 0, 800, 540], \
+            "when even the minimum does not fit, the top-left corner wins so the title bar is reachable"
+
+    def test_a_window_dragged_partly_off_screen_is_pulled_back_inside(self):
+        assert self.place([-400, -50, 1000, 700], [self.PRIMARY]) == [0, 0, 1000, 700]
+        assert self.place([1500, 800, 1000, 700], [self.PRIMARY]) == [920, 340, 1000, 700]
+
+    @pytest.mark.parametrize("saved", [
+        [0, 0, 0, 700], [0, 0, 1000, -5], [None, 0, 1000, 700], ["inf", 0, 1000, 700], [0, "nan", 1000, 700],
+    ])
+    def test_a_rectangle_that_is_not_one_is_ignored(self, saved):
+        assert self.place(saved, [self.PRIMARY]) is None
+
+    def test_no_monitor_reported_leaves_the_default(self):
+        assert self.place([300, 120, 1000, 700], []) is None
+
+    def test_the_placement_round_trips_through_the_settings_file(self):
+        from core.model_probe import probe
+        settings = {"WindowLeft": 300.5, "WindowTop": 120, "WindowWidth": 1000, "WindowHeight": 700,
+                    "WindowMaximized": True}
+        result = probe({"cmd": "window-placement", "settingsJson": json.dumps(settings),
+                        "workAreas": [self.PRIMARY]})
+        assert result["place"] == [300.5, 120, 1000, 700] and result["maximized"] is True
+        fresh = probe({"cmd": "window-placement", "settingsJson": "{}", "workAreas": [self.PRIMARY]})
+        assert fresh["place"] is None and fresh["maximized"] is False
+        partly = probe({"cmd": "window-placement", "settingsJson": json.dumps({"WindowLeft": 5}),
+                        "workAreas": [self.PRIMARY]})
+        assert partly["place"] is None, "a file with only some of the numbers has no rectangle"
+
