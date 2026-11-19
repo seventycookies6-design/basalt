@@ -25,6 +25,18 @@ public static class LicenseWaitCopy
     /// </summary>
     public const string WakingUpMessage = "The server is waking up. This can take up to a minute.";
 
+    /// <summary>
+    /// Shown when Deactivate could not release this PC's seat. The license
+    /// stays, because a seat that was not released must never be called free.
+    /// </summary>
+    public const string SeatNotReleasedMessage =
+        "This PC's seat was not released, so Basalt is still activated here. "
+        + "Try again when you are online.";
+
+    /// <summary>Shown only after the server confirmed the seat is free.</summary>
+    public const string DeactivatedMessage =
+        "Deactivated on this PC. Its seat is free for another device.";
+
     /// <summary>Seconds after which the copy switches from "contacting" to "waking up".</summary>
     public const double WakingUpAfterSeconds = 8.0;
 

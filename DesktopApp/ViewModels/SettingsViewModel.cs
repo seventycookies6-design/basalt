@@ -244,12 +244,50 @@ public class SettingsViewModel : ViewModelBase
 
     private async Task DeactivateAsync()
     {
-        await _license.DeactivateAsync(_main.Settings);
-        LicenseKeyInput = "";
-        LicenseEmailInput = "";
-        _main.OnTierChanged();
-        RefreshLicenseStatus();
-        _main.Toast("Deactivated on this device. Its seat is free for another device.");
+        if (!Views.ConfirmDeleteDialog.Ask(
+                "Deactivate Basalt on this PC? Its seat is released so another device can use it. "
+                + "You can activate here again later with your license key.",
+                "Deactivate"))
+            return;
+
+        IsBusy = true;
+        // Releasing the seat rides the same ladder as activating: the server
+        // sleeps and takes about a minute to wake, so say what is happening.
+        LicenseStatusText = LicenseWaitCopy.MessageFor(0);
+        LicenseDetailText = "";
+
+        var answered = false;
+        var progress = new Progress<string>(message =>
+        {
+            if (!answered) LicenseStatusText = message;
+        });
+
+        try
+        {
+            var result = await _license.DeactivateAsync(
+                _main.Settings, progress, keepLicenseIfSeatNotReleased: true);
+            answered = true;
+
+            if (!result.Deactivated)
+            {
+                // The seat is still held, so the license stays: wiping it here
+                // would leave a seat nobody on this PC could give back.
+                RefreshLicenseStatus();
+                LicenseStatusText = "Still active on this PC";
+                LicenseDetailText = LicenseWaitCopy.SeatNotReleasedMessage;
+                return;
+            }
+
+            LicenseKeyInput = "";
+            LicenseEmailInput = "";
+            _main.OnTierChanged();
+            RefreshLicenseStatus();
+            _main.Toast(LicenseWaitCopy.DeactivatedMessage);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     private string _deviceText = "";

@@ -28,6 +28,14 @@ public record LicenseResult(
 }
 
 /// <summary>
+/// What a deactivation did. <see cref="Deactivated"/> is whether the licence
+/// was removed from this PC; <see cref="SeatReleased"/> is whether its seat is
+/// free on the server. They differ on purpose: nothing may say a seat is free
+/// unless the server confirmed it.
+/// </summary>
+public record DeactivateResult(bool Deactivated, bool SeatReleased);
+
+/// <summary>
 /// Talks to the license server's <c>POST /validate</c> and caches the verdict in
 /// settings so the app opens in the right tier while offline.
 /// </summary>
@@ -342,30 +350,28 @@ public class LicenseService
     /// it is gone we no longer know which licence to free — and a seat that is
     /// never released turns the device limit into a slow lockout for someone
     /// who is still paying.
+    ///
+    /// The release rides the same wait-and-retry ladder as activation
+    /// (<see cref="PostWithRetryAsync"/>): the licence server sleeps, and one
+    /// short un-retried call used to fail against a host that only needed a
+    /// minute to wake, after which the key was wiped and the seat was lost
+    /// while the app said it was free.
+    ///
+    /// With <paramref name="keepLicenseIfSeatNotReleased"/> a release that did
+    /// not go through leaves the licence on this PC, so the customer can try
+    /// again when online instead of losing the seat. Without it (Delete
+    /// everything, which must work offline) the local record goes regardless,
+    /// and <see cref="DeactivateResult.SeatReleased"/> says what happened.
     /// </summary>
-    public async Task DeactivateAsync(AppSettings settings)
+    public async Task<DeactivateResult> DeactivateAsync(
+        AppSettings settings, IProgress<string>? progress = null, bool keepLicenseIfSeatNotReleased = false)
     {
-        var key = settings.LicenseKey;
-        var url = settings.LicenseServerUrl.TrimEnd('/') + "/devices";
+        var seat = await ReleaseOwnSeatAsync(settings, progress);
 
-        if (!string.IsNullOrWhiteSpace(key))
+        if (seat == SeatRelease.Failed && keepLicenseIfSeatNotReleased)
         {
-            try
-            {
-                using var response = await _http.PostAsJsonAsync(url, new
-                {
-                    licenseKey = key,
-                    action = "release",
-                    deviceId = DeviceIdentity.Id,
-                });
-                Log.Info($"device seat release: HTTP {(int)response.StatusCode}");
-            }
-            catch (Exception ex)
-            {
-                // Deactivating locally must still work offline. The seat is
-                // recoverable from the website or by support.
-                Log.Warn($"could not release the device seat: {ex.Message}");
-            }
+            Log.Warn("deactivation stopped: the seat was not released, so the license stays on this PC");
+            return new DeactivateResult(Deactivated: false, SeatReleased: false);
         }
 
         MutateAndSave(settings, s =>
@@ -379,6 +385,98 @@ public class LicenseService
             s.DeviceLimit = 0;
         });
         Log.Info("license deactivated locally");
+        return new DeactivateResult(Deactivated: true, SeatReleased: seat != SeatRelease.Failed);
+    }
+
+    private enum SeatRelease
+    {
+        /// <summary>The server confirmed the seat is free.</summary>
+        Released,
+        /// <summary>There is no seat to free: nothing identifies one here, or the server knows no such licence.</summary>
+        NothingToRelease,
+        /// <summary>The seat is still held: the server could not be reached, or refused.</summary>
+        Failed,
+    }
+
+    /// <summary>Gives this PC's own seat back, waiting out a sleeping server.</summary>
+    private async Task<SeatRelease> ReleaseOwnSeatAsync(AppSettings settings, IProgress<string>? progress)
+    {
+        var key = settings.LicenseKey;
+        if (string.IsNullOrWhiteSpace(key))
+            return SeatRelease.NothingToRelease;
+
+        var url = settings.LicenseServerUrl.TrimEnd('/') + "/devices";
+        using var response = await PostWithRetryAsync(url, new
+        {
+            licenseKey = key,
+            action = "release",
+            deviceId = DeviceIdentity.Id,
+        }, progress, "device seat release");
+
+        if (response is null) return SeatRelease.Failed;
+
+        Log.Info($"device seat release: HTTP {(int)response.StatusCode}");
+        if (response.IsSuccessStatusCode) return SeatRelease.Released;
+
+        // The server knows no such licence, so it holds no seat for it either.
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return SeatRelease.NothingToRelease;
+
+        return SeatRelease.Failed;
+    }
+
+    /// <summary>
+    /// POSTs <paramref name="payload"/> on <see cref="LicenseWaitCopy"/>'s
+    /// schedule: a long first attempt (a cold start takes about 50 seconds),
+    /// shorter follow-ups, short delays between. Timeouts, dropped connections
+    /// and 5xx answers are retried; any other answer is returned as it came.
+    /// Null means the server never answered.
+    /// </summary>
+    private async Task<HttpResponseMessage?> PostWithRetryAsync(
+        string url, object payload, IProgress<string>? progress, string what)
+    {
+        using var waiting = new CancellationTokenSource();
+        if (progress is not null)
+            _ = ReportWakingUpLaterAsync(progress, waiting.Token);
+
+        try
+        {
+            var stopwatch = Stopwatch.StartNew();
+            for (var attempt = 1; attempt <= LicenseWaitCopy.TotalAttempts; attempt++)
+            {
+                progress?.Report(LicenseWaitCopy.MessageFor(stopwatch.Elapsed.TotalSeconds));
+
+                using var cts = new CancellationTokenSource(
+                    TimeSpan.FromSeconds(LicenseWaitCopy.TimeoutForAttempt(attempt)));
+                try
+                {
+                    var response = await _http.PostAsJsonAsync(url, payload, cts.Token);
+                    if ((int)response.StatusCode < 500) return response;
+
+                    Log.Warn($"{what} got a server error (attempt {attempt}): "
+                             + $"HTTP {(int)response.StatusCode}; the server may be waking up");
+                    response.Dispose();
+                }
+                catch (Exception ex) when (ex is TaskCanceledException or OperationCanceledException or HttpRequestException)
+                {
+                    Log.Warn($"{what} failed (attempt {attempt}): {ex.Message}; the server may be waking up");
+                }
+
+                if (attempt < LicenseWaitCopy.TotalAttempts)
+                    await Task.Delay(TimeSpan.FromSeconds(LicenseWaitCopy.RetryDelaysSeconds[attempt - 1]));
+            }
+
+            return null;
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"{what} failed", ex);
+            return null;
+        }
+        finally
+        {
+            waiting.Cancel();
+        }
     }
 
     /// <summary>

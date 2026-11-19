@@ -834,3 +834,80 @@ class TestLostKeyFormTellsTheTruth:
         for message in messages:
             assert "!" not in message
             assert "licence" not in message.lower(), "customer text spells it license"
+
+
+# ============ Overhaul item 10b — Deactivate tells the truth
+
+class TestDeactivateTellsTheTruth:
+    """
+    Deactivate made one un-retried call to a server that sleeps and takes about
+    50 seconds to wake. When that call failed the key was wiped anyway and the
+    toast said "Its seat is free for another device": the seat was lost and
+    could not be given back from that PC. Now the release waits the server out,
+    and a release that still fails keeps the licence and says so.
+    """
+
+    SERVICE = (Path(DESKTOP_DIR) / "Services" / "LicenseService.cs").read_text(encoding="utf-8")
+    VM = (Path(DESKTOP_DIR) / "ViewModels" / "SettingsViewModel.cs").read_text(encoding="utf-8")
+    COPY = (Path(DESKTOP_DIR) / "Services" / "LicenseWaitCopy.cs").read_text(encoding="utf-8")
+
+    def deactivate_vm(self) -> str:
+        return self.VM.split("private async Task DeactivateAsync")[1].split(
+            "\n    private string _deviceText")[0]
+
+    def test_the_release_uses_the_activation_retry_ladder(self):
+        own_seat = self.SERVICE.split("private async Task<SeatRelease> ReleaseOwnSeatAsync")[1].split(
+            "\n    }")[0]
+        assert "PostWithRetryAsync(" in own_seat, "the release must not be a single un-retried call"
+
+        retry = self.SERVICE.split("private async Task<HttpResponseMessage?> PostWithRetryAsync")[1].split(
+            "\n    }")[0]
+        for part in ("LicenseWaitCopy.TotalAttempts", "LicenseWaitCopy.TimeoutForAttempt",
+                     "LicenseWaitCopy.RetryDelaysSeconds", "LicenseWaitCopy.MessageFor",
+                     "ReportWakingUpLaterAsync"):
+            assert part in retry, f"the release ladder no longer uses {part}"
+
+    def test_only_a_server_answer_counts_as_released(self):
+        own_seat = self.SERVICE.split("private async Task<SeatRelease> ReleaseOwnSeatAsync")[1].split(
+            "\n    }")[0]
+        assert "if (response is null) return SeatRelease.Failed;" in own_seat
+        assert "if (response.IsSuccessStatusCode) return SeatRelease.Released;" in own_seat
+        assert own_seat.rstrip().endswith("return SeatRelease.Failed;"), \
+            "an answer that is neither success nor 'no such license' must not count as released"
+
+    def test_a_failed_release_keeps_the_licence_when_asked_to(self):
+        body = self.SERVICE.split("public async Task<DeactivateResult> DeactivateAsync")[1].split(
+            "\n    }")[0]
+        keep = body.index("seat == SeatRelease.Failed && keepLicenseIfSeatNotReleased")
+        wipe = body.index('s.LicenseKey = ""')
+        assert keep < wipe
+        assert "return new DeactivateResult(Deactivated: false, SeatReleased: false);" in body[keep:wipe]
+
+    def test_settings_asks_first_and_keeps_the_licence_on_failure(self):
+        vm = self.deactivate_vm()
+        ask = vm.index("ConfirmDeleteDialog.Ask(")
+        call = vm.index("_license.DeactivateAsync(")
+        assert ask < call, "Deactivate must ask before it does anything"
+        assert "keepLicenseIfSeatNotReleased: true" in vm
+
+        failed = vm.split("if (!result.Deactivated)")[1].split("return;")[0]
+        assert "LicenseWaitCopy.SeatNotReleasedMessage" in failed
+        assert "Toast(" not in failed and 'LicenseKeyInput = ""' not in failed
+
+    def test_the_seat_is_called_free_only_after_the_server_confirmed(self):
+        vm = self.deactivate_vm()
+        assert vm.index("if (!result.Deactivated)") < vm.index("_main.Toast(LicenseWaitCopy.DeactivatedMessage)")
+        assert "seat is free" not in self.VM.split("private async Task DeactivateAsync")[1].split(
+            "\n    private string _deviceText")[0], "the claim lives in LicenseWaitCopy, said once"
+
+    def test_progress_is_shown_while_the_seat_is_released(self):
+        vm = self.deactivate_vm()
+        assert "IsBusy = true;" in vm and "IsBusy = false;" in vm
+        assert "LicenseStatusText = LicenseWaitCopy.MessageFor(0);" in vm
+        assert "new Progress<string>" in vm
+
+    def test_the_failure_copy_is_plain_and_true(self):
+        message = self.COPY.split("public const string SeatNotReleasedMessage =")[1].split(";")[0]
+        assert "was not released" in message and "still activated here" in message
+        assert "Try again when you are online" in message
+        assert "!" not in message
