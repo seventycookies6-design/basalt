@@ -27,7 +27,13 @@ const mail = require('./email');
 const { loadKeys, describe, KEYS_PATH } = require('./keys');
 const { createLimiter } = require('./ratelimit');
 const { createCooldown } = require('./cooldown');
-const { deviceToken, deviceTokensConfigured, deviceTokenSource } = require('./devicetoken');
+const {
+  deviceToken,
+  seatToken,
+  tokensMatch,
+  deviceTokensConfigured,
+  deviceTokenSource,
+} = require('./devicetoken');
 
 const PORT = Number(process.env.PORT || 3000);
 
@@ -378,6 +384,11 @@ function publicView(row, extra = {}) {
   };
 }
 
+/** A device id from a request body: trimmed, capped, '' for anything else. */
+function deviceIdFrom(value) {
+  return typeof value === 'string' ? value.trim().slice(0, 128) : '';
+}
+
 /** Why a known licence doesn't unlock the app, e.g. license_refunded. */
 function inactiveReason(row) {
   return row.stripe_subscription_id ? `subscription_${row.status}` : `license_${row.status}`;
@@ -626,8 +637,12 @@ app.post('/validate', limiter.middleware('validate'), async (req, res) => {
   const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
   const key = licensekey.normalize(rawKey);
 
-  // A salted hash computed by the app; no hardware id or user name is sent.
-  const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim().slice(0, 128) : '';
+  // deviceId is a salted hash computed by the app, never a hardware id.
+  // deviceName is the label the customer sees in their own device list; the
+  // Windows app sends the PC name and the Windows user name.
+  const deviceId = deviceIdFrom(req.body?.deviceId);
+  // The id the app would rather be known by from now on (see db.moveDevice).
+  const nextDeviceId = deviceIdFrom(req.body?.nextDeviceId);
   const deviceName =
     typeof req.body?.deviceName === 'string' ? req.body.deviceName.trim().slice(0, 64) : '';
 
@@ -746,7 +761,15 @@ app.post('/validate', limiter.middleware('validate'), async (req, res) => {
    * and hardening past this point punishes honest customers first.
    */
   if (deviceId && DEVICE_LIMIT > 0) {
-    const seat = db.registerDevice(row.license_key, deviceId, deviceName, DEVICE_LIMIT);
+    // A device that sends nextDeviceId is changing how it identifies itself.
+    // Its seat moves to the new id instead of a second seat being taken, and
+    // deviceIdAdopted below tells the app it can use the new id alone from
+    // now on. An app talking to a server without this keeps its old id, so
+    // the order the two are released in cannot strand an activation.
+    const seatId = nextDeviceId || deviceId;
+    if (nextDeviceId) db.moveDevice(row.license_key, deviceId, nextDeviceId);
+
+    const seat = db.registerDevice(row.license_key, seatId, deviceName, DEVICE_LIMIT);
 
     if (!seat.allowed) {
       log(`validate -> ${row.license_key} refused: ${seat.count}/${seat.limit} devices`);
@@ -768,6 +791,15 @@ app.post('/validate', limiter.middleware('validate'), async (req, res) => {
       deviceCount: seat.count,
       deviceLimit: seat.limit,
       newDevice: seat.reason === 'registered',
+      deviceIdAdopted: !!nextDeviceId,
+      // What this device needs to give its own seat back later, and nothing
+      // more. Activation by email is never told the licence key (above), so
+      // without this the app held a seat it had no way to release. Handing
+      // the key to an email-only caller would have fixed that too, and would
+      // have made knowing a buyer's address enough to read their key, list
+      // their devices and release them (#21). null when the server has no
+      // DEVICE_TOKEN_SECRET in production.
+      seatToken: seatToken(row.license_key, seatId),
     });
   }
 
@@ -843,14 +875,65 @@ app.post('/resend-license', limiter.middleware('resend-license'), async (req, re
  *
  * Requires the licence key. An email address used to be accepted too, which let
  * anyone who knew a customer's address read their key and device names and
- * release their seats (#21). The app always sends the key it holds.
+ * release their seats (#21). The app sends the key it holds; one activated by
+ * email holds none, and can only give back its own seat (see the seat token
+ * branch below).
  */
 app.post('/devices', limiter.middleware('devices'), async (req, res) => {
   const key = licensekey.normalize(req.body?.licenseKey ?? req.body?.license_key ?? '');
   const action = String(req.body?.action || 'list').toLowerCase();
-  const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim() : '';
+  const deviceId = deviceIdFrom(req.body?.deviceId);
+  // Sent by an app that is changing device id (see /validate): its seat may
+  // be under either id until the change has been confirmed to it.
+  const nextDeviceId = deviceIdFrom(req.body?.nextDeviceId);
+  const ownIds = [deviceId, nextDeviceId].filter(Boolean);
   const releaseToken =
     typeof req.body?.releaseToken === 'string' ? req.body.releaseToken.trim() : '';
+  const presentedSeatToken =
+    typeof req.body?.seatToken === 'string' ? req.body.seatToken.trim() : '';
+
+  /*
+   * The one thing allowed without the licence key: a device giving back its
+   * own seat, proved by its own device id plus the seat token /validate
+   * handed it when it was activated. This is how an app activated by email,
+   * which never learns the key, deactivates without leaking its seat.
+   *
+   * It answers with nothing but whether a seat was released: no licence key,
+   * no device list. An email address is not accepted here at all, so an
+   * address alone still cannot list or release anything.
+   */
+  if (!key && action === 'release' && ownIds.length && presentedSeatToken) {
+    if (!deviceTokensConfigured) {
+      return res.status(503).json({
+        error: 'device_tokens_not_configured',
+        message: 'Releasing this device is unavailable right now. Try again later.',
+      });
+    }
+
+    const seats = ownIds.flatMap((id) => db.findDevicesById(id));
+    if (seats.length === 0) {
+      // Nothing is held under this id (already released, or the cache was
+      // wiped and every seat with it), so there is no seat left to free.
+      return res.json({ ok: true, released: false });
+    }
+
+    const mine = seats.filter((d) =>
+      tokensMatch(seatToken(d.license_key, d.device_id), presentedSeatToken));
+    if (mine.length === 0) {
+      return res.status(403).json({
+        error: 'invalid_seat_token',
+        message: 'That seat token does not match this device.',
+      });
+    }
+
+    // The token names one licence. The device's seat on it may be under
+    // either of its ids while it is changing over.
+    for (const licenceKey of new Set(mine.map((d) => d.license_key))) {
+      for (const id of ownIds) db.removeDevice(licenceKey, id);
+      log(`device released by seat token for ${licenceKey}`);
+    }
+    return res.json({ ok: true, released: true });
+  }
 
   if (!key) {
     return res.status(400).json({
@@ -906,7 +989,12 @@ app.post('/devices', limiter.middleware('devices'), async (req, res) => {
         message: 'deviceId or releaseToken is required.',
       });
     }
-    const removed = db.removeDevice(row.license_key, targetId);
+    let removed = db.removeDevice(row.license_key, targetId);
+    // Self-release from an app that is changing device id: its seat may
+    // already be under the new one.
+    if (targetId === deviceId && nextDeviceId) {
+      removed = db.removeDevice(row.license_key, nextDeviceId) || removed;
+    }
     log(`device ${removed ? 'released' : 'not found'} for ${row.license_key}`);
   } else if (action === 'release-all') {
     db.removeAllDevices(row.license_key);
@@ -922,7 +1010,7 @@ app.post('/devices', limiter.middleware('devices'), async (req, res) => {
     name: d.device_name || 'Unnamed device',
     firstSeen: d.first_seen,
     lastSeen: d.last_seen,
-    isCurrent: !!deviceId && d.device_id === deviceId,
+    isCurrent: ownIds.includes(d.device_id),
     deviceToken: deviceToken(row.license_key, d.device_id),
   }));
 
