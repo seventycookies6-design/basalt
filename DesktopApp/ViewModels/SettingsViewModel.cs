@@ -351,7 +351,7 @@ public class SettingsViewModel : ViewModelBase
                 (string.IsNullOrWhiteSpace(settings.LicenseEmail)
                     ? "Basalt is yours — every feature, for good."
                     : $"Bought by {settings.LicenseEmail}. Every feature, for good.")
-                + (checkedAt is null ? "" : $" Last verified {checkedAt:d MMM, HH:mm}.");
+                + (checkedAt is null ? "" : $" Last verified {TimeText.DateAndTime(checkedAt.Value)}.");
 
             // Shown while things are fine, not only once someone is locked out —
             // a seat limit discovered at the moment it blocks you feels arbitrary.
@@ -1282,14 +1282,16 @@ public class SettingsViewModel : ViewModelBase
             return;
         }
 
-        var dialog = new Views.ConfirmDeleteDialog();
-        if (dialog.ShowDialog() != true) return;
+        var licensed = _main.Settings.IsPro || !string.IsNullOrWhiteSpace(_main.Settings.LicenseKey);
+        if (!Views.ConfirmDeleteDialog.AskDeleteEverything(licensed)) return;
 
         IsBusy = true;
         DataStatusText = "Deleting…";
+        DeactivateResult? seat = null;
         try
         {
-            await DataPrivacyService.DeleteEverythingAsync(_license, _main.SettingsService, _main.Settings);
+            await DataPrivacyService.DeleteEverythingAsync(_license, _main.SettingsService, _main.Settings,
+                result => seat = result);
         }
         catch (Exception ex)
         {
@@ -1306,6 +1308,10 @@ public class SettingsViewModel : ViewModelBase
         // DataPrivacyService, which stays free of WPF. A relaunch that fails
         // leaves it empty; one that works builds it from a fresh install.
         JumpListService.Clear();
+
+        // The seat is freed only when the server answered. Say which happened
+        // before the restart takes this page away (item 21).
+        if (seat is not null) Views.ConfirmDeleteDialog.Tell(ShellCopy.SeatAfterDelete(seat.SeatReleased));
 
         // No IsBusy = false here: the app is restarting, so there is no more
         // UI left to unblock.

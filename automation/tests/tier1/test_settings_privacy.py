@@ -415,7 +415,14 @@ class TestYourDataSettingsCard:
     def test_the_viewmodel_confirms_before_deleting(self):
         vm = self.VM.read_text(encoding="utf-8")
         method = vm.split("private async Task DeleteEverythingAsync()")[1].split("\n    }")[0]
-        assert "ConfirmDeleteDialog" in method and "ShowDialog()" in method
+        # Since overhaul item 21 the dialog is opened by AskDeleteEverything,
+        # which adds the line about the seat on a licensed PC.
+        ask = "if (!Views.ConfirmDeleteDialog.AskDeleteEverything(licensed)) return;"
+        assert ask in method, "nothing is deleted unless the dialog's destructive button was pressed"
+        assert method.index(ask) < method.index("await DataPrivacyService.DeleteEverythingAsync(")
+        dialog = (self.VM.parent.parent / "Views" / "ConfirmDeleteDialog.xaml.cs").read_text(encoding="utf-8")
+        asked = dialog.split("public static bool AskDeleteEverything(")[1].split("\n    }")[0]
+        assert "return dialog.ShowDialog() == true;" in asked
         assert "RestartToFirstRun()" in method
 
 

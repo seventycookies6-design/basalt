@@ -435,7 +435,9 @@ public static class HistoryStats
 /// How History writes a day, a time and a range of days: in the PC's own
 /// format (overhaul item 26). Every date and time on the page goes through
 /// here, so none of it is a hard-coded "d MMM" or a 24-hour "HH:mm" that reads
-/// as foreign on a PC set to 2:05 PM and Nov 14.
+/// as foreign on a PC set to 2:05 PM and Nov 14. The time and the short date
+/// are <see cref="TimeText"/>'s, the one place the whole app formats them
+/// (overhaul item 20); what is here is History's own: weekdays and ranges.
 ///
 /// The culture is a parameter only so tier 1 can ask for one by name; the app
 /// always passes none and gets <see cref="CultureInfo.CurrentCulture"/>, which
@@ -447,11 +449,11 @@ public static class HistoryDates
 
     /// <summary>"14:05" or "2:05 PM": the PC's short time.</summary>
     public static string Time(DateTime local, CultureInfo? culture = null) =>
-        local.ToString("t", Of(culture));
+        TimeText.Time(local, culture);
 
     /// <summary>The PC's short date, year included: "14/11/2026" or "11/14/2026".</summary>
     public static string Date(DateTime local, CultureInfo? culture = null) =>
-        local.ToString("d", Of(culture));
+        TimeText.Date(local, culture);
 
     /// <summary>"Sat": the weekday, abbreviated in the PC's language.</summary>
     public static string Weekday(DateTime local, CultureInfo? culture = null) =>

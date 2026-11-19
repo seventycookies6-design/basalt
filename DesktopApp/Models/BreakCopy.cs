@@ -17,16 +17,16 @@ public static class BreakCopy
     {
         if (onBreak)
             return inSleepWindow
-                ? $"The sprint's shield is down, but your nightly sleep shield is still up — blocked apps are still closed until it ends at {sleepEndsText}."
+                ? $"The sprint's shield is down, but your sleep window is still open — blocked apps are still closed until it ends at {sleepEndsText}."
                 : "The shield is down. Blocked apps are allowed until the break ends.";
 
         if (isLong)
             return inSleepWindow
-                ? $"{CycleState.LongBreakEvery} sprints in a row, so this break is {minutes} minutes. The sprint's shield comes down, but your nightly sleep shield stays up until {sleepEndsText}, so blocked apps are still closed."
+                ? $"{CycleState.LongBreakEvery} sprints in a row, so this break is {minutes} minutes. The sprint's shield comes down, but your sleep window stays open until {sleepEndsText}, so blocked apps are still closed."
                 : $"{CycleState.LongBreakEvery} sprints in a row, so this break is {minutes} minutes. The shield stays down while it runs.";
 
         return inSleepWindow
-            ? $"{minutes} minutes with the sprint's shield down, but your nightly sleep shield stays up until {sleepEndsText}, so blocked apps are still closed."
+            ? $"{minutes} minutes with the sprint's shield down, but your sleep window stays open until {sleepEndsText}, so blocked apps are still closed."
             : $"{minutes} minutes with the shield down. It changes nothing about your momentum.";
     }
 
@@ -67,8 +67,8 @@ public static class BreakCopy
     {
         (false, false) => "On a break. The shield is down.",
         (true, false) => "Break resumed. The shield is down.",
-        (false, true) => "On a break. The sleep shield is still up.",
-        (true, true) => "Break resumed. The sleep shield is still up.",
+        (false, true) => "On a break. The sleep window is still open.",
+        (true, true) => "Break resumed. The sleep window is still open.",
     };
 
     /// <summary>
@@ -79,6 +79,6 @@ public static class BreakCopy
     /// <param name="inSleepWindow">The nightly sleep window is open when the sprint ends.</param>
     /// <param name="sleepEndsText">When the sleep window closes, as the Sleep Blocking page writes it.</param>
     public static string EndingSoon(bool inSleepWindow, string sleepEndsText) => inSleepWindow
-        ? $"Nearly there — the sprint's shield comes down when the time is up, but your nightly sleep shield stays up until {sleepEndsText}."
+        ? $"Nearly there — the sprint's shield comes down when the time is up, but your sleep window stays open until {sleepEndsText}."
         : "Nearly there — the shield comes down when the time is up.";
 }

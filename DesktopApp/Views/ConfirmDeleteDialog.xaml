@@ -21,15 +21,20 @@
             <TextBlock x:Name="QuestionText" Text="Delete everything on this PC."
                        Style="{StaticResource H2}" TextWrapping="Wrap"
                        AutomationProperties.AutomationId="ConfirmDeleteText"/>
-            <TextBlock x:Name="DetailText" Text="This removes your sessions, journal, blocklist profiles, templates, schedules, momentum and license from this computer, and empties Basalt's taskbar Jump List. If Basalt is licensed here, that seat is freed for another device first. The date your free trial started stays, so deleting doesn't restart it; it never leaves this PC. This cannot be undone."
+            <TextBlock x:Name="DetailText" Text="This removes your sessions, journal, blocklist profiles, templates, schedules, momentum and license from this computer, and empties Basalt's taskbar Jump List. The date your free trial started stays, so deleting doesn't restart it; it never leaves this PC. This cannot be undone."
                        Style="{StaticResource Body}" Margin="0,12,0,0" TextWrapping="Wrap"
                        AutomationProperties.AutomationId="ConfirmDeleteDetailText"/>
+            <!-- Only on a licensed PC, and only what Basalt can promise: it
+                 tries to free the seat, which fails offline (item 21). -->
+            <TextBlock x:Name="SeatText" Visibility="Collapsed"
+                       Style="{StaticResource Body}" Margin="0,12,0,0" TextWrapping="Wrap"
+                       AutomationProperties.AutomationId="ConfirmDeleteSeatText"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
                 <!-- IsCancel, rather than a Click handler: it closes the dialog
                      with DialogResult false exactly as the old handler did, and
                      it also makes Escape do it (§13). Both together would set
                      DialogResult twice, the second time after the close. -->
-                <Button Style="{StaticResource BtnGhost}" Content="Cancel"
+                <Button x:Name="CancelButton" Style="{StaticResource BtnGhost}" Content="Cancel"
                         IsCancel="True" Padding="16,8"
                         AutomationProperties.AutomationId="ConfirmDeleteCancelButton"
                         AutomationProperties.Name="Cancel"/>

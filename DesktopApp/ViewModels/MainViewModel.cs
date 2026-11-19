@@ -217,9 +217,9 @@ public class MainViewModel : ViewModelBase
     public string TermsDataLossWarning => LegalTerms.DataLossWarning;
     public string TermsAgreementLine => LegalTerms.AgreementLine;
 
-    /// <summary>"Accepted 17 September 2026" on the Settings page, or empty.</summary>
+    /// <summary>"Terms 1.0 accepted 9/17/2026" on the Settings page, the date as the PC writes it, or empty.</summary>
     public string TermsAcceptedText => Settings.TermsAcceptedUtc is { } when
-        ? $"Terms {Settings.TermsAcceptedVersion} accepted {when.ToLocalTime():d MMMM yyyy}"
+        ? $"Terms {Settings.TermsAcceptedVersion} accepted {TimeText.Date(when.ToLocalTime())}"
         : "";
 
     public bool HasAcceptedTerms => TermsAcceptedText.Length > 0;
@@ -722,7 +722,11 @@ public class MainViewModel : ViewModelBase
         if (!IsTrial || TrialDaysLeft > 1) return;
         var today = DateTime.Now.Date;
         if (Settings.TrialEndingNotifiedLocal?.Date == today) return;
-        if (!Notify(NotificationKind.TrialEnding, "Your free trial ends tomorrow",
+        // "today at 6:05 PM" or "tomorrow at 9:10 AM": it said "tomorrow" in the final hours too.
+        var title = Settings.TrialEndsUtc is { } ends
+            ? ShellCopy.TrialEndingTitle(ends.ToLocalTime(), DateTime.Now)
+            : "Your free trial is about to end";
+        if (!Notify(NotificationKind.TrialEnding, title,
                     $"Buy Basalt once for {Pricing.Price} to keep it — no subscription.",
                     NotificationAction.OpenSettingsLicense)) return;
 

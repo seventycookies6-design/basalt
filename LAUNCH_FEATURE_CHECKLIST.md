@@ -240,7 +240,7 @@ A summary of the research, to explain the choices below.
 - **Grace window, every level:** in the first 2 minutes (owner decision), **Cancel** ends the sprint with no momentum change and nothing recorded. This covers a wrong length or a wrong shield.
 - **Soft:** after the grace window, **End sprint** ends it immediately. It's recorded as abandoned and momentum decays as it does today.
 - **Firm:** **End sprint** opens a confirmation that shows the time left and the momentum you'll lose, with a 5-second countdown before **End anyway** is enabled.
-- **Sealed:** no **End sprint** button. **I need to stop** opens a 30-second countdown; after it, you type a short phrase ("end my sprint"), and the sprint is recorded as abandoned with a larger momentum penalty.
+- **Sealed:** no **End sprint** button. **I need to stop** opens a wait; after it, you type a sentence, and the sprint is recorded as abandoned with a larger momentum penalty. As shipped since the November 2026 overhaul (plan item 22): the wait starts at 30 seconds and grows with each sprint ended early in the last seven days (30, 60, 120 and 240 seconds, then five minutes), the sentence is generated for that sprint (`Models/SealedSentence.cs`) instead of the fixed phrase the first build used, the box refuses paste, and Start says what ending a Sealed sprint will cost before you commit.
   - This keeps an escape route for real emergencies without making quitting casual.
   - Roadmap 1.9 describes the same idea; build to both.
 - **No uninstall locks, services or drivers.** Quitting FlowShield from Task Manager still ends enforcement; the timid-blocker rules forbid preventing that. Instead, F3 means a restarted FlowShield resumes the sprint.

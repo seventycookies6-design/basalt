@@ -297,7 +297,7 @@
                     <Border Style="{StaticResource Card}" Padding="20,16,20,20">
                         <StackPanel>
                             <TextBlock Text="Breaks" Style="{StaticResource CardTitle}" Margin="0,0,0,8"/>
-                            <TextBlock Text="A break is offered after a sprint finishes. The sprint's shield is down while one runs (a nightly sleep window still applies), and a break changes nothing about your momentum, streak or daily goal."
+                            <TextBlock Text="A break is offered after a sprint finishes. The sprint's shield is down while one runs (the sleep window still applies), and a break changes nothing about your momentum, streak or daily goal."
                                        Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,0,16"/>
 
                             <TextBlock Text="Break length" Style="{StaticResource FieldLabel}" Margin="0,0,0,8"/>
@@ -383,7 +383,7 @@
                                       AutomationProperties.Name="Start with Windows">
                                 <StackPanel>
                                     <TextBlock Text="Start with Windows" Style="{StaticResource Label}"/>
-                                    <TextBlock Text="Launches minimised to the tray at sign-in."
+                                    <TextBlock Text="Launches minimized to the tray at sign-in."
                                                Style="{StaticResource Caption}" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </CheckBox>
@@ -394,8 +394,8 @@
                                       AutomationProperties.AutomationId="MinimizeToTrayToggle"
                                       AutomationProperties.Name="Minimize to tray on close">
                                 <StackPanel>
-                                    <TextBlock Text="Minimise to tray on close" Style="{StaticResource Label}"/>
-                                    <TextBlock Text="Closing the window keeps the shield running in the background."
+                                    <TextBlock Text="Minimize to tray on close" Style="{StaticResource Label}"/>
+                                    <TextBlock Text="Closing the window keeps Basalt running in the tray."
                                                Style="{StaticResource Caption}" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </CheckBox>

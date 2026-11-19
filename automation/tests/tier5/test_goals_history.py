@@ -747,8 +747,13 @@ class TestHistoryRecord:
         helper = model.split("public static class HistoryDates", 1)[1]
         assert "CultureInfo.CurrentCulture" in helper
         assert "InvariantCulture" not in helper, "the PC's format, not a fixed one"
-        assert 'ToString("t"' in helper, "the short time pattern follows the PC's 12 or 24 hour clock"
         assert "HH" not in helper and "hh" not in helper
+        # Since overhaul item 20 the time and the short date are TimeText's,
+        # the one helper the whole app uses; History keeps weekdays and ranges.
+        assert "TimeText.Time(local, culture)" in helper and "TimeText.Date(local, culture)" in helper
+        shared = (Path(DESKTOP_DIR) / "Models" / "TimeText.cs").read_text(encoding="utf-8-sig")
+        assert "CultureInfo.CurrentCulture" in shared
+        assert 'ToString("t"' in shared, "the short time pattern follows the PC's 12 or 24 hour clock"
 
     # ---------------------------------------------------------- week navigation
 

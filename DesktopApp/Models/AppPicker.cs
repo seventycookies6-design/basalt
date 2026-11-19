@@ -163,7 +163,7 @@ public static class AppPicker
         if (kind != ProtectedKind.None) return ProtectedReason(typed, kind);
         if (resultCount > 0) return "";
         return firstScanFinished
-            ? $"No app called “{typed}” found. Type its process name under Add by name."
+            ? $"No app called “{typed}” found. Type the name of its program file under Add by name."
             : "Still looking through the apps on this PC.";
     }
 
@@ -171,7 +171,7 @@ public static class AppPicker
     public enum TypedNameProblem { None, Empty, Website, Shortcut, NotAProgramPath, NotAName }
 
     private const string HowToAddInstead =
-        "Type its process name, such as slack, paste the path to its .exe file, or pick it under Find an app.";
+        "Type the name of its program file, such as slack, paste the path to its .exe file, or pick it under Find an app.";
 
     private static readonly string[] WebsiteEndings =
     {

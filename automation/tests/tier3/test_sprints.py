@@ -220,7 +220,7 @@ class TestEndingASprint:
         fresh_app.cancel_sprint()
         time.sleep(1.0)
 
-        assert "cancelled" in fresh_app.session_state().lower()
+        assert "canceled" in fresh_app.session_state().lower()
         settings = verify.read_settings()
         assert settings["Sessions"] == [], "a cancelled sprint was recorded"
         assert settings.get("ActiveSprint") is None

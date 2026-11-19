@@ -242,7 +242,7 @@
     if (!sessionId) {
       fail(
         'No checkout session',
-        'This page expects a <code>session_id</code> in the URL. Start from the ' +
+        'This page only works straight after a purchase. To buy Basalt, start from the ' +
           '<a href="index.html" style="color:var(--color-primary)">pricing section</a>.',
       );
       return;

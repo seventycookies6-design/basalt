@@ -18,7 +18,7 @@ public class DeviceRowViewModel : ViewModelBase
         // The PC's own date and time format (current culture), not a fixed
         // 24-hour pattern.
         LastSeenText = device.LastSeenUtc is { } utc
-            ? $"Last seen {utc.ToLocalTime():d}, {utc.ToLocalTime():t}"
+            ? $"Last seen {TimeText.DateAndTime(utc.ToLocalTime())}"
             : "Last seen unknown";
     }
 

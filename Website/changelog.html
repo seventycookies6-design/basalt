@@ -79,6 +79,21 @@
   <div class="release">
     <h2>Unreleased</h2>
     <ul>
+      <li>Basalt costs $14.99 once, after the 7-day free trial: every feature, up to 3 devices, no subscription.</li>
+      <li>Basalt keeps a backup of your settings and history from each of the last 7 days you used it, on your PC only. If the file is ever damaged, the newest backup is restored and Today tells you so. You can restore a backup yourself in Settings, and Delete everything removes the backups too.</li>
+      <li>The first-run setup works from the keyboard: Enter means Next, and Skip can no longer be pressed by accident.</li>
+      <li>An app Basalt can't close, such as one running as administrator, is reported once as not closed instead of being reported as closed, and the summary counts an app as closed only when it is gone.</li>
+      <li>Fixed: the day streak now ends when a day is missed.</li>
+      <li>Sprints in a row: the question about open apps has a way back and no longer stalls the next sprint, which starts and warns the apps instead. A break your PC slept through ends in an offer to start the next sprint, not in a sprint that started without you.</li>
+      <li>Fixed: changing the PC's clock no longer shortens or completes a running sprint.</li>
+      <li>Ending a Sealed sprint early costs more, and Start says so before you commit: a wait that starts at 30 seconds and grows with each sprint you ended early in the last 7 days, then a sentence Basalt writes for you to type, which can't be pasted.</li>
+      <li>If your license is already on its 3 devices, Basalt lists them where the message appears, in Settings and on the trial-ended screen, and you can release one there. Deactivate says whether this PC's seat was released and keeps your key if it wasn't. You can also activate with the email you paid with instead of the key.</li>
+      <li>Games by library: one blocklist entry covers every game in a Steam or Epic library, and the app picker lists the games installed.</li>
+      <li>History steps back through earlier weeks and shows your all-time totals.</li>
+      <li>Notices you can see: before a blocked app is closed, a small band on screen names it and counts down, and the end of a sprint or break shows the same band. It doesn't depend on Windows notifications, so Do Not Disturb can't hide it, and it can be switched off in Settings.</li>
+      <li>A mini timer: a small always-on-top window with the countdown, opened from Today while a sprint runs or from the tray.</li>
+      <li>Times and dates follow your PC's own format everywhere, 12-hour or 24-hour. Where you type a time, either form works.</li>
+      <li>Wording: closing the window to the tray says what is still running (your sprint, the sleep window, or only Basalt itself), the trial reminder says whether the trial ends today or tomorrow, and Delete everything says afterwards whether this PC's license seat was freed.</li>
       <li>Basalt checks for updates automatically and downloads them quietly. Updates install on the next quit or restart with no active routine or shield, and Today shows what's new once. Automatic checks and update notifications can be turned off in Settings.</li>
       <li>FlowShield is now called Basalt. Another focus app already used the old name. Your settings, license and history carry over, and nothing needs doing.</li>
       <li>Fixed: Delete everything no longer restarts the 7-day free trial. The date the trial started stays on your PC, and the privacy policy says so.</li>
@@ -86,7 +101,7 @@
       <li>Fixed: a busy Basalt no longer holds back the sprint timer.</li>
       <li>Websites on your blocklist: during a sprint, Basalt shows its notice when the browser tab in front names one. It reads the tab's title only, so it's a nudge rather than a block, and it never closes your browser.</li>
       <li>The summary card now lists what Basalt stopped during the sprint, app by app, so you can see it kept working. The list stays on your PC and isn't saved.</li>
-      <li>Fixed: the schedule card on Today no longer has a blurry shadow behind its text and buttons, the website notice's minutes left now count down while it's open, Blocked Apps says "1 app on the shield" instead of "01 apps", and Today's stats move to the new day at midnight when Basalt is left open.</li>
+      <li>Fixed: the schedule card on Today no longer has a blurry shadow behind its text and buttons, the website notice's minutes left now count down while it's open, Blocked Apps says "1 app on the blocklist" instead of "01 apps", and Today's stats move to the new day at midnight when Basalt is left open.</li>
       <li>Apps from the Microsoft Store, the Xbox app included, now show up in the app picker. A blocked Store app is asked to close first so it can save, like any other app, and the Soft notice spots one in front.</li>
       <li>Fixed: switching Windows between light and dark with History open now recolours the heatmap, "The server is waking up" appears after a few seconds instead of half a minute, and a device you release in Settings no longer comes back in the list.</li>
       <li>During a Sealed sprint, trying to remove or switch off an app on your blocklist now names it: "Steam and other blocklisted apps are sealed until this sprint ends."</li>
@@ -185,7 +200,7 @@
     <h2>1.0.6 <span class="date">15 September 2026</span></h2>
     <ul>
       <li>A sprint that was running when FlowShield closed or crashed carries on when it reopens.</li>
-      <li>Ending a sprint early gets harder as the shield gets stronger: a short grace period on Soft, a wait on Firm, a typed phrase on Sealed.</li>
+      <li>Ending a sprint early gets harder as the shield gets stronger: a short grace period on Soft, a wait on Firm, a wait and a typed phrase on Sealed. (Sealed has since changed: see the wait that grows and the sentence Basalt writes, above.)</li>
       <li>Only one copy of FlowShield runs at a time; opening it again brings the existing window forward.</li>
       <li><code>flowshield://</code> links open the app, so the purchase page can hand over a license key.</li>
       <li>Uninstalling removes FlowShield's start-up entry and link registration.</li>

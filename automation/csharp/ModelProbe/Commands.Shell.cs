@@ -23,15 +23,17 @@ internal static partial class Commands
     /// <summary>What Done on the sleep editor does with the typed times.</summary>
     private static JsonNode SleepWindowDone(JsonObject request)
     {
+        // The messages name times as the PC writes them; the probe is told which PC.
+        var culture = CultureInfo.GetCultureInfo((string?)request["culture"] ?? "en-US");
         var result = SleepWindowEdit.OnDone((string?)request["start"], (string?)request["end"],
-            Minutes(request["savedStart"]), Minutes(request["savedEnd"]));
+            Minutes(request["savedStart"]), Minutes(request["savedEnd"]), culture);
         return new JsonObject
         {
             ["outcome"] = result.Outcome.ToString(),
             ["start"] = (int)result.Start.TotalMinutes,
             ["end"] = (int)result.End.TotalMinutes,
             ["message"] = result.Message,
-            ["problem"] = SleepWindowEdit.Problem((string?)request["start"], (string?)request["end"], out _, out _),
+            ["problem"] = SleepWindowEdit.Problem((string?)request["start"], (string?)request["end"], out _, out _, culture),
         };
     }
 

@@ -768,7 +768,7 @@
                     <Grid>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="Templates" Style="{StaticResource CardTitle}" VerticalAlignment="Center"/>
-                            <TextBlock Text="One click starts the sprint." Style="{StaticResource Body}" Margin="12,0,0,0"
+                            <TextBlock Text="Choose one to fill in Today, or press its Start." Style="{StaticResource Body}" Margin="12,0,0,0"
                                        VerticalAlignment="Center" TextWrapping="NoWrap"/>
                         </StackPanel>
                         <Button Style="{StaticResource BtnLink}" Content="Edit templates" HorizontalAlignment="Right"

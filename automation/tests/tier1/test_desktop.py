@@ -538,9 +538,16 @@ class TestSleepEditorDoneSavesOrReverts:
 
     SAVED = {"savedStart": 22 * 60, "savedEnd": 6 * 60}
 
-    def done(self, start, end):
+    def done(self, start, end, culture="en-GB"):
+        # The messages name times as the PC writes them (item 20); en-GB is a
+        # 24-hour PC, which keeps these the sentences they always were.
         from core.model_probe import probe
-        return probe({"cmd": "sleep-window-done", "start": start, "end": end, **self.SAVED})
+        result = probe({"cmd": "sleep-window-done", "start": start, "end": end,
+                        "culture": culture, **self.SAVED})
+        for key in ("message", "problem"):
+            if result.get(key):
+                result[key] = result[key].replace("\u202f", " ").replace("\u00a0", " ")
+        return result
 
     def test_untouched_times_say_nothing(self):
         result = self.done("22:00", "06:00")
@@ -1144,3 +1151,172 @@ class TestTheMiniTimer:
                 assert "!" not in line, (key, line)
         for word in ("end the sprint", "End sprint", "Cancel"):
             assert word not in said["hide"], "the close button hides the timer; it does not end anything"
+
+
+class TestOneTimeFormat:
+    """
+    Overhaul item 20: Today wrote "ends 10:10 AM" while Plans, the sleep
+    window and Settings wrote "18:00" and "d MMM, HH:mm" whatever the PC was
+    set to. Models/TimeText.cs is now the one place a shown time or date is
+    formatted, and the one rule for reading a typed time. Run through
+    ModelProbe for a 12-hour PC (en-US) and two 24-hour ones (en-GB, de-DE).
+    """
+
+    WHEN = "2026-11-14T22:05:00"
+
+    @staticmethod
+    def _plain(value):
+        # Windows may put a narrow no-break space before AM and PM.
+        return value.replace(" ", " ").replace(" ", " ") if isinstance(value, str) else value
+
+    def text(self, culture, when=None, **extra):
+        from core.model_probe import probe
+        out = probe({"cmd": "time-text", "culture": culture, "when": when or self.WHEN, **extra})
+        return {k: self._plain(v) for k, v in out.items()}
+
+    def parse(self, culture, typed):
+        from core.model_probe import probe
+        return probe({"cmd": "time-text-parse", "culture": culture, "text": typed})
+
+    def test_a_twelve_hour_pc_reads_twelve_hour_everywhere(self):
+        text = self.text("en-US")
+        assert text["time"] == text["time_of_day"] == text["minute_of_day"] == "10:05 PM"
+        assert text["date"] == "11/14/2026"
+        assert text["date_and_time"] == "11/14/2026, 10:05 PM"
+        assert text["day_and_month"] == "November 14"
+
+    @pytest.mark.parametrize("culture, date, day_and_month", [
+        ("en-GB", "14/11/2026", "14 November"),
+        ("de-DE", "14.11.2026", "14. November"),
+    ])
+    def test_a_twenty_four_hour_pc_reads_twenty_four_hour_everywhere(self, culture, date, day_and_month):
+        text = self.text(culture)
+        assert text["time"] == text["time_of_day"] == text["minute_of_day"] == "22:05"
+        assert text["date"] == date
+        assert text["date_and_time"] == f"{date}, 22:05"
+        assert text["day_and_month"] == day_and_month
+
+    @pytest.mark.parametrize("culture", ["en-US", "en-GB", "de-DE"])
+    def test_history_writes_the_same_time_and_date(self, culture):
+        text = self.text(culture)
+        assert text["history_time"] == text["time"] and text["history_date"] == text["date"]
+
+    def test_a_text_box_holds_what_a_keyboard_types(self):
+        from core.model_probe import probe
+        raw = probe({"cmd": "time-text", "culture": "en-US", "when": self.WHEN})
+        assert raw["typed"] == "10:05 PM", "an ordinary space, so the box's text can be retyped"
+
+    @pytest.mark.parametrize("culture, example", [("en-US", "10:00 PM"), ("en-GB", "22:00"), ("de-DE", "22:00")])
+    def test_the_hint_and_the_error_give_an_example_in_the_pcs_format(self, culture, example):
+        text = self.text(culture, when="2026-11-14T22:00:00", typedText=" soon ")
+        assert text["hint"] == text["sleep_hint"] == f"Type a time such as {example}."
+        assert text["not_a_time"] == f"\"soon\" isn't a valid time. Type it like {example}."
+        assert "HH:mm" not in text["hint"] + text["not_a_time"]
+
+    @pytest.mark.parametrize("culture", ["en-US", "en-GB", "de-DE"])
+    @pytest.mark.parametrize("typed, minutes", [
+        ("22:30", 22 * 60 + 30),        # 24-hour, on every PC
+        ("06:00", 6 * 60),
+        ("6:00", 6 * 60),
+        ("2230", 22 * 60 + 30),
+        ("10:30 PM", 22 * 60 + 30),     # 12-hour, on every PC
+        ("10:30 PM", 22 * 60 + 30),  # as Windows itself writes it
+        ("10pm", 22 * 60),
+        ("12:00 AM", 0),
+        (" 23:59 ", 23 * 60 + 59),
+    ])
+    def test_a_typed_time_is_read_in_either_format(self, culture, typed, minutes):
+        assert self.parse(culture, typed) == {"ok": True, "minutes": minutes}
+
+    @pytest.mark.parametrize("culture", ["en-US", "en-GB", "de-DE"])
+    @pytest.mark.parametrize("typed", ["", "   ", "soon", "25:00", "24:00", "22:75", "14/11/2026", "2026-11-14", "7"])
+    def test_what_is_not_a_time_of_day_is_refused(self, culture, typed):
+        assert self.parse(culture, typed) == {"ok": False, "minutes": None}
+
+    @pytest.mark.parametrize("culture", ["en-US", "en-GB", "de-DE"])
+    @pytest.mark.parametrize("minute", [0, 6 * 60 + 5, 12 * 60, 17 * 60, 23 * 60 + 59])
+    def test_what_basalt_shows_it_can_read_back(self, culture, minute):
+        from core.model_probe import probe
+        when = f"2026-11-14T{minute // 60:02d}:{minute % 60:02d}:00"
+        shown = probe({"cmd": "time-text", "culture": culture, "when": when})
+        for key in ("typed", "time"):      # the box's text, and the raw form with Windows' own space
+            assert self.parse(culture, shown[key]) == {"ok": True, "minutes": minute}, (key, shown[key])
+
+    def test_a_schedule_reads_in_the_pcs_format(self):
+        from core.model_probe import probe
+        request = {"cmd": "schedule-text-in", "start": "2026-09-28T17:00:00", "now": "2026-09-28T09:00:00"}
+        us = {k: self._plain(v) for k, v in probe({**request, "culture": "en-US"}).items()}
+        assert us == {"time": "5:00 PM", "next_up": "Next: tonight 5:00 PM, Homework evening"}
+        de = probe({**request, "culture": "de-DE"})
+        assert de == {"time": "17:00", "next_up": "Next: tonight 17:00, Homework evening"}
+
+    def test_the_sleep_editor_names_times_as_the_pc_writes_them(self):
+        from core.model_probe import probe
+        saved = {"savedStart": 22 * 60, "savedEnd": 6 * 60}
+        ok = probe({"cmd": "sleep-window-done", "start": "11:30 PM", "end": "7:15", "culture": "en-US", **saved})
+        assert ok["outcome"] == "Save" and (ok["start"], ok["end"]) == (23 * 60 + 30, 7 * 60 + 15)
+        assert ok["message"] == "Sleep window saved: 11:30 PM to 7:15 AM."
+        bad = probe({"cmd": "sleep-window-done", "start": "soon", "end": "06:00", "culture": "en-US", **saved})
+        assert bad["message"] == "Those times weren't saved. The sleep window is still 10:00 PM to 6:00 AM."
+        assert bad["problem"] == "\"soon\" isn't a valid time. Type it like 10:00 PM."
+        same = probe({"cmd": "sleep-window-done", "start": "10:00 PM", "end": "6:00 AM", "culture": "en-US", **saved})
+        assert same["outcome"] == "Unchanged", "the saved window, as the box shows it, is not an edit"
+
+
+class TestCopyThatWasNotTrueAsWritten:
+    """
+    Overhaul item 21. Each of these said something the build did not do: the
+    tray balloon claimed "Still guarding" with nothing guarded, the trial
+    notice said "tomorrow" in the final hours, Delete everything promised a
+    seat was freed that offline is not, and the sprint-complete notice wrote
+    "Momentum 196.0". The real sentences (Models/ShellCopy.cs) through ModelProbe.
+    """
+
+    def copy(self, **state):
+        from core.model_probe import probe
+        out = probe({"cmd": "shell-copy", **state})
+        return {k: v.replace(" ", " ") if isinstance(v, str) else v for k, v in out.items()}
+
+    def test_closing_to_the_tray_only_claims_what_is_running(self):
+        idle = self.copy()["closed_to_tray"]
+        assert "guard" not in idle.lower() and "sprint" not in idle and "sleep window" not in idle
+        assert idle.startswith("Basalt is still running in the tray.")
+        assert self.copy(sprintRunning=True)["closed_to_tray"].startswith("Your sprint is still running.")
+        assert self.copy(sleepWindowOpen=True)["closed_to_tray"].startswith("The sleep window is still open.")
+        both = self.copy(sprintRunning=True, sleepWindowOpen=True)["closed_to_tray"]
+        assert both.startswith("Your sprint is still running.")
+        for text in (idle, both):
+            assert "reopen" in text and "!" not in text
+
+    @pytest.mark.parametrize("now, ends, expected", [
+        ("2026-11-19T09:00:00", "2026-11-19T18:05:00", "Your free trial ends today at 6:05 PM"),
+        ("2026-11-19T17:50:00", "2026-11-19T18:05:00", "Your free trial ends today at 6:05 PM"),
+        ("2026-11-19T21:00:00", "2026-11-20T09:10:00", "Your free trial ends tomorrow at 9:10 AM"),
+    ])
+    def test_the_trial_notice_says_today_when_it_is_today(self, now, ends, expected):
+        assert self.copy(now=now, trialEnds=ends)["trial_ending"] == expected
+
+    def test_the_trial_notice_writes_the_time_as_the_pc_does(self):
+        text = self.copy(now="2026-11-19T09:00:00", trialEnds="2026-11-19T18:05:00", culture="de-DE")
+        assert text["trial_ending"] == "Your free trial ends today at 18:05"
+
+    @pytest.mark.parametrize("momentum, shown", [(196.0, "196"), (195.5, "196"), (0.0, "0"), (12.4, "12")])
+    def test_momentum_is_a_whole_number_in_the_sprint_complete_notice(self, momentum, shown):
+        assert self.copy(minutes=45, momentum=momentum)["sprint_complete"] == f"45 minutes done. Momentum {shown}."
+
+    def test_delete_everything_promises_only_an_attempt_and_reports_the_result(self):
+        text = self.copy()
+        assert "will try to free this PC's seat first" in text["delete_seat_line"]
+        assert "is freed" not in text["delete_seat_line"]
+        assert "seat was freed" in text["seat_released"]
+        assert "could not be reached" in text["seat_not_released"]
+        assert "still holds one of your license's seats" in text["seat_not_released"]
+        for sentence in text.values():
+            assert "!" not in sentence and "licence" not in sentence
+
+    def test_one_thing_has_one_name(self):
+        text = self.copy()
+        assert "blocklist" in text["data_loss_warning"] and "block list" not in text["data_loss_warning"]
+        assert text["apps_on_blocklist"] == "apps on the blocklist"
+        assert text["keep_sleep_window"].endswith("to keep your sleep window.")
+        assert text["cancelled_caption"] == "Sprint canceled.", "American spelling in customer text"

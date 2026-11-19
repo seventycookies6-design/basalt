@@ -25,45 +25,35 @@ public sealed record SleepWindowEditResult(SleepWindowEditOutcome Outcome, TimeS
 /// </summary>
 public static class SleepWindowEdit
 {
-    /// <summary>Accepts 22:00, 2200, 10pm, 10:30 PM — people type times many ways.</summary>
-    public static bool TryParse(string? input, out TimeSpan value)
-    {
-        value = default;
-        var s = (input ?? "").Trim();
-        if (s.Length == 0) return false;
+    /// <summary>
+    /// Accepts the PC's own format and 24-hour 22:00, plus 2200 and 10pm:
+    /// people type times many ways. The rule is <see cref="TimeText.TryParseTime"/>.
+    /// </summary>
+    public static bool TryParse(string? input, out TimeSpan value, CultureInfo? culture = null) =>
+        TimeText.TryParseTime(input, out value, culture);
 
-        string[] formats = { @"h\:mm", @"hh\:mm", @"H\:mm", @"HH\:mm", "hhmm", "HHmm" };
-        if (TimeSpan.TryParseExact(s, formats, CultureInfo.InvariantCulture, out value))
-            return value < TimeSpan.FromDays(1);
-
-        if (DateTime.TryParse(s, CultureInfo.CurrentCulture, DateTimeStyles.NoCurrentDateDefault, out var dt))
-        {
-            value = dt.TimeOfDay;
-            return true;
-        }
-        if (DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.NoCurrentDateDefault, out dt))
-        {
-            value = dt.TimeOfDay;
-            return true;
-        }
-        return false;
-    }
-
-    /// <summary>"22:00": the form the editor's boxes hold and its caption asks for.</summary>
+    /// <summary>"22:00", always 24-hour: for the log, never for the screen.</summary>
     public static string Format(TimeSpan t) =>
         string.Create(CultureInfo.InvariantCulture, $"{(int)t.TotalHours:00}:{t.Minutes:00}");
+
+    /// <summary>"22:00" or "10:00 PM": what the editor's boxes hold, as the PC writes a time.</summary>
+    public static string Shown(TimeSpan t, CultureInfo? culture = null) => TimeText.Typed(t, culture);
+
+    /// <summary>The caption under the boxes: "Type a time such as 10:00 PM."</summary>
+    public static string Hint(CultureInfo? culture = null) => TimeText.Hint(new TimeSpan(22, 0, 0), culture);
 
     /// <summary>
     /// Why these two typed times cannot be saved, or null when they can. The
     /// same sentences whether Save window or Done found the problem.
     /// </summary>
-    public static string? Problem(string? startText, string? endText, out TimeSpan start, out TimeSpan end)
+    public static string? Problem(string? startText, string? endText, out TimeSpan start, out TimeSpan end,
+                                  CultureInfo? culture = null)
     {
         end = default;
-        if (!TryParse(startText, out start))
-            return $"\"{(startText ?? "").Trim()}\" isn't a valid time. Use HH:mm, e.g. 22:00.";
-        if (!TryParse(endText, out end))
-            return $"\"{(endText ?? "").Trim()}\" isn't a valid time. Use HH:mm, e.g. 06:00.";
+        if (!TryParse(startText, out start, culture))
+            return TimeText.NotATime(startText, new TimeSpan(22, 0, 0), culture);
+        if (!TryParse(endText, out end, culture))
+            return TimeText.NotATime(endText, new TimeSpan(6, 0, 0), culture);
         if (start == end)
             return "Start and end can't be the same time. That window would never open.";
         return null;
@@ -75,17 +65,18 @@ public static class SleepWindowEdit
     /// stays. Either way the message says which, so nobody leaves the editor
     /// believing in a window that is not the one in force.
     /// </summary>
-    public static SleepWindowEditResult OnDone(string? startText, string? endText, TimeSpan savedStart, TimeSpan savedEnd)
+    public static SleepWindowEditResult OnDone(string? startText, string? endText, TimeSpan savedStart, TimeSpan savedEnd,
+                                               CultureInfo? culture = null)
     {
-        if (Problem(startText, endText, out var start, out var end) is not null)
+        if (Problem(startText, endText, out var start, out var end, culture) is not null)
         {
             return new SleepWindowEditResult(SleepWindowEditOutcome.Revert, savedStart, savedEnd,
-                $"Those times weren't saved. The sleep window is still {Format(savedStart)} to {Format(savedEnd)}.");
+                $"Those times weren't saved. The sleep window is still {Shown(savedStart, culture)} to {Shown(savedEnd, culture)}.");
         }
         if (start == savedStart && end == savedEnd)
             return new SleepWindowEditResult(SleepWindowEditOutcome.Unchanged, savedStart, savedEnd, "");
 
         return new SleepWindowEditResult(SleepWindowEditOutcome.Save, start, end,
-            $"Sleep window saved: {Format(start)} to {Format(end)}.");
+            $"Sleep window saved: {Shown(start, culture)} to {Shown(end, culture)}.");
     }
 }

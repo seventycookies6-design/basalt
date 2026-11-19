@@ -855,7 +855,7 @@ public class TodayViewModel : ViewModelBase
     public string BreakPanelText => CyclePaused && !IsOnBreak
         ? BreakCopy.PausedText(_cycle.CycleLabel, closesOpenApps: SelectedShield != ShieldLevel.Soft)
         : BreakCopy.PanelText(AppBlockerService.IsWithinSleepWindow(S),
-            IsOnBreak, OfferedBreakIsLong, OfferedBreakMinutes, SleepBlockingViewModel.Format(S.SleepBlockEndTime));
+            IsOnBreak, OfferedBreakIsLong, OfferedBreakMinutes, TimeText.Time(S.SleepBlockEndTime));
 
     /// <summary>
     /// The break the last completed sprint earned: the template's own length
@@ -1706,7 +1706,7 @@ public class TodayViewModel : ViewModelBase
     private string _headsUpText = "";
     public string HeadsUpText { get => _headsUpText; private set => Set(ref _headsUpText, value); }
 
-    /// <summary>"17:00": the card's start, for the notification's title.</summary>
+    /// <summary>"17:00" or "5:00 PM": the card's start, for the notification's title.</summary>
     public string HeadsUpTimeText { get; private set; } = "";
 
     /// <summary>"Discord, Steam will be closed." as the card says it, or empty; for the notification's body.</summary>
@@ -2376,7 +2376,7 @@ public class TodayViewModel : ViewModelBase
             // down (#304).
             _main.Notify(NotificationKind.FiveMinutesLeft, "5 minutes left",
                 BreakCopy.EndingSoon(AppBlockerService.IsWithinSleepWindow(S, EndsAtUtc.ToLocalTime()),
-                    SleepBlockingViewModel.Format(S.SleepBlockEndTime)));
+                    TimeText.Time(S.SleepBlockEndTime)));
         }
 
         // "until 10:19 PM" follows the PC's clock if it is changed mid-sprint.
@@ -2544,7 +2544,7 @@ public class TodayViewModel : ViewModelBase
         if (completed)
         {
             _main.Notify(NotificationKind.SprintComplete, "Sprint complete",
-                $"{_current.PlannedMinutes} minutes done. Momentum {S.MomentumScore:0.0}.",
+                ShellCopy.SprintComplete(_current.PlannedMinutes, S.MomentumScore),
                 NotificationAction.OpenJournal);
         }
         else if (interrupted)

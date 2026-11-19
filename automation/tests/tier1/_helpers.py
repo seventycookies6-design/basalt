@@ -728,19 +728,19 @@ def break_panel_text(in_window: bool, on_break: bool, is_long: bool, minutes, en
     """
     if on_break:
         if in_window:
-            return ("The sprint's shield is down, but your nightly sleep shield is still up — "
+            return ("The sprint's shield is down, but your sleep window is still open — "
                     f"blocked apps are still closed until it ends at {ends}.")
         return "The shield is down. Blocked apps are allowed until the break ends."
     if is_long:
         if in_window:
             return (f"{long_every} sprints in a row, so this break is {minutes} minutes. "
-                    "The sprint's shield comes down, but your nightly sleep shield stays up "
+                    "The sprint's shield comes down, but your sleep window stays open "
                     f"until {ends}, so blocked apps are still closed.")
         return (f"{long_every} sprints in a row, so this break is {minutes} minutes. "
                 "The shield stays down while it runs.")
     if in_window:
-        return (f"{minutes} minutes with the sprint's shield down, but your nightly sleep "
-                f"shield stays up until {ends}, so blocked apps are still closed.")
+        return (f"{minutes} minutes with the sprint's shield down, but your sleep window "
+                f"stays open until {ends}, so blocked apps are still closed.")
     return f"{minutes} minutes with the shield down. It changes nothing about your momentum."
 
 
@@ -750,7 +750,7 @@ def break_caption(in_window: bool, resumed: bool) -> str:
     runs (#431; it sat under the ring before). One line each, as sentences.
     """
     if in_window:
-        return "Break resumed. The sleep shield is still up." if resumed else "On a break. The sleep shield is still up."
+        return "Break resumed. The sleep window is still open." if resumed else "On a break. The sleep window is still open."
     return "Break resumed. The shield is down." if resumed else "On a break. The shield is down."
 
 
