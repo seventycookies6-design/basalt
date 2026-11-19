@@ -39,8 +39,8 @@ public static class NoticeBandCopy
     /// so the band is not promised there.
     /// </summary>
     public const string SwitchCaption =
-        "A small line at the top of the screen before a blocked app is closed, and when a sprint or a break ends. "
-        + "Do Not Disturb does not hide it. A game in exclusive full screen draws over every window, so it cannot appear there.";
+        "A small line at the top of the screen before a blocked app is closed and when a sprint or a break ends, "
+        + "even with Do Not Disturb on. A game in exclusive full screen draws over every window, so it cannot appear there.";
 
     /// <summary>"Discord closes in 10 seconds. Save your work."</summary>
     public static string Closing(string displayName, int secondsLeft)
