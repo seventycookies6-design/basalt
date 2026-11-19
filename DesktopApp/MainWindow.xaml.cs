@@ -881,6 +881,27 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// Gives a window that has never been shown its handle (item 17). The
+    /// global hotkey is registered against the handle, in OnSourceInitialized,
+    /// and that used to wait for the first Show: after Start with Windows,
+    /// Ctrl+Alt+F did nothing until the window had been opened once.
+    /// EnsureHandle creates the handle and raises SourceInitialized without
+    /// showing anything. A failure costs the hotkey until the window opens,
+    /// as before, and never the tray start itself.
+    /// </summary>
+    private void EnsureHandleWhileHidden()
+    {
+        try
+        {
+            new WindowInteropHelper(this).EnsureHandle();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("could not create the window handle while hidden; the global hotkey waits for the window", ex);
+        }
+    }
+
+    /// <summary>
     /// Starts the already-initialized application without displaying its main
     /// window. Returns false when the shell tray icon is unavailable so startup
     /// can fall back to a normal visible window.
@@ -894,6 +915,7 @@ public partial class MainWindow : Window
             _tray.Visible = true;
             Hide();
             Log.Info("started in tray");
+            EnsureHandleWhileHidden();
             return true;
         }
         catch (Exception ex)

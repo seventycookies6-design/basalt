@@ -247,7 +247,7 @@ public partial class App : Application
     private static void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         Log.Error("unhandled UI exception", e.Exception);
-        new Views.FriendlyErrorDialog(e.Exception).ShowDialog();
+        Views.FriendlyErrorDialog.ShowFor(e.Exception);
         e.Handled = true;
     }
 

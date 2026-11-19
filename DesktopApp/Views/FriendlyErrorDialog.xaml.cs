@@ -20,7 +20,56 @@ public partial class FriendlyErrorDialog : Window
     {
         InitializeComponent();
         _diagnostic = Diagnostic(exception);
-        Owner = Application.Current?.MainWindow;
+
+        // WPF refuses an Owner that was never shown, and that refusal used to
+        // be thrown from inside the handler for the first error: a copy
+        // started straight to the tray (Start with Windows) crashed instead
+        // of showing this. With no window on screen to sit over, the dialog
+        // centres on the screen and takes a taskbar button so it can be found.
+        if (ShownOwner(Application.Current?.MainWindow) is { } owner)
+        {
+            Owner = owner;
+        }
+        else
+        {
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            ShowInTaskbar = true;
+        }
+    }
+
+    /// <summary>
+    /// The window a dialog may be owned by and centred on: one that is on
+    /// screen now. Hidden in the tray, minimised or never shown gives null.
+    /// </summary>
+    private static Window? ShownOwner(Window? candidate) =>
+        candidate is { IsLoaded: true, IsVisible: true } && candidate.WindowState != WindowState.Minimized
+            ? candidate
+            : null;
+
+    private static bool _open;
+
+    /// <summary>
+    /// Shows the dialog for an unhandled error and waits for it to close.
+    /// Never throws: this runs inside the unhandled-exception handler, where
+    /// a second exception ends the process. One at a time, so an error that
+    /// repeats on a timer cannot stack dialogs; the repeats are in the log.
+    /// </summary>
+    public static void ShowFor(Exception exception)
+    {
+        if (_open) return;
+        _open = true;
+        try
+        {
+            new FriendlyErrorDialog(exception).ShowDialog();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("the error dialog could not be shown", ex);
+        }
+        finally
+        {
+            _open = false;
+        }
     }
 
     /// <summary>

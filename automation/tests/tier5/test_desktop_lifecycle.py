@@ -775,3 +775,54 @@ class TestLogsHelpSupport:
         assert "LogFiles.Describe(exception)" in diagnostic
         assert "Log.Path" in diagnostic and "GetName().Version" in diagnostic
 
+
+class TestAStartStraightToTheTrayStillWorks:
+    """
+    Overhaul item 17. After Start with Windows (--tray) the window is never
+    shown, so it had no handle: the global hotkey, registered against the
+    handle in OnSourceInitialized, did nothing until the window was first
+    opened. And the error dialog set its Owner to that never-shown window,
+    which WPF refuses by throwing, inside the unhandled-exception handler.
+    """
+
+    WINDOW = Path(DESKTOP_DIR) / "MainWindow.xaml.cs"
+    DIALOG = Path(DESKTOP_DIR) / "Views" / "FriendlyErrorDialog.xaml.cs"
+
+    def test_a_tray_start_creates_the_handle_without_showing_the_window(self):
+        window = self.WINDOW.read_text(encoding="utf-8")
+        start = window.split("public bool StartInTray()", 1)[1].split("\n    }")[0]
+        assert "EnsureHandleWhileHidden();" in start
+        assert "Show();" not in start, "the window must stay hidden on a tray start"
+        ensure = window.split("private void EnsureHandleWhileHidden()")[1].split("\n    }")[0]
+        assert "new WindowInteropHelper(this).EnsureHandle();" in ensure
+        assert "catch (Exception ex)" in ensure, "no handle costs the hotkey, never the tray start"
+
+    def test_the_hotkey_is_registered_when_the_handle_arrives(self):
+        window = self.WINDOW.read_text(encoding="utf-8")
+        initialized = window.split("protected override void OnSourceInitialized(EventArgs e)")[1].split("\n    }")[0]
+        assert "SetUpGlobalHotkey();" in initialized, \
+            "EnsureHandle raises SourceInitialized, which is where the hotkey is registered"
+
+    def test_the_error_dialog_never_takes_an_owner_that_is_not_on_screen(self):
+        dialog = self.DIALOG.read_text(encoding="utf-8")
+        assert "Owner = Application.Current?.MainWindow;" not in dialog
+        constructor = dialog.split("public FriendlyErrorDialog(Exception exception)")[1].split("\n    }")[0]
+        assert "ShownOwner(Application.Current?.MainWindow) is { } owner" in constructor
+        fallback = constructor.split("else")[1]
+        assert "WindowStartupLocation = WindowStartupLocation.CenterScreen;" in fallback
+        assert "ShowInTaskbar = true;" in fallback, "an ownerless dialog must be findable"
+        shown = dialog.split("private static Window? ShownOwner(Window? candidate)")[1].split(";")[0]
+        assert "IsLoaded: true" in shown and "IsVisible: true" in shown
+        assert "WindowState.Minimized" in shown
+
+    def test_showing_the_dialog_cannot_throw_out_of_the_handler(self):
+        dialog = self.DIALOG.read_text(encoding="utf-8")
+        show = dialog.split("public static void ShowFor(Exception exception)")[1].split("\n    }")[0]
+        assert "new FriendlyErrorDialog(exception).ShowDialog();" in show
+        assert "catch (Exception ex)" in show and "finally" in show
+        assert "if (_open) return;" in show, "an error on a timer must not stack dialogs"
+        app = (Path(DESKTOP_DIR) / "App.xaml.cs").read_text(encoding="utf-8")
+        handler = app.split("private static void OnDispatcherUnhandledException(")[1].split("\n    }")[0]
+        assert "Views.FriendlyErrorDialog.ShowFor(e.Exception);" in handler
+        assert "e.Handled = true;" in handler
+
