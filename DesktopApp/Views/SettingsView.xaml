@@ -611,7 +611,7 @@
                                 <Run Text="{Binding DataFilePath, Mode=OneWay}" Foreground="{DynamicResource InkDim}"/>
                                 <Run Text=". A logs folder sits beside it."/>
                             </TextBlock>
-                            <TextBlock Text="A license check sends your license key, the email you used at checkout, a salted device identifier, and your device name to the license server to confirm your purchase."
+                            <TextBlock Text="A license check sends your license key, the email you used at checkout, a salted device identifier, and your device name to the license server to confirm your purchase. While this PC changes over to an identifier that survives renaming it, a second device identifier is sent alongside. Deactivating a PC that was activated by email sends back the seat token the license server issued for it."
                                        Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,0,16"
                                        AutomationProperties.AutomationId="WhatLeavesText"/>
                             <TextBlock Text="When automatic update checks are on, Basalt asks GitHub (the release host) once a day whether a newer version exists. GitHub sees the request's IP address like any web request. Nothing about you, your blocklist or your sprints is sent. Automatic update checks can be turned off in Settings."
