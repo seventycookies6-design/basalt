@@ -65,6 +65,10 @@ public partial class NoticeBandWindow : Window
     public NoticeBandWindow()
     {
         InitializeComponent();
+        // Nothing on the band takes the keyboard: it has no control to act
+        // on, and a line of text must never hold the focus someone is typing
+        // with. Set here, where the reason is, rather than in the XAML.
+        Focusable = false;
         _timer = new DispatcherTimer { Interval = Tick };
         _timer.Tick += (_, _) => OnTick();
         SizeChanged += (_, _) => Place();

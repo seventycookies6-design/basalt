@@ -5,7 +5,7 @@
         Title="Notice from Basalt"
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False"
         AllowsTransparency="True" Background="Transparent" Topmost="True"
-        ShowActivated="False" Focusable="False" IsTabStop="False"
+        ShowActivated="False"
         SizeToContent="WidthAndHeight"
         FontFamily="{StaticResource FontStack}"
         TextOptions.TextFormattingMode="Ideal"
@@ -19,8 +19,8 @@
          sprint or a break. It is shown as well as the Windows notification,
          which Do Not Disturb can hide.
 
-         It never takes focus or a key press (ShowActivated off, not focusable,
-         and WS_EX_NOACTIVATE in the code-behind), is not in Alt+Tab or the
+         It never takes focus or a key press (ShowActivated off, and not
+         focusable plus WS_EX_NOACTIVATE in the code-behind), is not in Alt+Tab or the
          taskbar, and goes away by itself. A click brings Basalt forward. It
          fades only when Windows' animation effects are on (code-behind,
          through Motion.Selection).
