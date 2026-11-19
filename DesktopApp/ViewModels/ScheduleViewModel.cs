@@ -515,7 +515,11 @@ public class ScheduleViewModel : ViewModelBase
     public string BreakMinutesLabel =>
         $"Break minutes ({CycleState.MinBreakMinutes}\u2013{CycleState.MaxBreakMinutes})";
 
-    /// <summary>"Active profile" first (a null value: whichever is active when it starts), then each blocklist.</summary>
+    /// <summary>
+    /// "The blocklist in use" first (a null value: whichever sprints use when
+    /// it starts), then each blocklist. It read Active profile, which is
+    /// not a word the product uses anywhere else (overhaul item 29).
+    /// </summary>
     public ObservableCollection<Choice<BlocklistProfile?>> TemplateProfiles { get; } = new();
 
     private string _templateStatusText = "";
@@ -537,11 +541,11 @@ public class ScheduleViewModel : ViewModelBase
 
         var profile = S.FindProfile(source.ProfileId);
         TemplateProfiles.Clear();
-        TemplateProfiles.Add(new Choice<BlocklistProfile?>(null, "Active profile", profile is null)
+        TemplateProfiles.Add(new Choice<BlocklistProfile?>(null, "The blocklist in use", profile is null)
         {
             // Not TemplateProfile_{name}: a profile called "Active" would collide.
             AutomationId = "TemplateProfileActive",
-            AccessibleName = "Use whichever blocklist is active",
+            AccessibleName = "Use whichever blocklist sprints use when it starts",
         });
         foreach (var p in S.Profiles)
         {

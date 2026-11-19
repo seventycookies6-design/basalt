@@ -1456,3 +1456,30 @@ class TestPlansEditorsCloseOneWay:
         assert "PlanEditors.ToClose(editor, OpenEditors())" in opening
         for close in ("_main.BlockedApps.ShowBlocklistInUse();", "CancelSleep();", "CancelSchedule();", "CancelTemplate();"):
             assert close in opening
+
+
+class TestPlansSpeaksTheProductsWords:
+    """
+    Overhaul item 29: the template editor offered "Active profile", a word the
+    product uses nowhere else, and Add by name asked for a "process name".
+    """
+
+    VM = (Path(DESKTOP_DIR) / "ViewModels" / "ScheduleViewModel.cs").read_text(encoding="utf-8")
+    BLOCKED_XAML = (Path(DESKTOP_DIR) / "Views" / "BlockedAppsView.xaml").read_text(encoding="utf-8")
+
+    def test_the_template_editor_says_the_blocklist_in_use(self):
+        assert 'new Choice<BlocklistProfile?>(null, "The blocklist in use", profile is null)' in self.VM
+        assert '"Active profile"' not in self.VM
+        assert 'AutomationId = "TemplateProfileActive"' in self.VM, "the id the suite drives is kept"
+
+    def test_no_customer_text_on_plans_says_profile_or_process(self):
+        views = Path(DESKTOP_DIR) / "Views"
+        for name in ("BlockedAppsView.xaml", "ScheduleView.xaml", "SleepBlockingView.xaml"):
+            xaml = re.sub(r"<!--.*?-->", "", (views / name).read_text(encoding="utf-8"), flags=re.S)
+            shown = re.findall(r'(?:\bText|Content|Header|AutomationProperties\.Name|AutomationProperties\.HelpText)="([^{"][^"]*)"', xaml)
+            for text in shown:
+                assert "process" not in text.lower(), f"{name}: {text!r}"
+                assert "profile" not in text.lower(), f"{name}: {text!r}"
+
+    def test_add_by_name_explains_itself_in_plain_words(self):
+        assert "the name of its program file (“steam” for steam.exe), or the full path to that file." in self.BLOCKED_XAML

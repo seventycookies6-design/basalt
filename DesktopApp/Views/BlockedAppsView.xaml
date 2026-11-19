@@ -208,14 +208,14 @@
                                      Text="{Binding NewAppName, UpdateSourceTrigger=PropertyChanged}"
                                      IsEnabled="{Binding IsEditable}"
                                      AutomationProperties.AutomationId="NewAppNameInput"
-                                     AutomationProperties.Name="App or process name"
-                                     AutomationProperties.HelpText="Process name such as slack, or a full path to an exe"/>
+                                     AutomationProperties.Name="The app's program name"
+                                     AutomationProperties.HelpText="The program's name, such as slack, or the full path to it"/>
                             <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Content="Add"
                                     Command="{Binding AddCommand}" Margin="8,0,0,0" Padding="20,0"
                                     AutomationProperties.AutomationId="AddAppButton"
                                     AutomationProperties.Name="Add blocked app"/>
                         </Grid>
-                        <TextBlock Text="A process name (“steam”) or the path to an .exe, for an app Find an app doesn't list."
+                        <TextBlock Text="For an app Find an app doesn't list: the name of its program file (“steam” for steam.exe), or the full path to that file."
                                    Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap"/>
 
                         <!-- websites (F10 interim). Basalt can't block a site
