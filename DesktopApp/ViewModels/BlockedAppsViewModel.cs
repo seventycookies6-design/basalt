@@ -150,6 +150,13 @@ public class BlockedAppsViewModel : ViewModelBase
     }
 
     /// <summary>
+    /// Closes the editor and shows the blocklist sprints use. The welcome
+    /// calls this before it reads or adds anything: the apps picked there are
+    /// for the sprint it starts, not for whichever blocklist was left open.
+    /// </summary>
+    public void ShowBlocklistInUse() => DoneEditing();
+
+    /// <summary>
     /// Opens a blocklist in the editor. It changes what the page edits and
     /// nothing else: the blocklist sprints use stays as it was.
     /// </summary>
@@ -319,11 +326,23 @@ public class BlockedAppsViewModel : ViewModelBase
             return;
         }
 
+        var shown = EditedProfile;
         if (!_main.Settings.SetActiveProfile(profile.Id)) { RefreshProfiles(); return; }
 
         _main.SaveSettings();            // also republishes the new list to the blocker
-        RefreshProfiles();               // the open blocklist stays the open one
-        RefreshStatus();
+        if (ReferenceEquals(shown, EditedProfile))
+        {
+            RefreshProfiles();           // the open blocklist stays the open one
+            RefreshStatus();
+        }
+        else
+        {
+            // No blocklist is open, so the page follows the one in use, and
+            // that has just changed: its apps replace the old list's. Left
+            // as they were, the welcome read "already blocked" off the list
+            // that had been in use, and added to the new one beside it.
+            ReloadEditedProfile();
+        }
         Log.Info($"blocklist profile switched to \"{profile.Name}\" ({profile.Apps.Count} apps)");
     }
 
@@ -802,7 +821,7 @@ public class BlockedAppsViewModel : ViewModelBase
 
         // Text that cannot be a program is refused with what to do instead,
         // not stored as an entry that could never match (overhaul item 19).
-        var (problem, problemMessage) = AppPicker.CheckTypedName(raw);
+        var (problem, problemMessage) = AppPicker.CheckTypedName(raw, IsKnownProgram);
         if (problem != AppPicker.TypedNameProblem.None)
         {
             _main.Toast(problemMessage);
@@ -839,6 +858,26 @@ public class BlockedAppsViewModel : ViewModelBase
         if (AddProcesses(suggestion?.Name ?? Prettify(processName), processes, iconPath))
             NewAppName = "";
         ApplyFilter();
+    }
+
+    /// <summary>
+    /// A name that ends like a web address and is a program all the same:
+    /// one the suggestions list (Battle.net) or one running right now
+    /// (draw.io). Add by name must not call these websites.
+    /// </summary>
+    private static bool IsKnownProgram(string name)
+    {
+        if (AppPicker.SuggestionFor(name, IsProtected) is not null) return true;
+        try
+        {
+            var running = System.Diagnostics.Process.GetProcessesByName(name);
+            foreach (var process in running) process.Dispose();
+            return running.Length > 0;
+        }
+        catch
+        {
+            return false;       // Windows would not say: then it is not known to be one
+        }
     }
 
     private void RemoveApp(BlockedApp? app)

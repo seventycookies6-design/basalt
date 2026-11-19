@@ -72,7 +72,11 @@ internal static partial class Commands
         var exe = (string?)request["exe"];
         var process = (string?)request["process"] ?? "game";
         var critical = Strings(request["critical"]);
-        var usable = FolderBlock.Usable(Strings(request["folders"]), Strings(request["keepWhole"]),
+        // "libraryToday": for a whole-library entry, the folders its library has now.
+        var blockedBy = request["libraryToday"] is null
+            ? Strings(request["folders"])
+            : FolderBlock.WithLibrary(Strings(request["folders"]), Strings(request["libraryToday"]));
+        var usable = FolderBlock.Usable(blockedBy, Strings(request["keepWhole"]),
             Strings(request["neverInside"]));
         var targets = usable.Select(f => (f, f)).ToList();
         var claimed = FolderBlock.TargetFor(process, exe, targets,
@@ -166,7 +170,10 @@ internal static partial class Commands
     private static JsonNode PickerTypedName(JsonObject request)
     {
         var typed = (string?)request["typed"];
-        var (problem, message) = AppPicker.CheckTypedName(typed);
+        // "known": the program names the page would recognise (its suggestions, what is running).
+        var known = request["known"]?.AsArray().Select(k => (string)k!).ToList() ?? new List<string>();
+        var (problem, message) = AppPicker.CheckTypedName(typed,
+            name => known.Contains(name, StringComparer.OrdinalIgnoreCase));
         var name = (string?)request["name"] ?? typed ?? "";
         var kind = AppPicker.KindOfProtected(name, n => ProbeIsProtected(request, n));
         return new JsonObject

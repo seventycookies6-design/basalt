@@ -1485,3 +1485,90 @@ class TestFolderEntriesLiveInTheSettingsFile:
         saved = out["saved"]["Profiles"][0]["Apps"][0]
         assert saved["Folders"] == entry["Folders"] and saved["Library"] == "steam"
 
+
+class TestAProgramThatEndsLikeAWebAddressIsStillAProgram:
+    """
+    Review of overhaul item 19, on the real rule in Models/AppPicker.cs.
+    "battle.net" typed into Add by name was refused as a website: its
+    process is Battle.net.exe. A name the page knows as a program (one of
+    its suggestions, or one that is running) is never called a website; a
+    name it does not know still is.
+    """
+
+    def typed(self, text, known=()):
+        from core.model_probe import probe
+        return probe({"cmd": "picker-typed-name", "typed": text, "protected": [], "known": list(known)})
+
+    @pytest.mark.parametrize("text", ["battle.net", "Battle.net", "draw.io", "OP.GG"])
+    def test_a_known_program_is_accepted(self, text):
+        out = self.typed(text, known=["Battle.net", "draw.io", "op.gg"])
+        assert out["problem"] == "None" and out["message"] == ""
+
+    @pytest.mark.parametrize("text", ["battle.net", "youtube.com", "twitch.tv"])
+    def test_an_unknown_name_that_ends_like_an_address_is_still_a_website(self, text):
+        assert self.typed(text)["problem"] == "Website"
+        assert self.typed(text, known=["Steam"])["problem"] == "Website"
+
+    def test_knowing_a_program_excuses_nothing_else(self):
+        known = ["Battle.net", "what?", "Discord.lnk"]
+        assert self.typed("https://battle.net", known)["problem"] == "Website"
+        assert self.typed("www.battle.net", known)["problem"] == "Website"
+        assert self.typed("what?", known)["problem"] == "NotAName"
+        assert self.typed("Discord.lnk", known)["problem"] == "Shortcut"
+
+    def test_the_exe_name_was_always_accepted(self):
+        assert self.typed("Battle.net.exe")["problem"] == "None"
+
+
+class TestAWholeLibraryEntryFollowsTheLibrary:
+    """
+    Review of overhaul item 25, on the real rule (FolderBlock.WithLibrary
+    and Usable in Models/GameLibraries.cs). "All Epic games" is saved with
+    each game's folder as it was; a game installed since is only in what
+    the library has today. The entry covers both, never fewer than it
+    saved, and a folder too broad to be meant is refused from either.
+    """
+
+    KEEP_WHOLE = TestAFolderEntryBlocksWhatIsInsideItsFolder.KEEP_WHOLE
+    CRITICAL = TestAFolderEntryBlocksWhatIsInsideItsFolder.CRITICAL
+    SAVED = ["C:\\Program Files\\Epic Games\\Fortnite"]
+    NEW_GAME = "D:\\Epic\\RocketLeague"
+
+    def rule(self, exe, saved, today=None, process="game"):
+        from core.model_probe import probe
+        request = {"cmd": "folder-block", "exe": exe, "process": process, "folders": saved,
+                   "critical": self.CRITICAL, "keepWhole": self.KEEP_WHOLE, "neverInside": ["C:\\Windows"]}
+        if today is not None:
+            request["libraryToday"] = today
+        return probe(request)
+
+    def test_a_game_installed_since_is_missed_by_the_saved_folders_alone(self):
+        """The failure: this is all the sweep had."""
+        assert self.rule(self.NEW_GAME + "\\Binaries\\Win64\\RocketLeague.exe", self.SAVED)["blockedBy"] is None
+
+    def test_a_game_installed_since_is_blocked_once_the_library_is_read_again(self):
+        out = self.rule(self.NEW_GAME + "\\Binaries\\Win64\\RocketLeague.exe", self.SAVED,
+                        today=self.SAVED + [self.NEW_GAME])
+        assert out["blockedBy"] == self.NEW_GAME + "\\"
+        assert out["usable"] == [self.SAVED[0] + "\\", self.NEW_GAME + "\\"], "each folder once"
+
+    @pytest.mark.parametrize("today", [[], ["D:\\Epic\\RocketLeague"]])
+    def test_what_the_entry_saved_is_never_dropped(self, today):
+        """A launcher that could not be read, or a game it no longer lists, takes nothing away."""
+        out = self.rule(self.SAVED[0] + "\\FortniteClient.exe", self.SAVED, today=today)
+        assert out["blockedBy"] == self.SAVED[0] + "\\"
+
+    @pytest.mark.parametrize("broad", [
+        "C:\\", "D:", "C:\\Windows\\System32", "C:\\Program Files", "C:\\Users\\ada",
+        "C:\\Users\\ada\\AppData", "Games\\Relative", "",
+    ])
+    def test_a_folder_too_broad_is_refused_from_the_library_as_from_the_settings(self, broad):
+        out = self.rule("C:\\Windows\\System32\\notepad.exe", self.SAVED, today=[broad])
+        assert out["blockedBy"] is None
+        assert out["usable"] == [self.SAVED[0] + "\\"]
+
+    def test_a_critical_process_in_a_folder_the_library_added_is_still_spared(self):
+        today = self.SAVED + [self.NEW_GAME]
+        assert self.rule(self.NEW_GAME + "\\explorer.exe", self.SAVED, today, process="explorer")["blockedBy"] is None
+        assert self.rule(self.NEW_GAME + "\\FlowShield.exe", self.SAVED, today, process="FlowShield")["blockedBy"] is None
+
