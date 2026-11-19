@@ -164,17 +164,59 @@ public class AppBlockerService : IDisposable
     private sealed record FolderEntry(string Folder, BlockedApp App);
 
     /// <summary>
+    /// What the launchers have installed, as last read while enforcing. An
+    /// "All Epic games" entry is saved with each game's folder as it was when
+    /// Basalt started, and Basalt runs for days: a game installed since was
+    /// in no saved folder, so it was not blocked until the next restart.
+    /// Read again when enforcement begins and every few minutes while it
+    /// lasts, off the sweep's thread, and only added to what the entry saved.
+    /// The settings are not touched: a running sprint's list stays as it is.
+    /// </summary>
+    private volatile GameLibraryScan _libraries = GameLibraryScan.Empty;
+
+    /// <summary>How often the libraries are read again while something is enforced.</summary>
+    private static readonly TimeSpan LibraryRescan = TimeSpan.FromMinutes(5);
+
+    private DateTime _libraryScanAfterUtc = DateTime.MinValue;
+    private bool _libraryScanRunning;
+
+    /// <summary>Reads the libraries again when that is due and an enabled entry is a whole library.</summary>
+    private void FollowLibraries(List<BlockedApp> candidates)
+    {
+        if (!candidates.Any(app => app.IsEnabled && app.IsFolderEntry && !string.IsNullOrEmpty(app.Library))) return;
+
+        lock (_gate)
+        {
+            if (_libraryScanRunning || DateTime.UtcNow < _libraryScanAfterUtc) return;
+            _libraryScanRunning = true;
+            _libraryScanAfterUtc = DateTime.UtcNow + LibraryRescan;
+        }
+
+        Task.Run(() =>
+        {
+            try { _libraries = GameLibraryService.Discover(); }
+            catch (Exception ex) { Log.Warn($"game libraries: could not be read again: {ex.Message}"); }
+            finally { lock (_gate) _libraryScanRunning = false; }
+        });
+    }
+
+    /// <summary>
     /// The folders the enabled entries block by. A folder too broad to be
     /// meant (a drive, Windows, Program Files, Basalt's own) is dropped here,
-    /// so nothing a settings file says can turn the shield on the whole PC.
+    /// so nothing a settings file or a launcher's file says can turn the
+    /// shield on the whole PC.
     /// </summary>
-    private static List<(string Folder, FolderEntry Target)> FolderTargets(IEnumerable<BlockedApp> apps)
+    private List<(string Folder, FolderEntry Target)> FolderTargets(IEnumerable<BlockedApp> apps)
     {
+        var libraries = _libraries;
         var folders = new List<(string Folder, FolderEntry Target)>();
         foreach (var app in apps)
         {
             if (!app.IsEnabled || !app.IsFolderEntry) continue;
-            foreach (var folder in FolderBlock.Usable(app.Folders, GameLibraryService.KeepWhole,
+            var blockedBy = string.IsNullOrEmpty(app.Library)
+                ? app.Folders
+                : FolderBlock.WithLibrary(app.Folders, libraries.FoldersOf(app.Library));
+            foreach (var folder in FolderBlock.Usable(blockedBy, GameLibraryService.KeepWhole,
                          GameLibraryService.NeverInside))
                 folders.Add((folder, new FolderEntry(folder, app)));
         }
@@ -373,6 +415,7 @@ public class AppBlockerService : IDisposable
             _closingAt.Clear();
             _couldNotClose.Clear();
             _awaitingExit.Clear();
+            _libraryScanAfterUtc = DateTime.MinValue;   // each sprint starts from the libraries as they are now
         }
         Log.Info($"blocker enforcing at shield {shield}");
     }
@@ -453,6 +496,7 @@ public class AppBlockerService : IDisposable
                 _closingAt.Clear();
                 _couldNotClose.Clear();
                 _awaitingExit.Clear();
+                _libraryScanAfterUtc = DateTime.MinValue;   // so the sleep window opens on today's libraries too
             }
             _paths.Clear();
             return;
@@ -474,6 +518,7 @@ public class AppBlockerService : IDisposable
 
         // Entries that block by folder: a game's install folder, or a
         // launcher's games folders (overhaul item 25).
+        FollowLibraries(candidates);
         var folderTargets = FolderTargets(candidates);
 
         if (targets.Count == 0 && folderTargets.Count == 0)

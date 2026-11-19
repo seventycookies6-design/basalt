@@ -72,7 +72,11 @@ internal static partial class Commands
         var exe = (string?)request["exe"];
         var process = (string?)request["process"] ?? "game";
         var critical = Strings(request["critical"]);
-        var usable = FolderBlock.Usable(Strings(request["folders"]), Strings(request["keepWhole"]),
+        // "libraryToday": for a whole-library entry, the folders its library has now.
+        var blockedBy = request["libraryToday"] is null
+            ? Strings(request["folders"])
+            : FolderBlock.WithLibrary(Strings(request["folders"]), Strings(request["libraryToday"]));
+        var usable = FolderBlock.Usable(blockedBy, Strings(request["keepWhole"]),
             Strings(request["neverInside"]));
         var targets = usable.Select(f => (f, f)).ToList();
         var claimed = FolderBlock.TargetFor(process, exe, targets,

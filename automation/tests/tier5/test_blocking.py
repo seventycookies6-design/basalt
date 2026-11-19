@@ -903,7 +903,8 @@ class TestGamesAreBlockedByTheFolderTheyRunFrom:
 
     def test_a_folder_too_broad_to_be_meant_never_reaches_the_sweep(self):
         targets = self.BLOCKER.split("FolderTargets(IEnumerable<BlockedApp> apps)", 1)[1].split("\n    }", 1)[0]
-        assert "FolderBlock.Usable(app.Folders, GameLibraryService.KeepWhole," in targets
+        assert "foreach (var folder in FolderBlock.Usable(blockedBy, GameLibraryService.KeepWhole," in targets
+        assert targets.count("folders.Add(") == 1, "every folder that reaches the sweep came through Usable"
         assert "if (!app.IsEnabled || !app.IsFolderEntry) continue;" in targets
         for folder in ("SpecialFolder.Windows", "SpecialFolder.ProgramFiles)", "SpecialFolder.ProgramFilesX86",
                        "SpecialFolder.UserProfile", "AppContext.BaseDirectory"):
@@ -1079,4 +1080,61 @@ class TestAnAppThatWouldNotCloseIsNotAnnouncedAsClosingAgain:
         assert "Today.RecordBlock(e.Terminated," in handler
         assert "_ => GracefulClose.Noted(e.DisplayName)," in handler
         assert "if (e.Outcome == BlockOutcome.Closing)" in handler, "only a real warning goes to Windows"
+
+
+class TestAWholeLibraryEntryCoversGamesInstalledSinceBasaltStarted:
+    """
+    Review of overhaul item 25. "All Epic games" is saved with each game's
+    own folder, and those folders were only read again when Basalt started.
+    Basalt runs for days, so a game installed since was in none of them and
+    ran through every sprint until the next restart, under an entry the
+    picker describes as "Every game the Epic Games Launcher has installed".
+    The same went for a Steam library added on a second drive. The blocker
+    now reads the libraries again when enforcement begins and while it
+    lasts, and adds what it finds to what the entry saved.
+    """
+
+    BLOCKER = (Path(DESKTOP_DIR) / "Services" / "AppBlockerService.cs").read_text(encoding="utf-8")
+    VM = (Path(DESKTOP_DIR) / "ViewModels" / "BlockedAppsViewModel.cs").read_text(encoding="utf-8")
+
+    def body(self, signature: str) -> str:
+        return self.BLOCKER.split(signature, 1)[1].split("\n    }", 1)[0]
+
+    def test_the_page_alone_reads_the_libraries_only_once(self):
+        """Why the blocker has to: the page's scan runs from its constructor and nowhere else."""
+        assert self.VM.count("RefreshPicker();") == 1
+        assert self.VM.count("GameLibraryService.Discover()") == 1
+
+    def test_a_library_entry_is_matched_on_its_saved_folders_and_todays(self):
+        targets = self.body("FolderTargets(IEnumerable<BlockedApp> apps)")
+        assert "var libraries = _libraries;" in targets
+        assert ": FolderBlock.WithLibrary(app.Folders, libraries.FoldersOf(app.Library));" in targets
+        assert "string.IsNullOrEmpty(app.Library)\n                ? app.Folders" in targets, \
+            "a single game's entry is its own folder and nothing more"
+
+    def test_the_libraries_are_read_again_when_enforcement_begins_and_while_it_lasts(self):
+        tick = self.BLOCKER.split("private void Tick()", 1)[1].split("\n    [DllImport", 1)[0]
+        assert tick.index("FollowLibraries(candidates);") < tick.index("var folderTargets = FolderTargets(candidates);")
+        begin = self.body("public void BeginEnforcing(ShieldLevel shield)")
+        assert "_libraryScanAfterUtc = DateTime.MinValue;" in begin, "each sprint starts from today's libraries"
+        idle = tick.split("if (!enforcing && !sleepActive)", 1)[1].split("return;", 1)[0]
+        assert "_libraryScanAfterUtc = DateTime.MinValue;" in idle, "and so does the sleep window"
+        follow = self.body("private void FollowLibraries(List<BlockedApp> candidates)")
+        assert "_libraryScanAfterUtc = DateTime.UtcNow + LibraryRescan;" in follow
+        assert "LibraryRescan = TimeSpan.FromMinutes(" in self.BLOCKER
+
+    def test_the_reading_is_off_the_sweep_and_only_when_a_library_is_blocked(self):
+        follow = self.body("private void FollowLibraries(List<BlockedApp> candidates)")
+        assert follow.index("!string.IsNullOrEmpty(app.Library))) return;") < follow.index("Task.Run("), \
+            "nobody who blocks no whole library pays for a scan"
+        assert "if (_libraryScanRunning ||" in follow, "one scan at a time"
+        run = follow.split("Task.Run(", 1)[1]
+        assert "try { _libraries = GameLibraryService.Discover(); }" in run
+        assert "catch (Exception ex)" in run and "finally { lock (_gate) _libraryScanRunning = false; }" in run
+
+    def test_the_settings_are_not_changed_under_a_running_sprint(self):
+        follow = self.body("private void FollowLibraries(List<BlockedApp> candidates)")
+        targets = self.body("FolderTargets(IEnumerable<BlockedApp> apps)")
+        for body in (follow, targets):
+            assert ".Folders =" not in body and "Save(" not in body and "_settingsService" not in body
 

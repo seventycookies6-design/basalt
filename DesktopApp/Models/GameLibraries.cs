@@ -443,6 +443,17 @@ public static class FolderBlock
         return false;
     }
 
+    /// <summary>
+    /// The folders a whole-library entry ("All Epic games") covers: the ones
+    /// saved with it, and the ones the library has today. Epic lists each
+    /// game's own folder, so a game installed after the entry was saved is
+    /// only in the second. Never fewer than were saved: a launcher that
+    /// could not be read takes nothing away. Still subject to
+    /// <see cref="Usable"/>, like any folder.
+    /// </summary>
+    public static IEnumerable<string> WithLibrary(IEnumerable<string>? saved, IEnumerable<string>? today) =>
+        (saved ?? Array.Empty<string>()).Concat(today ?? Array.Empty<string>());
+
     /// <summary>An entry's folders that may be blocked by: normalised, without the too-broad ones and repeats.</summary>
     public static List<string> Usable(IEnumerable<string>? folders, IEnumerable<string> keepWhole,
                                       IEnumerable<string> neverInside)
