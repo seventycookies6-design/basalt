@@ -7,7 +7,7 @@ Read this first when resuming. Then `git log --oneline origin/main..HEAD`.
 
 ## Current phase
 
-**Phase 5 (verify).** Phase 4's build rounds are all merged. `04-summary.md` is drafted in the working tree (uncommitted) with one placeholder, `UI_TIER_RESULT`, to be filled from the UI tier run before it is committed.
+**Done: all five phases have their deliverable.** `01-current-features.md`, `02-competitors.md`, `03-plan.md`, the build (plan items 1 to 26, 28, 29 and 31, with 27, 32, 33 and 34 left out for the reasons in the summary), and `04-summary.md`. Read `04-summary.md` first.
 
 ## Accounts (from `orchestrator_capabilities`, 2026-11-18)
 
@@ -47,23 +47,21 @@ Verified in the VM after item 4: build clean, fast tests **1929 passed**, the th
 
 ## In progress
 
-**Everything from rounds 2, 3 and 4 is merged** (2026-11-19 about 14:10 CST; HEAD at or after cbb8c16). On that tree: Linux compile clean; VM build clean; VM fast tests **2811 passed, 0 failed**; the 12-step click-through (`OVERHAUL/tools/walkthrough.py`) passes; the notice band, mini timer, recovery notice and Windows sender name were looked at on screen.
+Nothing is running. Final state on 2026-11-19, about 15:45 CST:
 
-Round 4 added (merged): items 20 and 21 (one time format through `Models/TimeText.cs`, copy pass, changelog "Unreleased" entries, checklist and Part B notes, `tools/doc_steward/config.json` entries for `OVERHAUL/*.md`), item 29 (Plans editors, `BtnCompact`, terms gate / activation prompt / toast restyled). Then two small lead commits: the schedule editor uses `TimeText`; the UI driver finds the main window by AutomationId (the band's accessible name "Basalt notice" matched the driver's title pattern).
+- Clean Release build in the VM from empty `bin`/`obj`: succeeded.
+- Fast tests in the VM on the final commit: **2813 passed, 0 failed** (18 skipped, 246 deselected).
+- UI tier (201 tests, 78 minutes): 195 passed, 4 skipped, 2 failed on the full run; both failures were test expectations (schedule time format; the mini timer's spoken accessible name), fixed in af5c0f7 and passing. The full tier was not re-run after that fix.
+- Click-through (`OVERHAUL/tools/walkthrough.py`, 12 flows): all pass.
+- Stripe tier: not run (no keys in the VM).
 
-**Running now:** the full UI tier on the final tree, detached (`systemd-run --user`), started 14:12 CST. Result: `/tmp/claude-1000/-home-miles-flowshield/60589cf2-f17d-4da6-94c9-01e5fa82f704/scratchpad/ui-run.out` (ends with `EXIT`); full pytest log in the VM at `C:\basalt\runs\ui-final.txt`. While it runs the VM is too loaded to answer SSH; do not sync or run anything else there. A screenshot through the QEMU monitor works when SSH does not (`screendump` on `~/VMs/basalt/windows-11/windows-11-monitor.socket`).
+Housekeeping done at the end: the five merged sub-worktrees (`/home/miles/flowshield-ov-*`) and their `overhaul/wip-*` branches were removed; the VM was stopped. The VM's disk keeps a checkout at `C:\src\overhaul` and captures under `C:\basalt\captures\`; its snapshots were not touched. A user-local .NET SDK remains at `~/.dotnet-basalt` and a Python venv at `~/.venv-basalt-overhaul` (both safe to delete).
 
-**When it ends:** read the failures. Tier 3 tests were rewritten by the build agents and never run, so expect some to need fixing (test or product). Fix, re-run only the failed tests (`pytest <ids>` through `vm-ps.sh --desktop`), then replace `UI_TIER_RESULT` in `04-summary.md` with the real numbers, commit, and finish.
+## Next 3 items (if the work is picked up again)
 
-Not doing in this pass (reasons are in `04-summary.md`): 27 self-restart, 32 dead-code removal, 33 high contrast, 34 site captures.
-
-The five sub-worktrees (`/home/miles/flowshield-ov-*`, branches `overhaul/wip-*`) are fully merged and can be removed: `git worktree remove <path>` then `git branch -d overhaul/wip-<slug>`.
-
-## Next 3 items
-
-1. UI tier result: fix what is real, re-run the failed tests.
-2. Fill `UI_TIER_RESULT` in `04-summary.md`, commit it, remove the merged sub-worktrees.
-3. If usage remains: item 27 (self-restart during Firm or Sealed), then the nine leftover padding overrides in `BlockedAppsView.xaml`.
+1. Run the branch on a real gaming PC: Steam and Epic discovery, a launcher-started game at each shield, an elevated blocked app, a second monitor.
+2. Plan item 27: Basalt comes back if it is closed during a Firm or Sealed sprint.
+3. The owner decisions listed in `04-summary.md`, starting with the changed privacy text.
 
 ## Gotchas
 
