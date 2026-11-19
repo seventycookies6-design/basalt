@@ -220,10 +220,10 @@ def sprint_flow():
         click_if(app, "SprintDetailsToggle", 1)
         shot(app, "31-sprint-details", settle=0.3)
         deadline = time.time() + 30
-        while time.time() < deadline and not app.exists("SummaryTitle", timeout=1, open_editors=False):
+        while time.time() < deadline and not app.exists("SummaryMinutesValue", timeout=1, open_editors=False):
             time.sleep(0.5)
         shot(app, "32-sprint-summary")
-        note("    summary title: " + app.text_of("SummaryTitle"))
+        note("    summary: " + app.text_of("SummaryMinutesValue"))
         try:
             app.set_text("JournalInput", "Conclusion written and trimmed to the word limit.")
             shot(app, "33-journal-typed")
