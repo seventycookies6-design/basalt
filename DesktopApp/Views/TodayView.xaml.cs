@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using FlowShield.Infrastructure;
@@ -106,6 +107,43 @@ public partial class TodayView : UserControl
                     });
                 break;
         }
+    }
+
+    // ---- Sealed's sentence is typed, not pasted (overhaul item 22)
+    //
+    // Four ways in for the clipboard, each closed where it arrives: the paste
+    // command (which Ctrl+V, Shift+Insert and a context menu all raise), the
+    // keys themselves, the data as it lands, and a drop. The box has no
+    // context menu and AllowDrop is off in the XAML as well.
+
+    /// <summary>Whatever raised it, pasted data never lands in the box.</summary>
+    private void OnEndPhrasePasting(object sender, DataObjectPastingEventArgs e) => e.CancelCommand();
+
+    /// <summary>The Paste command reports itself unavailable here.</summary>
+    private void OnEndPhraseCanExecute(object sender, CanExecuteRoutedEventArgs e)
+    {
+        if (e.Command != ApplicationCommands.Paste) return;
+        e.CanExecute = false;
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Ctrl+V and Shift+Insert do nothing. Exact modifiers, so AltGr+V (Ctrl
+    /// and Alt together, a typed character on some keyboards) still types.
+    /// </summary>
+    private void OnEndPhraseKeyDown(object sender, KeyEventArgs e)
+    {
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var paste = (key == Key.V && Keyboard.Modifiers == ModifierKeys.Control)
+                    || (key == Key.Insert && Keyboard.Modifiers == ModifierKeys.Shift);
+        if (paste) e.Handled = true;
+    }
+
+    /// <summary>Text dragged from another window is not typing either.</summary>
+    private void OnEndPhraseDrag(object sender, DragEventArgs e)
+    {
+        e.Effects = DragDropEffects.None;
+        e.Handled = true;
     }
 
     /// <summary>Puts keyboard focus back on Set up when the setup panel closes, if it is showing.</summary>

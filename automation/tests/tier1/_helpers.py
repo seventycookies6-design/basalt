@@ -191,9 +191,14 @@ def momentum_after_ending(score: float, shield: str) -> float:
     return round(max(0.0, score * 0.85 - 2), 1)
 
 
-def phrase_matches(typed: str) -> bool:
-    """Mirror of EndSprintPolicy.PhraseMatches."""
-    return " ".join((typed or "").split()).lower() == "end my sprint"
+def phrase_matches(typed: str, phrase: str = "the quiet river rests gently beside the garden") -> bool:
+    """
+    Mirror of EndSprintPolicy.PhraseMatches. Since overhaul item 22 the phrase
+    is the sentence the end panel shows, not the fixed "end my sprint"; no
+    sentence, no match.
+    """
+    wanted = " ".join((phrase or "").split()).lower()
+    return bool(wanted) and " ".join((typed or "").split()).lower() == wanted
 
 
 def notification_allowed(kind: str, *, master=True, kind_on=True, sprint_running=False) -> bool:

@@ -1308,11 +1308,28 @@ class DesktopController:
         while time.time() < deadline and "cancel" in self.end_button_label().lower():
             time.sleep(0.4)
 
-    def stop_sprint(self, *, phrase: str = "end my sprint") -> None:
+    def end_phrase(self, timeout: float = 3.0) -> str:
+        """
+        The sentence Sealed's end panel is asking for. It is generated when the
+        panel opens (overhaul item 22), so it has to be read each time; it used
+        to be the fixed "end my sprint".
+        """
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            sentence = self.text_of("EndPhraseText", timeout=0.5)
+            if sentence:
+                return sentence
+            time.sleep(0.2)
+        raise DesktopControllerError("Sealed's end panel showed no sentence to type (EndPhraseText)")
+
+    def stop_sprint(self, *, phrase: str | None = None) -> None:
         """
         End a running sprint early, going through whatever its shield requires
         (F2): wait out the grace period so it is recorded, then confirm Firm's
-        countdown or type Sealed's phrase.
+        countdown or type Sealed's sentence. ``phrase`` overrides what is typed,
+        for a test that wants the wrong words; by default it is the sentence the
+        panel shows. The text is set or typed, never pasted: the box refuses
+        paste.
         """
         self.wait_out_grace_period()
         self.click("StopSprintButton")
@@ -1320,7 +1337,7 @@ class DesktopController:
         if not self.exists("KeepGoingButton", timeout=1.5):
             return                                            # Soft ended straight away
         if self.exists("EndPhraseInput", timeout=0.8):
-            self.set_text("EndPhraseInput", phrase)
+            self.set_text("EndPhraseInput", phrase if phrase is not None else self.end_phrase())
         deadline = time.time() + 15
         while time.time() < deadline and not self.is_control_enabled("EndAnywayButton"):
             time.sleep(0.4)

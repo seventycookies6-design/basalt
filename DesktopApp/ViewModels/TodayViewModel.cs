@@ -195,7 +195,13 @@ public class TodayViewModel : ViewModelBase
 
     public bool PhraseRequired => _endFlow == EndFlow.Sealed;
 
-    public string SealedPhrase => EndSprintPolicy.SealedPhrase;
+    private string _endPhrase = "";
+    /// <summary>
+    /// The sentence a Sealed sprint asks for, new each time the end panel
+    /// opens (overhaul item 22). Shown as text; the box under it refuses
+    /// paste, so it has to be read and typed.
+    /// </summary>
+    public string EndPhrase { get => _endPhrase; private set => Set(ref _endPhrase, value); }
 
     private string _phraseText = "";
     public string PhraseText
@@ -213,6 +219,16 @@ public class TodayViewModel : ViewModelBase
 
     /// <summary>Sprints ended early in the last seven days: what Sealed's wait grows with.</summary>
     private int EndedEarlyRecently => EndSprintPolicy.EndedEarlyRecently(S.Sessions, DateTime.UtcNow);
+
+    /// <summary>
+    /// Sealed's cost, said under the shield selector before Start (overhaul
+    /// item 22): the wait as it stands today, and the typed sentence.
+    /// </summary>
+    public string SealedCostText => ShieldCopy.SealedCost(
+        EndSprintPolicy.SealedWait(EndedEarlyRecently),
+        grown: EndSprintPolicy.SealedWait(EndedEarlyRecently) > EndSprintPolicy.SealedWait(0));
+
+    public bool SealedCostVisible => !IsRunning && SelectedShield == ShieldLevel.Sealed;
 
     /// <summary>The end button's label, which changes as the grace period runs out.</summary>
     public string EndButtonLabel => !IsRunning || _current is null
@@ -253,6 +269,10 @@ public class TodayViewModel : ViewModelBase
                 _phraseText = "";
                 Raise(nameof(PhraseText));
                 Raise(nameof(PhraseRequired));
+                // A fresh sentence each time, never the one shown last time.
+                EndPhrase = _endFlow == EndFlow.Sealed
+                    ? SealedSentence.Generate(Random.Shared, EndPhrase)
+                    : "";
 
                 var left = (int)Math.Ceiling((_endsAtUtc - SprintNow).TotalMinutes);
                 var after = EndSprintPolicy.MomentumAfterEndingEarly(S.MomentumScore, _current.Shield);
@@ -261,7 +281,7 @@ public class TodayViewModel : ViewModelBase
                     $"{left} minute{(left == 1 ? "" : "s")} left. Ending now counts as ended early: " +
                     $"momentum {S.MomentumScore:0} → {after:0}." +
                     (_endFlow == EndFlow.Sealed
-                        ? $" If you really need to stop, wait for the countdown, then type \"{EndSprintPolicy.SealedPhrase}\"."
+                        ? " If you really need to stop, wait for the countdown, then type the sentence below."
                         : "");
                 EndPanelVisible = true;
                 UpdateEndPanel();
@@ -279,9 +299,9 @@ public class TodayViewModel : ViewModelBase
         var wait = _endUnlocksUtc - SprintNow;
         var waited = wait <= TimeSpan.Zero;
         EndCountdownText = waited
-            ? (PhraseRequired && !EndSprintPolicy.PhraseMatches(PhraseText) ? "Type the phrase to confirm." : "")
+            ? (PhraseRequired && !EndSprintPolicy.PhraseMatches(PhraseText, EndPhrase) ? "Type the sentence to confirm." : "")
             : EndSprintPolicy.WaitText(wait);
-        EndAnywayEnabled = waited && (!PhraseRequired || EndSprintPolicy.PhraseMatches(PhraseText));
+        EndAnywayEnabled = waited && (!PhraseRequired || EndSprintPolicy.PhraseMatches(PhraseText, EndPhrase));
     }
 
     private void EndAnyway()
@@ -356,6 +376,7 @@ public class TodayViewModel : ViewModelBase
             Raise(nameof(PrimaryActionLabel));
             Raise(nameof(SessionStateText));
             Raise(nameof(SealedRestartHintVisible));
+            Raise(nameof(SealedCostVisible));
             Raise(nameof(SoftHardKillHintVisible));
             Raise(nameof(EndButtonVisible));
             Raise(nameof(EndButtonLabel));
@@ -581,6 +602,8 @@ public class TodayViewModel : ViewModelBase
             Raise(nameof(ShieldDescription));
             Raise(nameof(ShieldBestFor));
             Raise(nameof(SealedRestartHintVisible));
+            Raise(nameof(SealedCostVisible));
+            Raise(nameof(SealedCostText));
             Raise(nameof(SoftHardKillHintVisible));
             Raise(nameof(SprintOptionsSummary));
             // A paused cycle's card says what its next sprint does to open apps.
@@ -2745,6 +2768,9 @@ public class TodayViewModel : ViewModelBase
         RefreshTrend(today);
         RefreshGoal(today);
         Raise(nameof(SealedRestartHintVisible));
+        // A sprint just ended early lengthens the wait this line states.
+        Raise(nameof(SealedCostVisible));
+        Raise(nameof(SealedCostText));
         Raise(nameof(SoftHardKillHintVisible));
     }
 

@@ -12,7 +12,7 @@ public enum EndFlow
     /// <summary>Firm: a confirmation whose "End anyway" unlocks after a short countdown.</summary>
     Confirm,
 
-    /// <summary>Sealed: a longer countdown, then the phrase has to be typed.</summary>
+    /// <summary>Sealed: a longer countdown, then a sentence has to be typed.</summary>
     Sealed,
 }
 
@@ -26,9 +26,6 @@ public enum EndFlow
 /// </summary>
 public static class EndSprintPolicy
 {
-    /// <summary>The literal phrase a Sealed sprint needs before it can be ended.</summary>
-    public const string SealedPhrase = "end my sprint";
-
     /// <summary>
     /// Shrinks every wait to a few seconds so the UI test suite doesn't sit
     /// through them. Set only by the --short-timers launch flag; it never skips
@@ -156,8 +153,20 @@ public static class EndSprintPolicy
             ? Math.Round(Math.Max(0, score * 0.7 - 5), 1)
             : Math.Round(Math.Max(0, score * 0.85 - 2), 1);
 
-    /// <summary>Forgiving about case and spacing, strict about the words.</summary>
-    public static bool PhraseMatches(string? typed) =>
-        string.Join(' ', (typed ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-            .Equals(SealedPhrase, StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Whether what was typed is the sentence the end panel is showing
+    /// (<see cref="SealedSentence"/>; until overhaul item 22 it was the fixed
+    /// phrase "end my sprint"). Forgiving about case and spacing, strict about
+    /// the words. Nothing matches when there is no sentence to type, so an
+    /// empty box can never confirm.
+    /// </summary>
+    public static bool PhraseMatches(string? typed, string? phrase)
+    {
+        var wanted = Spaced(phrase);
+        return wanted.Length > 0 && Spaced(typed).Equals(wanted, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The words with one space between them and none around them.</summary>
+    private static string Spaced(string? text) =>
+        string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }

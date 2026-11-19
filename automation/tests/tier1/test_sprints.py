@@ -170,7 +170,9 @@ class TestEndSprintPolicy:
         assert "TimeSpan.FromMinutes(2)" in source, "grace period is 2 minutes"
         assert "TimeSpan.FromSeconds(5)" in source, "Firm confirmation waits 5 s"
         assert "TimeSpan.FromSeconds(30)" in source, "Sealed countdown is 30 s"
-        assert 'SealedPhrase = "end my sprint"' in source
+        assert "SealedPhrase =" not in source, (
+            "overhaul item 22: Sealed's fixed phrase gave way to a new sentence each time"
+        )
         assert "score * 0.7 - 5" in source and "score * 0.85 - 2" in source
 
     @pytest.mark.parametrize("shield,elapsed,flow", [
@@ -188,8 +190,12 @@ class TestEndSprintPolicy:
         assert momentum_after_ending(score, shield) == after
 
     @pytest.mark.parametrize("typed,ok", [
-        ("end my sprint", True), ("  End  My Sprint ", True), ("END MY SPRINT", True),
-        ("end my sprint.", False), ("end sprint", False), ("", False),
+        ("the quiet river rests gently beside the garden", True),
+        ("  The  Quiet River   rests gently beside the GARDEN ", True),
+        ("THE QUIET RIVER RESTS GENTLY BESIDE THE GARDEN", True),
+        ("the quiet river rests gently beside the garden.", False),
+        ("the quiet river rests beside the garden", False),
+        ("end my sprint", False), ("", False),
     ])
     def test_phrase(self, typed, ok):
         assert phrase_matches(typed) is ok
@@ -1082,3 +1088,117 @@ class TestSealedWaitGrows:
     ])
     def test_a_long_wait_counts_down_in_minutes_and_seconds(self, left, text):
         assert self._probe({"cmd": "sealed-wait", "ended_early": 0, "left": left})["wait_text"] == text
+
+
+# ====== Sealed's sentence and its stated cost (overhaul item 22a, 22c), real C#
+
+class TestSealedSentence:
+    """
+    Sealed's way out asked for the same three words every time. It now asks
+    for a new sentence of eight plain words each time the end panel opens.
+    """
+
+    # Words that could read as a remark about the person typing them.
+    BLAME = {
+        "late", "lazy", "slow", "slowly", "idle", "weak", "lost", "wrong", "quit", "quits",
+        "stop", "stops", "fail", "fails", "tired", "waste", "wastes", "break", "breaks",
+        "give", "gives", "bad", "poor", "guilty", "shame", "sorry", "never", "again",
+        "distracted", "drifts", "wanders", "sleeps", "waits", "falls", "sinks", "fades",
+    }
+
+    @staticmethod
+    def _probe(request):
+        from core.model_probe import probe
+        return probe(request)
+
+    def _sentences(self, seed=7, count=200):
+        return self._probe({"cmd": "sealed-sentence", "seed": seed, "count": count})["sentences"]
+
+    def test_every_sentence_is_eight_plain_lower_case_words(self):
+        words = set(self._probe({"cmd": "sealed-words"})["words"])
+        for sentence in self._sentences():
+            parts = sentence.split(" ")
+            assert len(parts) == 8, sentence
+            assert all(part in words for part in parts), sentence
+            assert sentence == sentence.lower() and re.fullmatch(r"[a-z ]+", sentence), sentence
+
+    def test_it_reads_as_a_sentence(self):
+        for sentence in self._sentences(count=50):
+            parts = sentence.split(" ")
+            assert parts[0] == "the" and parts[6] == "the", sentence
+            assert parts[2] != parts[7], f"the two nouns must differ: {sentence}"
+
+    def test_it_is_new_each_time_the_panel_opens(self):
+        sentences = self._sentences(count=300)
+        assert all(a != b for a, b in zip(sentences, sentences[1:])), "never the one just shown"
+        assert len(set(sentences)) > 290, "and not a short rotation that could be learned"
+
+    def test_different_runs_get_different_sentences(self):
+        assert self._sentences(seed=1, count=5) != self._sentences(seed=2, count=5)
+
+    def test_the_word_list_is_calm_and_easy_to_type(self):
+        out = self._probe({"cmd": "sealed-words"})
+        words = out["words"]
+        assert out["word_count"] == 8
+        assert len(words) == len(set(words)), "no word in two lists"
+        for word in words:
+            assert re.fullmatch(r"[a-z]{3,8}", word), f"{word!r}: plain lower-case letters, 3 to 8"
+            assert word not in self.BLAME, f"{word!r} could read as blame"
+        assert len(words) > 60, "enough words that sentences do not repeat"
+
+    # ---- matching what was typed
+
+    SHOWN = "the quiet river rests gently beside the garden"
+
+    @pytest.mark.parametrize("typed,ok", [
+        ("the quiet river rests gently beside the garden", True),
+        ("The Quiet River Rests Gently Beside The Garden", True),
+        ("  the   quiet river rests  gently beside the garden  ", True),
+        ("the quiet river\trests gently beside the garden", True),
+        ("the quiet river rests gently beside the garden.", False),
+        ("the quiet river rests beside the garden", False),
+        ("the quiet garden rests gently beside the river", False),
+        ("thequietriverrestsgentlybesidethegarden", False),
+        ("end my sprint", False),
+        ("", False), (None, False),
+    ])
+    def test_matching_ignores_case_and_repeated_spaces_only(self, typed, ok):
+        assert self._probe({"cmd": "phrase-matches", "typed": typed, "phrase": self.SHOWN})["matches"] is ok
+
+    @pytest.mark.parametrize("phrase", ["", "   ", None])
+    def test_no_sentence_means_nothing_matches(self, phrase):
+        """An empty box must never confirm, whatever went wrong with the sentence."""
+        assert self._probe({"cmd": "phrase-matches", "typed": "", "phrase": phrase})["matches"] is False
+
+    def test_the_python_mirror_agrees(self):
+        for typed in (self.SHOWN, self.SHOWN.upper(), self.SHOWN + ".", "end my sprint", ""):
+            real = self._probe({"cmd": "phrase-matches", "typed": typed, "phrase": self.SHOWN})["matches"]
+            assert phrase_matches(typed, self.SHOWN) is real, typed
+
+    # ---- the cost, said before Start
+
+    @pytest.mark.parametrize("seconds,grown,text", [
+        (30, False, "Ending a Sealed sprint early takes a 30-second wait and a typed sentence."),
+        (60, True, "Ending a Sealed sprint early takes a 60-second wait and a typed sentence. "
+                   "The wait grows with each sprint ended early in the last 7 days."),
+        (120, True, "Ending a Sealed sprint early takes a 2-minute wait and a typed sentence. "
+                    "The wait grows with each sprint ended early in the last 7 days."),
+        (240, True, "Ending a Sealed sprint early takes a 4-minute wait and a typed sentence. "
+                    "The wait grows with each sprint ended early in the last 7 days."),
+        (300, True, "Ending a Sealed sprint early takes a 5-minute wait and a typed sentence. "
+                    "The wait grows with each sprint ended early in the last 7 days."),
+        (8, False, "Ending a Sealed sprint early takes an 8-second wait and a typed sentence."),
+    ])
+    def test_the_cost_line_states_the_real_wait(self, seconds, grown, text):
+        out = self._probe({"cmd": "sealed-cost", "seconds": seconds, "grown": grown})
+        assert out["text"] == text
+        assert "!" not in out["text"]
+
+    @pytest.mark.parametrize("ended_early", [0, 1, 2, 3, 4, 7])
+    def test_the_line_and_the_wait_are_the_same_number(self, ended_early):
+        """What Today says before Start is what the end panel then makes you wait."""
+        wait = self._probe({"cmd": "sealed-wait", "ended_early": ended_early})["seconds"]
+        line = self._probe({"cmd": "sealed-cost", "seconds": wait, "grown": ended_early > 0})["text"]
+        number = int(wait // 60) if wait >= 120 else int(wait)
+        unit = "minute" if wait >= 120 else "second"
+        assert f" {number}-{unit} wait" in line, line

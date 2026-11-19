@@ -39,6 +39,25 @@ internal static partial class Commands
             ["status"] = RingCaption.Status(RingCaption.CyclePaused, inSleepWindow: false),
         },
         "sprint-clock" => SprintClockReads(request),
+        // {"seed", "count"} -> that many Sealed sentences in a row, each told the one before it.
+        "sealed-sentence" => SealedSentences(request),
+        // {} -> every word a Sealed sentence can use.
+        "sealed-words" => new JsonObject
+        {
+            ["words"] = new JsonArray(SealedSentence.AllWords.Select(w => (JsonNode?)JsonValue.Create(w)).ToArray()),
+            ["word_count"] = SealedSentence.WordCount,
+        },
+        // {"typed", "phrase"} -> does what was typed confirm the sentence shown?
+        "phrase-matches" => new JsonObject
+        {
+            ["matches"] = EndSprintPolicy.PhraseMatches((string?)request["typed"], (string?)request["phrase"]),
+        },
+        // {"seconds", "grown"} -> the line under the shield selector when Sealed is picked.
+        "sealed-cost" => new JsonObject
+        {
+            ["text"] = ShieldCopy.SealedCost(TimeSpan.FromSeconds((double)request["seconds"]!),
+                (bool?)request["grown"] ?? false),
+        },
         // {"ended_early": n, "short"?: bool} -> Sealed's wait, and the countdown line at "left" seconds.
         "sealed-wait" => SealedWaitFor(request),
         // {"now": seconds, "sessions": [{"ended": seconds, "completed", "interrupted", "shield"}]}
@@ -113,6 +132,19 @@ internal static partial class Commands
     }
 
     private static long Ms(JsonNode? seconds) => (long)Math.Round((double)seconds! * 1000);
+
+    private static JsonNode SealedSentences(JsonObject request)
+    {
+        var random = new Random((int?)request["seed"] ?? 0);
+        var sentences = new JsonArray();
+        string? previous = null;
+        for (var i = 0; i < ((int?)request["count"] ?? 1); i++)
+        {
+            previous = SealedSentence.Generate(random, previous);
+            sentences.Add(previous);
+        }
+        return new JsonObject { ["sentences"] = sentences };
+    }
 
     private static JsonNode SealedWaitFor(JsonObject request)
     {

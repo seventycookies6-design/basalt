@@ -1088,3 +1088,181 @@ class TestThePcClockCannotMoveASprint:
         assert ("public DateTime EndsAtUtc => _clock?.DisplayEndUtc(MonotonicMs, DateTime.UtcNow) "
                 "?? _endsAtUtc;") in source
         assert "RingEndsText = TodayCopy.Until(EndsAtUtc.ToLocalTime());" in source
+
+
+# ===== a Sealed exit that costs something, said up front (overhaul item 22)
+
+class TestSealedExitCostsSomething:
+    """
+    Sealed's exit was a 30-second wait and the phrase "end my sprint", printed
+    in the panel it was typed into: the same speed bump every time, and one
+    paste long. The sentence is now new each time and has to be typed, the
+    wait grows with early ends, and Today says so before Start.
+    """
+
+    VM = DESKTOP / "ViewModels" / "TodayViewModel.cs"
+    XAML = DESKTOP / "Views" / "TodayView.xaml"
+    CODE_BEHIND = DESKTOP / "Views" / "TodayView.xaml.cs"
+    POLICY = DESKTOP / "Models" / "EndSprintPolicy.cs"
+    DRIVER = Path(DESKTOP_DIR).parent / "automation" / "desktop" / "app_controller.py"
+
+    def _element(self, automation_id: str, tag: str) -> str:
+        xaml = self.XAML.read_text(encoding="utf-8")
+        at = xaml.index(f'AutomationProperties.AutomationId="{automation_id}"')
+        return xaml[xaml.rindex(f"<{tag}", 0, at):xaml.index("/>", at)]
+
+    # ---- (a) a new sentence, typed
+
+    def test_the_fixed_phrase_is_gone_from_the_app(self):
+        for path in (self.VM, self.XAML, self.POLICY):
+            source = path.read_text(encoding="utf-8")
+            code = "\n".join(l for l in source.splitlines() if not l.strip().startswith(("//", "<!--")))
+            assert "end my sprint" not in code, f"{path.name} still carries the fixed phrase"
+
+    def test_the_panel_generates_a_sentence_each_time_it_opens(self):
+        source = self.VM.read_text(encoding="utf-8")
+        request = source.split("public bool RequestEnd()", 1)[1].split("\n    }\n", 1)[0]
+        assert "SealedSentence.Generate(Random.Shared, EndPhrase)" in request, (
+            "generated where the panel opens, and told the last one so it cannot repeat"
+        )
+        panel = source.split("private void UpdateEndPanel()", 1)[1].split("\n    }\n", 1)[0]
+        assert panel.count("EndSprintPolicy.PhraseMatches(PhraseText, EndPhrase)") == 2, (
+            "the countdown line and the button's gate both compare against the sentence shown"
+        )
+
+    def test_the_sentence_is_text_that_cannot_be_selected(self):
+        shown = self._element("EndPhraseText", "TextBlock")
+        assert 'Text="{Binding EndPhrase}"' in shown, "a TextBlock: nothing in it can be selected or copied"
+        assert "PhraseRequired" in shown
+
+    def test_the_input_keeps_its_id_and_refuses_paste_every_way_in(self):
+        box = self._element("EndPhraseInput", "TextBox")
+        for refusal in ('DataObject.Pasting="OnEndPhrasePasting"',
+                        'CommandManager.PreviewCanExecute="OnEndPhraseCanExecute"',
+                        'PreviewKeyDown="OnEndPhraseKeyDown"',
+                        'PreviewDragEnter="OnEndPhraseDrag"', 'PreviewDragOver="OnEndPhraseDrag"',
+                        'PreviewDrop="OnEndPhraseDrag"',
+                        'AllowDrop="False"', 'ContextMenu="{x:Null}"'):
+            assert refusal in box, f"the sentence box is missing {refusal}"
+
+        code = self.CODE_BEHIND.read_text(encoding="utf-8")
+        pasting = code.split("private void OnEndPhrasePasting(", 1)[1].split("\n", 1)[0]
+        assert "e.CancelCommand()" in pasting
+        can = code.split("private void OnEndPhraseCanExecute(", 1)[1].split("\n    }\n", 1)[0]
+        assert "ApplicationCommands.Paste" in can and "e.CanExecute = false;" in can and "e.Handled = true;" in can
+        keys = code.split("private void OnEndPhraseKeyDown(", 1)[1].split("\n    }\n", 1)[0]
+        assert "Key.V" in keys and "ModifierKeys.Control" in keys, "Ctrl+V"
+        assert "Key.Insert" in keys and "ModifierKeys.Shift" in keys, "Shift+Insert"
+        assert "e.Handled = true;" in keys
+        drag = code.split("private void OnEndPhraseDrag(", 1)[1].split("\n    }\n", 1)[0]
+        assert "DragDropEffects.None" in drag and "e.Handled = true;" in drag
+
+    def test_the_real_sentence_and_matching(self):
+        from core.model_probe import probe
+        first, second = probe({"cmd": "sealed-sentence", "seed": 3, "count": 2})["sentences"]
+        assert first != second and len(first.split()) == 8
+        assert probe({"cmd": "phrase-matches", "typed": first.upper(), "phrase": first})["matches"] is True
+        assert probe({"cmd": "phrase-matches", "typed": first, "phrase": second})["matches"] is False, (
+            "the sentence from last time must not confirm this time"
+        )
+        assert probe({"cmd": "phrase-matches", "typed": "end my sprint", "phrase": first})["matches"] is False
+
+    # ---- (b) the wait grows
+
+    def test_the_real_wait_grows_and_is_capped(self):
+        from core.model_probe import probe
+        waits = [probe({"cmd": "sealed-wait", "ended_early": n})["seconds"] for n in range(6)]
+        assert waits == [30, 60, 120, 240, 300, 300]
+
+    def test_the_end_panel_uses_the_grown_wait(self):
+        source = self.VM.read_text(encoding="utf-8")
+        request = source.split("public bool RequestEnd()", 1)[1].split("\n    }\n", 1)[0]
+        assert "EndSprintPolicy.DelayFor(_endFlow, EndedEarlyRecently)" in request
+        assert ("private int EndedEarlyRecently => "
+                "EndSprintPolicy.EndedEarlyRecently(S.Sessions, DateTime.UtcNow);") in source
+
+    # ---- (c) said before Start
+
+    def test_today_states_the_cost_under_the_selector_when_sealed_is_picked(self):
+        line = self._element("SealedCostText", "TextBlock")
+        assert 'Text="{Binding SealedCostText}"' in line
+        assert "SealedCostVisible" in line
+        xaml = self.XAML.read_text(encoding="utf-8")
+        assert xaml.index('AutomationProperties.AutomationId="Shield_Sealed"') \
+            < xaml.index('AutomationProperties.AutomationId="SealedCostText"') \
+            < xaml.index('AutomationProperties.AutomationId="IntentionInput"'), "under the shield selector"
+
+        source = self.VM.read_text(encoding="utf-8")
+        assert "public bool SealedCostVisible => !IsRunning && SelectedShield == ShieldLevel.Sealed;" in source
+        cost = source.split("public string SealedCostText =>", 1)[1].split(";", 1)[0]
+        assert "EndSprintPolicy.SealedWait(EndedEarlyRecently)" in cost, (
+            "the line must state the wait the end panel will really use"
+        )
+
+    def test_the_line_follows_the_shield_and_the_history(self):
+        source = self.VM.read_text(encoding="utf-8")
+        setter = source.split("public ShieldLevel SelectedShield", 1)[1].split("\n    }\n", 1)[0]
+        assert "Raise(nameof(SealedCostVisible));" in setter and "Raise(nameof(SealedCostText));" in setter
+        stats = source.split("Raise(nameof(SealedRestartHintVisible));\n        // A sprint just ended early", 1)[1][:200]
+        assert "Raise(nameof(SealedCostText));" in stats, "an early end changes the wait the line states"
+
+    # ---- (d) the UI driver reads the sentence
+
+    def test_the_driver_reads_the_sentence_instead_of_knowing_it(self):
+        driver = self.DRIVER.read_text(encoding="utf-8")
+        assert 'def stop_sprint(self, *, phrase: str | None = None) -> None:' in driver
+        stop = driver.split("def stop_sprint(", 1)[1].split("\n    def ", 1)[0]
+        assert "self.end_phrase()" in stop
+        phrase = driver.split("def end_phrase(", 1)[1].split("\n    def ", 1)[0]
+        assert 'self.text_of("EndPhraseText"' in phrase
+        assert 'phrase: str = "end my sprint"' not in driver, (
+            "a fixed phrase in the driver would fail every Sealed end in the UI suite"
+        )
+
+    def test_short_timers_still_shorten_sealeds_wait(self):
+        from core.model_probe import probe
+        assert probe({"cmd": "sealed-wait", "ended_early": 5, "short": True})["seconds"] == 8
+        driver = self.DRIVER.read_text(encoding="utf-8")
+        stop = driver.split("def stop_sprint(", 1)[1].split("\n    def ", 1)[0]
+        assert "time.time() + 15" in stop, "the driver's wait for End anyway outlasts the short 8 s"
+
+    @pytest.mark.ui
+    def test_sealed_shows_a_new_sentence_each_time_and_refuses_paste(self, fresh_app):
+        import subprocess
+
+        fresh_app.navigate_to_tab("Today")
+        fresh_app.select_shield("Sealed")
+        time.sleep(0.4)
+        cost = fresh_app.text_of("SealedCostText")
+        assert "typed sentence" in cost and "-second wait" in cost, cost
+
+        fresh_app.start_sprint()
+        fresh_app.wait_out_grace_period()
+
+        fresh_app.click("StopSprintButton")
+        first = fresh_app.end_phrase()
+        assert len(first.split()) == 8, first
+        fresh_app.click("KeepGoingButton")
+        time.sleep(0.5)
+
+        fresh_app.click("StopSprintButton")
+        second = fresh_app.end_phrase()
+        assert second != first, "the sentence must be new each time the panel opens"
+
+        # Paste it instead of typing it: nothing may land in the box.
+        subprocess.run(["clip"], input=second, text=True, check=True)
+        box = fresh_app.element("EndPhraseInput", control_type="Edit")
+        box.click_input()
+        box.type_keys("^v", pause=0.05)
+        time.sleep(0.4)
+        assert fresh_app.text_of("EndPhraseInput") == "", "Ctrl+V pasted the sentence"
+        box.type_keys("+{INSERT}", pause=0.05)
+        time.sleep(0.4)
+        assert fresh_app.text_of("EndPhraseInput") == "", "Shift+Insert pasted the sentence"
+
+        # Typed, it confirms once the wait is over.
+        box.type_keys(second, with_spaces=True, pause=0.01)
+        fresh_app.wait_until_control_enabled("EndAnywayButton", timeout=25)
+        fresh_app.click("EndAnywayButton")
+        time.sleep(1.0)
+        assert "early" in fresh_app.session_state().lower()

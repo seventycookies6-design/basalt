@@ -279,9 +279,14 @@ class TestEndingASprint:
         fresh_app.click("StopSprintButton")
         assert fresh_app.exists("EndPhraseInput", timeout=3), "Sealed didn't ask for the phrase"
 
+        # Overhaul item 22: the sentence is new each time the panel opens, so
+        # it is read from the panel, eight plain words.
+        sentence = fresh_app.end_phrase()
+        assert len(sentence.split()) == 8, sentence
+
         # Same measurement as the Firm test above (#242): the countdown is 8 s
         # under --short-timers, and the right phrase must not beat it.
-        fresh_app.set_text("EndPhraseInput", "end my sprint")
+        fresh_app.set_text("EndPhraseInput", sentence)
         if time.monotonic() - opened < 5.0:
             assert fresh_app.is_control_enabled("EndAnywayButton") is False, \
                 "the phrase ended a Sealed sprint before its countdown"
@@ -293,11 +298,14 @@ class TestEndingASprint:
 
         # The countdown being over must not let the wrong phrase through. No
         # timing in this half: the gate is the words, not the clock.
-        fresh_app.set_text("EndPhraseInput", "end sprint")
+        fresh_app.set_text("EndPhraseInput", "end my sprint")
+        time.sleep(0.5)
+        assert fresh_app.is_control_enabled("EndAnywayButton") is False, "the old fixed phrase was accepted"
+        fresh_app.set_text("EndPhraseInput", " ".join(sentence.split()[:-1]))
         time.sleep(0.5)
         assert fresh_app.is_control_enabled("EndAnywayButton") is False, "the wrong phrase was accepted"
 
-        fresh_app.set_text("EndPhraseInput", "end my sprint")
+        fresh_app.set_text("EndPhraseInput", sentence)
         time.sleep(0.6)
         assert fresh_app.is_control_enabled("EndAnywayButton") is True
         fresh_app.click("EndAnywayButton")
