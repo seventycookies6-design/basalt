@@ -296,8 +296,8 @@
                         </WrapPanel>
                         <!-- Secondary: the export itself is a Settings card, and
                              this is the way to it from here (F17). -->
-                        <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Content="Export your journal"
-                                Height="36" Padding="14,0" Margin="12,0,0,0"
+                        <Button Grid.Column="1" Style="{StaticResource BtnCompact}" Content="Export your journal"
+                                Margin="12,0,0,0"
                                 Command="{Binding ExportJournalCommand}"
                                 AutomationProperties.AutomationId="HistoryExportButton"
                                 AutomationProperties.Name="Export your journal"/>
@@ -310,8 +310,8 @@
                                Visibility="{Binding HasNoRows, Converter={StaticResource BoolVis}}"
                                AutomationProperties.AutomationId="HistoryEmptyText"
                                Text="No sprints yet. Start one on Today and it will show up here, with whatever you write down afterwards."/>
-                    <Button Style="{StaticResource BtnGhost}" Content="Go to Today"
-                            HorizontalAlignment="Left" Height="36" Padding="14,0" Margin="0,0,0,12"
+                    <Button Style="{StaticResource BtnCompact}" Content="Go to Today"
+                            HorizontalAlignment="Left" Margin="0,0,0,12"
                             Command="{Binding GoToTodayCommand}"
                             Visibility="{Binding HasNoRows, Converter={StaticResource BoolVis}}"
                             AutomationProperties.AutomationId="HistoryEmptyTodayButton"
@@ -406,8 +406,8 @@
                          sprint is showing. -->
                     <WrapPanel Margin="0,8,0,8"
                                Visibility="{Binding HasEarlierRows, Converter={StaticResource BoolVis}}">
-                        <Button Style="{StaticResource BtnGhost}" Content="Show earlier sprints"
-                                Height="36" Padding="14,0" Margin="0,0,12,0"
+                        <Button Style="{StaticResource BtnCompact}" Content="Show earlier sprints"
+                                Margin="0,0,12,0"
                                 Command="{Binding ShowEarlierCommand}"
                                 AutomationProperties.AutomationId="HistoryShowEarlierButton"
                                 AutomationProperties.Name="Show earlier sprints"/>

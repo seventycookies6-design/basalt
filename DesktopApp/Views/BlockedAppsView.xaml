@@ -35,15 +35,15 @@
                             <KeyBinding Key="Enter" Command="{Binding RenameProfileCommand}"/>
                         </TextBox.InputBindings>
                     </TextBox>
-                    <Button Style="{StaticResource BtnGhost}" Content="Rename" Margin="0,0,8,8" Padding="16,0"
+                    <Button Style="{StaticResource BtnGhost}" Content="Rename" Margin="0,0,8,8"
                             Command="{Binding RenameProfileCommand}"
                             AutomationProperties.AutomationId="RenameProfileButton"
                             AutomationProperties.Name="Rename this blocklist to the name in the field"/>
-                    <Button Style="{StaticResource BtnGhost}" Content="Duplicate" Margin="0,0,8,8" Padding="16,0"
+                    <Button Style="{StaticResource BtnGhost}" Content="Duplicate" Margin="0,0,8,8"
                             Command="{Binding DuplicateProfileCommand}"
                             AutomationProperties.AutomationId="DuplicateProfileButton"
                             AutomationProperties.Name="Add a copy of this blocklist"/>
-                    <Button Style="{StaticResource BtnDanger}" Content="Delete" Margin="0,0,8,8" Padding="16,0"
+                    <Button Style="{StaticResource BtnDanger}" Content="Delete" Margin="0,0,8,8"
                             Command="{Binding DeleteProfileCommand}"
                             AutomationProperties.AutomationId="DeleteProfileButton"
                             AutomationProperties.Name="Delete this blocklist"/>
@@ -60,11 +60,11 @@
                                    TextWrapping="Wrap"
                                    AutomationProperties.AutomationId="DeleteProfileConfirmText"/>
                         <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                            <Button Style="{StaticResource BtnDanger}" Content="Delete blocklist" Padding="16,0"
+                            <Button Style="{StaticResource BtnDanger}" Content="Delete blocklist"
                                     Command="{Binding ConfirmDeleteProfileCommand}"
                                     AutomationProperties.AutomationId="ConfirmDeleteProfileButton"
                                     AutomationProperties.Name="Delete this blocklist for good"/>
-                            <Button Style="{StaticResource BtnGhost}" Content="Keep it" Padding="16,0" Margin="8,0,0,0"
+                            <Button Style="{StaticResource BtnGhost}" Content="Keep it" Margin="8,0,0,0"
                                     Command="{Binding CancelDeleteProfileCommand}"
                                     AutomationProperties.AutomationId="CancelDeleteProfileButton"
                                     AutomationProperties.Name="Keep this blocklist"/>
@@ -79,7 +79,7 @@
                     <TextBlock Text="{Binding EditedUseText}" Style="{StaticResource Body}" TextWrapping="Wrap"
                                VerticalAlignment="Center" Margin="0,0,12,8"
                                AutomationProperties.AutomationId="EditedBlocklistUseText"/>
-                    <Button Style="{StaticResource BtnGhost}" Content="Use for sprints" Padding="16,0" Margin="0,0,0,8"
+                    <Button Style="{StaticResource BtnGhost}" Content="Use for sprints" Margin="0,0,0,8"
                             Command="{Binding UseEditedProfileCommand}"
                             Visibility="{Binding CanUseEditedProfile, Converter={StaticResource BoolVis}}"
                             AutomationProperties.AutomationId="UseEditedBlocklistButton"
@@ -211,7 +211,7 @@
                                      AutomationProperties.Name="The app's program name"
                                      AutomationProperties.HelpText="The program's name, such as slack, or the full path to it"/>
                             <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Content="Add"
-                                    Command="{Binding AddCommand}" Margin="8,0,0,0" Padding="20,0"
+                                    Command="{Binding AddCommand}" Margin="8,0,0,0"
                                     AutomationProperties.AutomationId="AddAppButton"
                                     AutomationProperties.Name="Add blocked app"/>
                         </Grid>
@@ -235,7 +235,7 @@
                                      AutomationProperties.Name="Website"
                                      AutomationProperties.HelpText="A website such as youtube.com"/>
                             <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Content="Add website"
-                                    Command="{Binding AddSiteCommand}" Margin="8,0,0,0" Padding="16,0"
+                                    Command="{Binding AddSiteCommand}" Margin="8,0,0,0"
                                     AutomationProperties.AutomationId="AddSiteButton"
                                     AutomationProperties.Name="Add blocked website"/>
                         </Grid>
@@ -247,7 +247,7 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Button Style="{StaticResource BtnGhost}" Height="32" Padding="12,0" Margin="0,0,8,8"
+                                    <Button Style="{StaticResource BtnCompact}" Margin="0,0,8,8"
                                             Content="{Binding}" ContentStringFormat="{}{0}  ×"
                                             Command="{Binding DataContext.RemoveSiteCommand,
                                                       RelativeSource={RelativeSource AncestorType=ItemsControl}}"
@@ -267,7 +267,7 @@
                     <StackPanel>
                         <Grid Margin="0,0,0,0">
                             <TextBlock Text="Find an app" Style="{StaticResource FieldLabel}" VerticalAlignment="Center" Margin="0"/>
-                            <Button Style="{StaticResource BtnQuiet}" HorizontalAlignment="Right" Height="28" Padding="8,0"
+                            <Button Style="{StaticResource BtnQuietIcon}" HorizontalAlignment="Right"
                                     Command="{Binding RefreshRunningCommand}"
                                     AutomationProperties.AutomationId="RefreshProcessesButton"
                                     AutomationProperties.Name="Refresh installed and running apps">
@@ -337,7 +337,7 @@
                                                        Visibility="{Binding HasNote, Converter={StaticResource BoolVis}}"/>
                                         </StackPanel>
 
-                                        <Button Grid.Column="2" Style="{StaticResource BtnGhost}" Height="32" Padding="12,0"
+                                        <Button Grid.Column="2" Style="{StaticResource BtnCompact}"
                                                 VerticalAlignment="Top" Margin="8,0,0,0"
                                                 Content="{Binding ActionLabel}"
                                                 Command="{Binding DataContext.PickCommand,
@@ -379,7 +379,7 @@
                      (numbered if that is taken) and opens with its name
                      selected, ready to type over. A copy is Duplicate's job,
                      inside the open blocklist (overhaul item 29). -->
-                <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Height="36" Padding="14,0" Margin="12,0,0,0"
+                <Button Grid.Column="1" Style="{StaticResource BtnCompact}" Margin="12,0,0,0"
                         Command="{Binding NewProfileCommand}"
                         AutomationProperties.AutomationId="NewProfileButton"
                         AutomationProperties.Name="New blocklist">
@@ -450,7 +450,7 @@
                                             </Border>
                                         </DataTemplate>
                                         <DataTemplate DataType="{x:Type vm:AddAppSlot}">
-                                            <Button Style="{StaticResource BtnGhost}" Margin="0,4,8,4" Padding="16,0"
+                                            <Button Style="{StaticResource BtnGhost}" Margin="0,4,8,4"
                                                     Command="{Binding DataContext.AddAppToProfileCommand, ElementName=Root}"
                                                     CommandParameter="{Binding Row}"
                                                     AutomationProperties.AutomationId="{Binding Row.Name, StringFormat=AddAppTo_{0}}"
@@ -471,7 +471,7 @@
                                 </ItemsControl>
 
                                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,6,0,0">
-                                    <Button Style="{StaticResource BtnGhost}" Height="36" Padding="14,0" Margin="8,0,0,0"
+                                    <Button Style="{StaticResource BtnCompact}" Margin="8,0,0,0"
                                             Command="{Binding DataContext.EditProfileCommand, ElementName=Root}"
                                             CommandParameter="{Binding}"
                                             AutomationProperties.AutomationId="{Binding Name, StringFormat=EditBlocklist_{0}}"

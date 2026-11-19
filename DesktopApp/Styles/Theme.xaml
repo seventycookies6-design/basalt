@@ -495,6 +495,19 @@
          own key because 21 call sites use it. -->
     <Style x:Key="BtnGhost" TargetType="Button" BasedOn="{StaticResource BtnBase}"/>
 
+    <!-- Compact: the secondary button for a row or a section header (Edit,
+         Start, Add schedule, the picker's Add), where a full-height button
+         would crowd the text it sits beside. It is the reference design's
+         "small" button (.btn.small in design/redesign-2026-11: 32 px beside a
+         36 px standard) at this app's scale: 36 beside the standard 40, the
+         height BtnIcon already has, so the two line up in a header.
+         Before overhaul item 29 this was written out by hand as
+         Height="36" Padding="14,0" on each button, with 32 and 28 px strays. -->
+    <Style x:Key="BtnCompact" TargetType="Button" BasedOn="{StaticResource BtnBase}">
+        <Setter Property="Height" Value="36"/>
+        <Setter Property="Padding" Value="14,0"/>
+    </Style>
+
     <!-- Destructive (§7): the raised control with a danger label and edge. Use
          wherever the app removes something the user added (e.g. "Remove" on a
          blocked app row). -->
@@ -545,6 +558,15 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+
+    <!-- Quiet icon: an icon-only quiet button beside a label, such as the
+         picker's Refresh. Square, 28 px, the size BtnLink has. Give it an
+         AutomationProperties.Name, since its content is a glyph. -->
+    <Style x:Key="BtnQuietIcon" TargetType="Button" BasedOn="{StaticResource BtnQuiet}">
+        <Setter Property="Width" Value="28"/>
+        <Setter Property="Height" Value="28"/>
+        <Setter Property="Padding" Value="0"/>
     </Style>
 
     <!-- Link: going to another place or to help, and nothing else (Part A,

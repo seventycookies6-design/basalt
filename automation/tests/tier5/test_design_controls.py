@@ -1492,3 +1492,56 @@ class TestFieldPaddingIsAppliedOnce:
                 if "StaticResource Field" in box and height and int(height.group(1)) < 40:
                     offenders.append(f"{path.name}: Height={height.group(1)}")
         assert not offenders, "fields shorter than 40 px clip their text:\n" + "\n".join(offenders)
+
+
+class TestPlansButtonsComeFromNamedStyles:
+    """
+    Overhaul item 29: Plans' row and header buttons were hand-built
+    (Height="36" Padding="14,0", with 32 and 28 px strays) beside standard 40 px
+    ones on the same cards. They now use BtnCompact, the reference design's
+    small button at this app's scale, and no button on Plans sets its own
+    size.
+    """
+
+    VIEWS = Path(DESKTOP_DIR) / "Views"
+    THEME = (Path(DESKTOP_DIR) / "Styles" / "Theme.xaml").read_text(encoding="utf-8")
+    PLANS = ("BlockedAppsView.xaml", "ScheduleView.xaml", "PlansView.xaml", "SleepBlockingView.xaml")
+
+    @staticmethod
+    def button_tags(xaml: str) -> list[str]:
+        xaml = re.sub(r"<!--.*?-->", "", xaml, flags=re.S)
+        return re.findall(r"<(?:Button|ToggleButton)\b[^>]*>", xaml)
+
+    def test_the_compact_button_is_one_style_at_the_icon_buttons_height(self):
+        compact = self.THEME.split('<Style x:Key="BtnCompact"')[1].split("</Style>")[0]
+        assert 'BasedOn="{StaticResource BtnBase}"' in compact
+        assert '<Setter Property="Height" Value="36"/>' in compact
+        assert '<Setter Property="Padding" Value="14,0"/>' in compact
+        icon = self.THEME.split('<Style x:Key="BtnIcon"')[1].split("</Style>")[0]
+        assert '<Setter Property="Height" Value="36"/>' in icon, \
+            "New template and the More button beside it must stay the same height"
+
+    @pytest.mark.parametrize("view", PLANS)
+    def test_no_button_on_plans_sets_its_own_height_or_padding(self, view):
+        for tag in self.button_tags((self.VIEWS / view).read_text(encoding="utf-8")):
+            for attribute in (" Height=", " Padding=", " Width=", " MinHeight=", " FontSize="):
+                assert attribute not in tag.replace("\n", " "), f"{view}: {tag[:120]}"
+
+    @pytest.mark.parametrize("view,auto_id", [
+        ("BlockedAppsView.xaml", "NewProfileButton"),
+        ("BlockedAppsView.xaml", "{Binding Name, StringFormat=EditBlocklist_{0}}"),
+        ("ScheduleView.xaml", "AddScheduleButton"),
+        ("ScheduleView.xaml", "EditSleepBlockingButton"),
+        ("ScheduleView.xaml", "NewTemplateButton"),
+        ("ScheduleView.xaml", "{Binding Name, StringFormat=EditTemplate_{0}}"),
+        ("ScheduleView.xaml", "{Binding Name, StringFormat=PlansTemplateStart_{0}}"),
+    ])
+    def test_row_and_header_buttons_use_the_compact_style(self, view, auto_id):
+        xaml = (self.VIEWS / view).read_text(encoding="utf-8")
+        tag = xaml.split(f'AutomationProperties.AutomationId="{auto_id}"')[0].rsplit("<Button", 1)[1]
+        assert 'Style="{StaticResource BtnCompact}"' in tag
+
+    def test_history_uses_the_same_compact_style(self):
+        xaml = (self.VIEWS / "HistoryView.xaml").read_text(encoding="utf-8")
+        assert 'Height="36" Padding="14,0"' not in xaml
+        assert xaml.count('Style="{StaticResource BtnCompact}"') == 3

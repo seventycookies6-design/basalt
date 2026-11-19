@@ -29,7 +29,7 @@
                         <TextBlock Text="Schedules" Style="{StaticResource CardTitle}" VerticalAlignment="Center" Margin="0,0,12,0"/>
                         <TextBlock Text="Start by themselves." Style="{StaticResource Body}" VerticalAlignment="Center"/>
                     </WrapPanel>
-                    <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Height="36" Padding="14,0" Margin="12,0,0,0"
+                    <Button Grid.Column="1" Style="{StaticResource BtnCompact}" Margin="12,0,0,0"
                             Command="{Binding AddScheduleCommand}"
                             AutomationProperties.AutomationId="AddScheduleButton"
                             AutomationProperties.Name="Add schedule">
@@ -58,7 +58,7 @@
                         <TextBlock Text="{Binding RowDetail}" Style="{StaticResource Caption}" TextWrapping="Wrap"
                                    AutomationProperties.AutomationId="SleepWindowText"/>
                     </StackPanel>
-                    <Button Grid.Column="2" Style="{StaticResource BtnGhost}" Height="36" Padding="14,0" Margin="12,0,0,0"
+                    <Button Grid.Column="2" Style="{StaticResource BtnCompact}" Margin="12,0,0,0"
                             VerticalAlignment="Center"
                             Command="{Binding DataContext.EditSleepCommand, ElementName=Root}"
                             AutomationProperties.AutomationId="EditSleepBlockingButton"
@@ -100,7 +100,7 @@
                                                    AutomationProperties.AutomationId="{Binding Id, StringFormat=ScheduleRow_{0}}"
                                                    AutomationProperties.Name="{Binding Summary}"/>
                                     </StackPanel>
-                                    <Button Grid.Column="2" Style="{StaticResource BtnGhost}" Height="36" Padding="14,0" Margin="12,0,0,0"
+                                    <Button Grid.Column="2" Style="{StaticResource BtnCompact}" Margin="12,0,0,0"
                                             VerticalAlignment="Center"
                                             Command="{Binding DataContext.EditScheduleCommand, ElementName=Root}"
                                             CommandParameter="{Binding}"
@@ -214,7 +214,7 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="Templates" Style="{StaticResource CardTitle}" VerticalAlignment="Center"/>
-                    <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Height="36" Padding="14,0" Margin="12,0,0,0"
+                    <Button Grid.Column="1" Style="{StaticResource BtnCompact}" Margin="12,0,0,0"
                             Command="{Binding NewTemplateCommand}"
                             AutomationProperties.AutomationId="NewTemplateButton"
                             AutomationProperties.Name="New template">
@@ -387,7 +387,7 @@
                                                        AutomationProperties.AutomationId="{Binding Name, StringFormat=TemplateDetail_{0}}"/>
                                         </Grid>
                                     </StackPanel>
-                                    <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Height="36" Padding="14,0"
+                                    <Button Grid.Column="1" Style="{StaticResource BtnCompact}"
                                             VerticalAlignment="Center"
                                             Command="{Binding DataContext.StartTemplateCommand, ElementName=Root}"
                                             CommandParameter="{Binding}"
@@ -399,7 +399,7 @@
                                             <TextBlock Text="Start" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
-                                    <Button Grid.Column="2" Style="{StaticResource BtnGhost}" Height="36" Padding="14,0" Margin="8,0,0,0"
+                                    <Button Grid.Column="2" Style="{StaticResource BtnCompact}" Margin="8,0,0,0"
                                             VerticalAlignment="Center"
                                             Command="{Binding DataContext.EditTemplateCommand, ElementName=Root}"
                                             CommandParameter="{Binding}"
