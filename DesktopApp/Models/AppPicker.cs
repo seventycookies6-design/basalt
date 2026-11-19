@@ -33,6 +33,24 @@ public class PickerEntry : INotifyPropertyChanged
     /// <summary>An exe on disk to take the icon from, when one is known.</summary>
     public string? ExePath { get; set; }
 
+    /// <summary>
+    /// Folders this entry blocks by instead of process names (overhaul item
+    /// 25): a game's install folder, or a launcher's games folders. Empty for
+    /// every ordinary app.
+    /// </summary>
+    public List<string> Folders { get; init; } = new();
+
+    public bool IsFolderEntry => Folders.Count > 0;
+
+    /// <summary>"steam" or "epic" on an entry for a launcher's whole library; empty otherwise.</summary>
+    public string Library { get; init; } = "";
+
+    /// <summary>A folder entry's identity on the blocklist and in its id: "steam:730", "epic:all".</summary>
+    public string Key { get; init; } = "";
+
+    /// <summary>Said in place of the source when set: "Steam game", "Epic library".</summary>
+    public string SourceText { get; init; } = "";
+
     private ImageSource? _icon;
     public ImageSource? Icon
     {
@@ -67,7 +85,7 @@ public class PickerEntry : INotifyPropertyChanged
     /// <summary>The Group already carries the category for suggested entries
     /// (shown as the tag chip, UI-SPEC.md A3), so this stays blank for those
     /// rather than repeating it in the caption underneath.</summary>
-    public string SourceLabel => Source switch
+    public string SourceLabel => SourceText.Length > 0 ? SourceText : Source switch
     {
         PickerSource.Suggested => "",
         PickerSource.Installed => "Installed",
@@ -78,7 +96,8 @@ public class PickerEntry : INotifyPropertyChanged
 
     /// <summary>Stable id for UI Automation: PickApp_steam.</summary>
     public string AutomationId =>
-        "PickApp_" + new string(Processes.FirstOrDefault("app").Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
+        "PickApp_" + new string((Key.Length > 0 ? Key : Processes.FirstOrDefault("app"))
+            .Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray());
 }
 
 /// <summary>The built-in suggestions and the rules for searching and merging entries.</summary>
@@ -367,6 +386,8 @@ public static class AppPicker
         return matches
             .OrderBy(e => q.Length > 0 && e.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
             .ThenBy(e => e.Source)
+            // Games sit together after the installed apps, whole libraries first (overhaul item 25).
+            .ThenBy(e => !e.IsFolderEntry ? 0 : e.Library.Length > 0 ? 1 : 2)
             .ThenBy(e => e.Source == PickerSource.Suggested ? "" : e.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }

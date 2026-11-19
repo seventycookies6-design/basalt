@@ -1115,3 +1115,333 @@ class TestClosedMeansGone:
         out = self.summary([{"app": "Steam", "couldNotClose": True}])
         assert out["takenBack"] == 0 and out["text"] == "Steam \u00b7 could not be closed"
 
+
+class TestGameLibraryFilesAreReadTolerantly:
+    """
+    Overhaul item 25: Steam's and Epic's own files say what is installed and
+    where. They are another program's files, so every odd shape gives the
+    best reading available, or nothing, and never an error. Run on the real
+    parsers (Models/GameLibraries.cs).
+    """
+
+    LIBRARIES = (
+        '"libraryfolders"\n{\n'
+        '\t"contentstatsid"\t\t"-123456"\n'
+        '\t"0"\n\t{\n'
+        '\t\t"path"\t\t"C:\\\\Program Files (x86)\\\\Steam"\n'
+        '\t\t"label"\t\t""\n'
+        '\t\t"apps"\n\t\t{\n\t\t\t"730"\t\t"35000000000"\n\t\t}\n'
+        '\t}\n'
+        '\t"1"\n\t{\n\t\t"path"\t\t"D:\\\\SteamLibrary"\n\t}\n'
+        '}\n'
+    )
+
+    MANIFEST = (
+        '"AppState"\n{\n'
+        '\t"appid"\t\t"730"\n'
+        '\t"Universe"\t\t"1"\n'
+        '\t"name"\t\t"Counter-Strike 2"\n'
+        '\t"StateFlags"\t\t"4"\n'
+        '\t"installdir"\t\t"Counter-Strike Global Offensive"\n'
+        '\t"UserConfig"\n\t{\n\t\t"language"\t\t"english"\n\t}\n'
+        '}\n'
+    )
+
+    EPIC = {
+        "FormatVersion": 0,
+        "bIsIncompleteInstall": False,
+        "AppCategories": ["public", "games", "applications"],
+        "DisplayName": "Fortnite",
+        "InstallLocation": "C:\\Program Files\\Epic Games\\Fortnite",
+        "AppName": "Fortnite",
+        "MainGameAppName": "Fortnite",
+    }
+
+    @staticmethod
+    def libraries(vdf):
+        from core.model_probe import probe
+        return probe({"cmd": "game-steam-libraries", "vdf": vdf})["folders"]
+
+    @staticmethod
+    def steam(acf, library="D:\\SteamLibrary"):
+        from core.model_probe import probe
+        return probe({"cmd": "game-steam-manifest", "acf": acf, "library": library})["game"]
+
+    @staticmethod
+    def epic(text):
+        from core.model_probe import probe
+        return probe({"cmd": "game-epic-manifest", "json": text})["game"]
+
+    # ------------------------------------------------ libraryfolders.vdf
+
+    def test_every_library_folder_is_read_with_its_backslashes_unescaped(self):
+        assert self.libraries(self.LIBRARIES) == ["C:\\Program Files (x86)\\Steam", "D:\\SteamLibrary"]
+
+    def test_the_older_number_to_path_shape_is_read_too(self):
+        old = ('// written by an older Steam\n"LibraryFolders"\n{\n'
+               '\t"TimeNextStatsReport"\t"1700000000"\n'
+               '\t"1"\t\t"D:\\\\Games\\\\Steam"\n'
+               '\t"2"\t\t"E:\\\\More"\n}\n')
+        assert self.libraries(old) == ["D:\\Games\\Steam", "E:\\More"]
+
+    def test_single_backslashes_and_unquoted_words_are_kept_as_written(self):
+        odd = '"libraryfolders" { "0" { "path" "D:\\Games\\Steam" } 1 { path E:\\Steam } }'
+        assert self.libraries(odd) == ["D:\\Games\\Steam", "E:\\Steam"]
+
+    def test_a_library_listed_twice_is_one_library(self):
+        twice = '"libraryfolders" { "0" { "path" "D:\\\\Steam" } "1" { "path" "d:\\\\steam" } }'
+        assert self.libraries(twice) == ["D:\\Steam"]
+
+    @pytest.mark.parametrize("text", [
+        None, "", "   ", "not a vdf file at all", '"libraryfolders"', '"libraryfolders" {',
+        '{{{{ "', '"libraryfolders" { "0" { "label" "no path here" } }', '"somethingelse" { "0" { "path" "D:\\\\S" } }',
+    ])
+    def test_a_missing_or_broken_file_is_no_libraries_not_an_error(self, text):
+        assert self.libraries(text) == []
+
+    def test_a_file_cut_off_halfway_still_gives_what_it_had(self):
+        cut = self.LIBRARIES[: self.LIBRARIES.index('"1"')]
+        assert self.libraries(cut) == ["C:\\Program Files (x86)\\Steam"]
+
+    # ------------------------------------------------- appmanifest_*.acf
+
+    def test_a_manifest_gives_the_name_and_the_games_own_folder(self):
+        game = self.steam(self.MANIFEST)
+        assert game == {
+            "store": "steam", "id": "730", "name": "Counter-Strike 2", "key": "steam:730",
+            "folder": "D:\\SteamLibrary\\steamapps\\common\\Counter-Strike Global Offensive",
+        }
+
+    @pytest.mark.parametrize("library", ["D:\\SteamLibrary\\", "D:/SteamLibrary", "D:/SteamLibrary/"])
+    def test_the_library_folder_may_be_written_any_way(self, library):
+        assert self.steam(self.MANIFEST, library)["folder"] == \
+            "D:\\SteamLibrary\\steamapps\\common\\Counter-Strike Global Offensive"
+
+    def test_a_quote_inside_a_name_is_read(self):
+        game = self.steam(self.MANIFEST.replace("Counter-Strike 2", 'Say \\"Hello\\"'))
+        assert game["name"] == 'Say "Hello"'
+
+    @pytest.mark.parametrize("installdir", ["..", ".", "..\\\\..\\\\Windows", "C:\\\\Windows", "a/b"])
+    def test_an_install_folder_that_is_not_one_folder_name_is_refused(self, installdir):
+        """The manifest must not be able to point a block outside the games folder."""
+        assert self.steam(self.MANIFEST.replace("Counter-Strike Global Offensive", installdir)) is None
+
+    @pytest.mark.parametrize("acf", [
+        None, "", "garbage", '"AppState" { "appid" "730" "name" "No folder" }',
+        '"AppState" { "appid" "730" "installdir" "NoName" }', '"AppState" { "name" "x" "installdir" "y" }',
+        '"AppState" { "appid" "730" "name" "" "installdir" "Empty name" }',
+    ])
+    def test_a_manifest_without_a_game_in_it_is_nothing(self, acf):
+        assert self.steam(acf) is None
+
+    def test_steams_own_runtime_packages_are_not_games(self):
+        redist = self.MANIFEST.replace('"730"', '"228980"').replace(
+            "Counter-Strike 2", "Steamworks Common Redistributables")
+        assert self.steam(redist) is None
+
+    # ------------------------------------------------------ Epic's .item
+
+    def test_an_epic_manifest_gives_the_name_and_the_install_folder(self):
+        assert self.epic(json.dumps(self.EPIC)) == {
+            "store": "epic", "id": "Fortnite", "name": "Fortnite", "key": "epic:Fortnite",
+            "folder": "C:\\Program Files\\Epic Games\\Fortnite",
+        }
+
+    def test_forward_slashes_a_trailing_separator_and_a_trailing_comma_are_fine(self):
+        text = ('{ "DisplayName": "Rocket League", "AppName": "Sugar", '
+                '"InstallLocation": "D:/Epic/rocketleague/", }')
+        assert self.epic(text)["folder"] == "D:\\Epic\\rocketleague"
+
+    @pytest.mark.parametrize("change", [
+        {"bIsIncompleteInstall": True},
+        {"MainGameAppName": "SomeOtherGame"},                 # add-on content inside another game
+        {"AppCategories": ["public", "engines"]},             # Unreal Engine installs the same way
+        {"DisplayName": ""},
+        {"InstallLocation": None},
+    ])
+    def test_what_is_not_an_installed_game_is_left_out(self, change):
+        assert self.epic(json.dumps({**self.EPIC, **change})) is None
+
+    @pytest.mark.parametrize("text", [None, "", "{ not json", "[]", '"a string"', "null"])
+    def test_a_broken_epic_manifest_is_nothing_not_an_error(self, text):
+        assert self.epic(text) is None
+
+    # ------------------------------------------------------- the picker
+
+    def test_the_picker_offers_each_library_and_each_game_under_games(self):
+        from core.model_probe import probe
+        entries = probe({"cmd": "game-picker",
+                         "steamFolders": ["C:\\Program Files (x86)\\Steam\\steamapps\\common",
+                                          "D:\\SteamLibrary\\steamapps\\common"],
+                         "games": [
+                             {"store": "steam", "id": "730", "name": "Counter-Strike 2",
+                              "folder": "D:\\SteamLibrary\\steamapps\\common\\Counter-Strike Global Offensive"},
+                             {"store": "epic", "id": "Fortnite", "name": "Fortnite",
+                              "folder": "C:\\Program Files\\Epic Games\\Fortnite"},
+                             {"store": "epic", "id": "Sugar", "name": "Rocket League",
+                              "folder": "D:\\Epic\\rocketleague"},
+                         ]})["entries"]
+        assert [e["name"] for e in entries] == [
+            "All Epic games", "All Steam games", "Counter-Strike 2", "Fortnite", "Rocket League"]
+        assert {e["group"] for e in entries} == {"Games"}
+        assert all(e["processes"] == 0 for e in entries), "blocked by folder, not by exe name"
+        by_name = {e["name"]: e for e in entries}
+        steam = by_name["All Steam games"]
+        assert steam["library"] == "steam" and steam["id"] == "PickApp_steam_all"
+        assert steam["folders"] == ["C:\\Program Files (x86)\\Steam\\steamapps\\common",
+                                    "D:\\SteamLibrary\\steamapps\\common"]
+        assert "Steam itself stays open" in steam["note"]
+        assert sorted(by_name["All Epic games"]["folders"]) == [
+            "C:\\Program Files\\Epic Games\\Fortnite", "D:\\Epic\\rocketleague"]
+        assert by_name["Counter-Strike 2"]["label"] == "Steam game"
+        assert by_name["Fortnite"]["id"] == "PickApp_epic_Fortnite"
+        assert len({e["id"] for e in entries}) == len(entries), "every entry has its own id"
+
+    def test_a_pc_without_launchers_offers_no_games(self):
+        from core.model_probe import probe
+        assert probe({"cmd": "game-picker", "steamFolders": [], "games": []})["entries"] == []
+
+    def test_a_game_is_found_by_searching_its_name(self):
+        from core.model_probe import probe
+        entries = probe({"cmd": "game-picker", "query": "fort", "steamFolders": [],
+                         "games": [{"store": "epic", "id": "Fortnite", "name": "Fortnite",
+                                    "folder": "C:\\Program Files\\Epic Games\\Fortnite"}]})["entries"]
+        assert [e["name"] for e in entries] == ["Fortnite"]
+
+
+class TestAFolderEntryBlocksWhatIsInsideItsFolder:
+    """
+    Overhaul item 25, the rule (FolderBlock in Models/GameLibraries.cs): a
+    process is blocked by a folder entry when its executable is inside one
+    of the entry's folders. Matching by exe name missed games started from a
+    launcher.
+    """
+
+    COMMON = "D:\\SteamLibrary\\steamapps\\common"
+    KEEP_WHOLE = ["C:\\Windows", "C:\\Program Files", "C:\\Program Files (x86)", "C:\\ProgramData",
+                  "C:\\Users\\ada", "C:\\Users\\ada\\AppData\\Local\\FlowShield"]
+    CRITICAL = ["explorer", "svchost", "flowshield", "cmd", "code"]
+
+    def rule(self, exe, folders, process="game"):
+        from core.model_probe import probe
+        return probe({"cmd": "folder-block", "exe": exe, "process": process, "folders": folders,
+                      "critical": self.CRITICAL, "keepWhole": self.KEEP_WHOLE, "neverInside": ["C:\\Windows"]})
+
+    def blocked(self, exe, folders, process="game"):
+        return self.rule(exe, folders, process)["blockedBy"] is not None
+
+    # ------------------------------------------------ inside and outside
+
+    def test_an_exe_inside_the_folder_is_blocked_at_any_depth(self):
+        assert self.blocked(self.COMMON + "\\Counter-Strike Global Offensive\\game\\bin\\win64\\cs2.exe",
+                            [self.COMMON])
+        assert self.blocked("C:\\Games\\Doom\\doom.exe", ["C:\\Games\\Doom"])
+
+    def test_an_exe_outside_the_folder_is_not(self):
+        assert not self.blocked("C:\\Program Files (x86)\\Steam\\steam.exe", [self.COMMON])
+        assert not self.blocked("D:\\SteamLibrary\\steamapps\\downloading\\tool.exe", [self.COMMON])
+        assert not self.blocked("E:\\SteamLibrary\\steamapps\\common\\Game\\game.exe", [self.COMMON])
+
+    def test_the_steam_client_is_outside_its_own_games_folder(self):
+        common = "C:\\Program Files (x86)\\Steam\\steamapps\\common"
+        for client in ("steam.exe", "bin\\cef\\cef.win7x64\\steamwebhelper.exe", "steamservice.exe"):
+            assert not self.blocked("C:\\Program Files (x86)\\Steam\\" + client, [common])
+
+    def test_a_folder_that_only_starts_the_same_is_not_inside(self):
+        assert not self.blocked("C:\\GamesOther\\doom.exe", ["C:\\Games"])
+        assert not self.blocked("C:\\Games2\\Doom\\doom.exe", ["C:\\Games"])
+        assert not self.blocked("D:\\SteamLibrary\\steamapps\\common2\\x.exe", [self.COMMON])
+
+    def test_case_does_not_matter(self):
+        assert self.blocked("d:\\steamlibrary\\STEAMAPPS\\Common\\Game\\GAME.EXE", [self.COMMON])
+        assert self.blocked(self.COMMON + "\\Game\\game.exe", [self.COMMON.upper()])
+
+    @pytest.mark.parametrize("folder", [
+        "D:\\SteamLibrary\\steamapps\\common", "D:\\SteamLibrary\\steamapps\\common\\",
+        "D:\\SteamLibrary\\steamapps\\common\\\\", "D:/SteamLibrary/steamapps/common/",
+        "D:\\SteamLibrary\\.\\steamapps\\other\\..\\common", '"D:\\SteamLibrary\\steamapps\\common"',
+        "\\\\?\\D:\\SteamLibrary\\steamapps\\common",
+    ])
+    def test_a_trailing_separator_or_another_spelling_is_the_same_folder(self, folder):
+        assert self.blocked(self.COMMON + "\\Game\\game.exe", [folder])
+        assert not self.blocked("D:\\SteamLibrary\\steamapps\\commonplace\\game.exe", [folder])
+
+    def test_dot_dot_cannot_walk_an_exe_into_a_folder_or_out_of_one(self):
+        assert not self.blocked(self.COMMON + "\\..\\..\\steam.exe", [self.COMMON])
+        assert self.blocked("D:\\Elsewhere\\..\\SteamLibrary\\steamapps\\common\\Game\\game.exe", [self.COMMON])
+
+    def test_the_folder_itself_and_a_path_that_is_not_full_match_nothing(self):
+        assert not self.blocked(self.COMMON, [self.COMMON])
+        assert not self.blocked("Game\\game.exe", [self.COMMON])
+        assert not self.blocked(None, [self.COMMON])
+        assert not self.blocked(self.COMMON + "\\Game\\game.exe", ["steamapps\\common", "", None and ""])
+
+    def test_any_one_of_several_folders_is_enough(self):
+        folders = ["C:\\Program Files (x86)\\Steam\\steamapps\\common", self.COMMON]
+        out = self.rule(self.COMMON + "\\Hades\\x64\\Hades.exe", folders)
+        assert out["blockedBy"] == self.COMMON + "\\"
+        assert out["child"] == "Hades", "a whole-library entry names the game by its folder"
+
+    # ----------------------------------------------------- what is spared
+
+    @pytest.mark.parametrize("process", ["explorer", "svchost", "FlowShield", "cmd", "code"])
+    def test_a_critical_process_inside_a_blocked_folder_is_spared(self, process):
+        exe = self.COMMON + "\\Game\\" + process + ".exe"
+        assert self.blocked(exe, [self.COMMON], process="game"), "the folder does block an ordinary program"
+        assert not self.blocked(exe, [self.COMMON], process=process)
+
+    @pytest.mark.parametrize("folder", [
+        "C:\\", "C:", "D:\\", "\\\\nas\\games", "C:\\Windows", "C:\\Windows\\System32", "C:\\Program Files",
+        "C:\\Program Files (x86)", "C:\\ProgramData", "C:\\Users", "C:\\Users\\ada",
+        "C:\\Users\\ada\\AppData\\Local", "C:\\Users\\ada\\AppData\\Local\\FlowShield", "relative\\folder", "",
+    ])
+    def test_a_folder_too_broad_to_block_by_is_ignored(self, folder):
+        """Not offered by the picker; a hand-edited settings file must not turn Basalt on the whole PC."""
+        out = self.rule("C:\\Windows\\System32\\notepad.exe", [folder])
+        assert out["usable"] == [] and out["blockedBy"] is None
+        assert not self.blocked("C:\\Users\\ada\\AppData\\Local\\FlowShield\\FlowShield.exe", [folder])
+
+    @pytest.mark.parametrize("folder", [
+        "C:\\Program Files (x86)\\Steam\\steamapps\\common", "D:\\Games", "D:\\SteamLibrary\\steamapps\\common",
+        "C:\\Program Files\\Epic Games\\Fortnite", "C:\\Users\\ada\\Games", "\\\\nas\\games\\Steam",
+    ])
+    def test_a_games_folder_is_usable(self, folder):
+        assert len(self.rule("C:\\x.exe", [folder])["usable"]) == 1
+
+
+class TestFolderEntriesLiveInTheSettingsFile:
+    """Overhaul item 25: the new fields are optional, so every older file loads as it did."""
+
+    @staticmethod
+    def load(apps):
+        from core.model_probe import probe
+        return probe({"cmd": "folder-entry-settings", "settings": {
+            "Profiles": [{"Id": "a", "Name": "Default", "Apps": apps}], "ActiveProfileId": "a"}})
+
+    def test_an_app_saved_before_folder_entries_is_an_ordinary_app(self):
+        out = self.load([{"Name": "Steam", "ProcessName": "steam", "ExtraProcessNames": ["steamwebhelper"]}])
+        app = out["apps"][0]
+        assert app["isFolderEntry"] is False and app["folders"] == [] and app["library"] is None
+        assert app["processes"] == ["steam", "steamwebhelper"]
+        assert app["summary"] == "steam.exe, steamwebhelper.exe"
+
+    @pytest.mark.parametrize("folders", [None, []])
+    def test_a_null_or_empty_folder_list_is_an_ordinary_app(self, folders):
+        app = self.load([{"Name": "Slack", "ProcessName": "slack", "Folders": folders}])["apps"][0]
+        assert app["isFolderEntry"] is False and app["processes"] == ["slack"]
+
+    def test_a_folder_entry_survives_a_save_a_clone_and_a_duplicate(self):
+        entry = {"Name": "All Steam games", "ProcessName": "steam:all", "Library": "steam",
+                 "Folders": ["C:\\Program Files (x86)\\Steam\\steamapps\\common",
+                             "D:\\SteamLibrary\\steamapps\\common"]}
+        out = self.load([entry])
+        for app in (out["apps"][0], out["duplicate"][0]):
+            assert app["isFolderEntry"] is True and app["library"] == "steam"
+            assert app["folders"] == entry["Folders"]
+            assert app["processes"] == [], "its key is not a process name, and blocks nothing by name"
+            assert app["category"] == "Games"
+            assert app["summary"] == ("any program in C:\\Program Files (x86)\\Steam\\steamapps\\common"
+                                      " and 1 more folder")
+        saved = out["saved"]["Profiles"][0]["Apps"][0]
+        assert saved["Folders"] == entry["Folders"] and saved["Library"] == "steam"
+

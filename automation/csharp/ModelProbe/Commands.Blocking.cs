@@ -14,8 +14,102 @@ internal static partial class Commands
         "picker-notice" => PickerNotice(request),
         "close-attempt" => CloseAttemptRule(request),
         "stopped-apps-honest" => StoppedAppsHonest(request),
+        "game-steam-libraries" => new JsonObject
+        {
+            ["folders"] = new JsonArray(GameLibraries.SteamLibraryFolders((string?)request["vdf"])
+                .Select(f => (JsonNode)f).ToArray()),
+        },
+        "game-steam-manifest" => GameJson(GameLibraries.SteamGame((string?)request["acf"], (string)request["library"]!)),
+        "game-epic-manifest" => GameJson(GameLibraries.EpicGame((string?)request["json"])),
+        "game-picker" => GamePicker(request),
+        "folder-block" => FolderBlockRule(request),
+        "folder-entry-settings" => FolderEntrySettings(request),
         _ => null,
     };
+
+    private static JsonNode GameJson(InstalledGame? game) => new JsonObject
+    {
+        ["game"] = game is null
+            ? null
+            : new JsonObject
+            {
+                ["store"] = game.Store, ["id"] = game.Id, ["name"] = game.Name,
+                ["folder"] = game.Folder, ["key"] = game.Key,
+            },
+    };
+
+    private static GameLibraryScan ScanFrom(JsonObject request) => new(
+        request["steamFolders"]?.AsArray().Select(f => (string)f!).ToList() ?? new List<string>(),
+        request["games"]?.AsArray().Select(g => new InstalledGame(
+            (string)g!["store"]!, (string)g["id"]!, (string)g["name"]!, (string)g["folder"]!)).ToList()
+        ?? new List<InstalledGame>());
+
+    /// <summary>{"steamFolders": [...], "games": [...]} -> the picker's Games entries, in the order Find an app lists them.</summary>
+    private static JsonNode GamePicker(JsonObject request)
+    {
+        var entries = AppPicker.Filter(GameLibraries.PickerEntries(ScanFrom(request)), (string?)request["query"]);
+        return new JsonObject
+        {
+            ["entries"] = new JsonArray(entries.Select(e => (JsonNode)new JsonObject
+            {
+                ["name"] = e.Name, ["key"] = e.Key, ["group"] = e.Group, ["library"] = e.Library,
+                ["label"] = e.SourceLabel, ["note"] = e.Note, ["id"] = e.AutomationId,
+                ["folders"] = new JsonArray(e.Folders.Select(f => (JsonNode)f).ToArray()),
+                ["processes"] = e.Processes.Count,
+            }).ToArray()),
+        };
+    }
+
+    /// <summary>
+    /// The folder rule. {"exe", "process", "folders": [...], "critical": [...], "keepWhole": [...], "neverInside": [...]}
+    /// -> which folder claims the process (after the too-broad ones are dropped), and the pieces of the rule.
+    /// </summary>
+    private static JsonNode FolderBlockRule(JsonObject request)
+    {
+        static List<string> Strings(JsonNode? node) =>
+            node?.AsArray().Select(x => (string)x!).ToList() ?? new List<string>();
+
+        var exe = (string?)request["exe"];
+        var process = (string?)request["process"] ?? "game";
+        var critical = Strings(request["critical"]);
+        var usable = FolderBlock.Usable(Strings(request["folders"]), Strings(request["keepWhole"]),
+            Strings(request["neverInside"]));
+        var targets = usable.Select(f => (f, f)).ToList();
+        var claimed = FolderBlock.TargetFor(process, exe, targets,
+            name => critical.Contains(name, StringComparer.OrdinalIgnoreCase));
+        return new JsonObject
+        {
+            ["blockedBy"] = claimed,
+            ["usable"] = new JsonArray(usable.Select(f => (JsonNode)f).ToArray()),
+            ["normalized"] = FolderBlock.Normalize(exe),
+            ["child"] = claimed is null ? null : FolderBlock.ChildFolderName(exe, claimed),
+        };
+    }
+
+    /// <summary>
+    /// {"settings": {...}} -> the settings as loaded, cloned and saved again: each app of the active
+    /// blocklist with what it blocks by. Proves a file from before folder entries still loads, and
+    /// that one with them survives the round trip.
+    /// </summary>
+    private static JsonNode FolderEntrySettings(JsonObject request)
+    {
+        var loaded = request["settings"].Deserialize<AppSettings>()!;
+        var settings = loaded.Clone();
+        var copy = settings.DuplicateProfile(settings.ActiveProfile.Id);
+        static JsonArray Apps(BlocklistProfile profile) => new(profile.Apps.Select(a => (JsonNode)new JsonObject
+        {
+            ["name"] = a.DisplayName, ["process"] = a.ProcessName, ["library"] = a.Library,
+            ["isFolderEntry"] = a.IsFolderEntry, ["summary"] = a.ProcessSummary, ["category"] = a.Category,
+            ["folders"] = new JsonArray(a.Folders.Select(f => (JsonNode)f).ToArray()),
+            ["processes"] = new JsonArray(a.AllProcessNames.Select(n => (JsonNode)n).ToArray()),
+        }).ToArray());
+        return new JsonObject
+        {
+            ["apps"] = Apps(settings.ActiveProfile),
+            ["duplicate"] = copy is null ? null : Apps(copy),
+            ["saved"] = JsonSerializer.SerializeToNode(settings),
+        };
+    }
 
     /// <summary>
     /// {"tries": [{"denied", "running"}...]} -> the verdict of each try at closing one app, in order,
