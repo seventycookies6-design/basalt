@@ -247,7 +247,13 @@ public class LicenseService
                 MutateAndSave(settings, s =>
                 {
                     s.IsPro = true;
-                    s.LicenseKey = body.LicenseKey ?? key;
+                    // Only a key the server confirmed. It leaves the key out
+                    // of its answer when it matched the purchase by email, and
+                    // a key typed beside that email may be mistyped or another
+                    // license's. Stored, it sent Deactivate after a license
+                    // the server does not know: the answer was "not found",
+                    // the app said the seat was free, and the seat stayed held.
+                    s.LicenseKey = body.LicenseKey ?? "";
                     s.LicenseEmail = body.Email ?? mail;
                     // What this PC needs to give its own seat back when it
                     // holds no key (see ReleaseOwnSeatAsync).
