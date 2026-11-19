@@ -717,9 +717,13 @@ class TestSmallWindowsOverOtherApps:
             assert mini is not None, "Basalt was minimised during a sprint and no mini timer opened"
             assert ctypes.windll.user32.GetForegroundWindow() != mini.handle, "the mini timer took the foreground"
 
+            # Its accessible name is spoken, "15 minutes left in this sprint",
+            # because the figures alone do not say of what; it changes once a
+            # minute, so liveness is judged by what is drawn.
             countdown = mini.child_window(auto_id="MiniTimerCountdown")
-            first = countdown.window_text()
-            assert re.fullmatch(r"\d{1,3}:\d{2}", first), first
+            named = countdown.window_text()
+            assert re.search(r"\d", named) and "left" in named, named
+            first = mini.capture_as_image().tobytes()
             assert mini.child_window(auto_id="MiniTimerShield").window_text() in ("Soft", "Firm", "Sealed")
             assert mini.child_window(auto_id="MiniTimerCloseButton").exists()
 
@@ -728,8 +732,8 @@ class TestSmallWindowsOverOtherApps:
             later = first
             while time.time() < deadline and later == first:
                 time.sleep(0.5)
-                later = countdown.window_text()
-            assert later != first, f"the mini timer's countdown did not move from {first}"
+                later = mini.capture_as_image().tobytes()
+            assert later != first, "the mini timer's countdown did not move in six seconds"
 
             # Its one button brings the main window back, and then the mini timer goes.
             mini.child_window(auto_id="MiniTimerOpenButton").invoke()

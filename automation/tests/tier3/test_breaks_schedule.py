@@ -291,7 +291,10 @@ class TestSchedulePage:
         assert fresh_app.is_selected("ScheduleTemplate_Exam prep")
         assert fresh_app.toggle_state("ScheduleDay_Sat") is True
         assert fresh_app.toggle_state("ScheduleDay_Mon") is False
-        assert fresh_app.text_of("ScheduleTimeInput") == "09:00"
+        # Shown in the PC's own time format (overhaul item 20); typing accepts
+        # either, which the 24-hour "10:30" below relies on.
+        shown = fresh_app.text_of("ScheduleTimeInput").replace("\u202f", " ")
+        assert shown in ("09:00", "9:00", "9:00 AM"), shown
         assert fresh_app.toggle_state("ScheduleAskFirstToggle") is False
 
         fresh_app.set_text("ScheduleTimeInput", "10:30")
