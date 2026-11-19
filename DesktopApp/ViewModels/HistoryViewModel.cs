@@ -16,7 +16,7 @@ public class HeatCell
     public HeatCell(HistoryStats.Cell cell)
     {
         Step = cell.Step;
-        Name = $"{cell.Day:ddd d MMM}: "
+        Name = $"{HistoryDates.Day(cell.Day, DateTime.Now)}: "
             + (cell.Minutes == 1 ? "1 focus minute" : $"{cell.Minutes} focus minutes");
     }
 
@@ -32,8 +32,9 @@ public class HistoryRow
         var started = session.StartedUtc.ToLocalTime();
         Shield = session.Shield;
 
-        // A comma, not a middle dot, between the two facts (#434).
-        WhenText = $"{started:ddd d MMM}, {started:HH:mm}";
+        // A comma, not a middle dot, between the two facts (#434); the day and
+        // the time in the PC's own format (HistoryDates).
+        WhenText = HistoryDates.DayTime(started, DateTime.Now);
 
         // Planned as well as actual, so "25 min planned, 12 min run" is visible
         // rather than looking like a sprint that was always meant to be short.
@@ -75,7 +76,7 @@ public class MilestoneRow
     {
         TitleText = Milestones.Title(kind);
         SentenceText = Milestones.Sentence(kind);
-        EarnedText = earnedUtc.ToLocalTime().ToString("d MMM yyyy");
+        EarnedText = HistoryDates.Date(earnedUtc.ToLocalTime());
         AccessibleName = $"{TitleText}, earned {EarnedText}. {SentenceText}";
     }
 
@@ -284,7 +285,7 @@ public class HistoryViewModel : ViewModelBase
         var now = DateTime.Now;
         var week = HistoryStats.ForWeek(S.Sessions, now);
 
-        WeekRangeText = $"{week.Start:d MMM} – {week.End:d MMM}";
+        WeekRangeText = HistoryDates.Range(week.Start, week.End, now);
         WeekFocusText = (week.FocusMinutes / 60).ToString("0.0");
         WeekSprintsText = week.SprintsCompleted.ToString("0");
         WeekDistractionsText = week.Distractions.ToString("0");
@@ -308,7 +309,7 @@ public class HistoryViewModel : ViewModelBase
         var peak = cells.Count == 0 ? 0 : cells.Max(c => c.Minutes);
         HeatmapRangeText = cells.Count == 0
             ? ""
-            : $"{cells[0].Day:d MMM} – {cells[^1].Day:d MMM}";
+            : HistoryDates.Range(cells[0].Day, cells[^1].Day, now);
         HeatmapPeakText = $"best day {peak} min";
         HeatmapDescription =
             $"Focus minutes over the last {cells.Count} days, "

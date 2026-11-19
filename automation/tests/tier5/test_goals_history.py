@@ -700,3 +700,45 @@ class TestHistoryPage:
         assert 'AutomationProperties.AutomationId="HistoryRowIntention"' in xaml
         vm = self.VM.read_text(encoding="utf-8")
         assert "OrderByDescending(s => s.StartedUtc)" in vm, "newest first"
+
+
+# ============================ History: the record that builds up (item 26)
+
+class TestHistoryRecord:
+    """
+    Overhaul item 26. History showed only the current week, a 30-day grid with
+    a ragged last row, hard-coded date patterns, and rebuilt one row per stored
+    sprint on every visit. These pin what replaced each of those.
+    """
+
+    DESKTOP = Path(DESKTOP_DIR)
+    XAML = DESKTOP / "Views" / "HistoryView.xaml"
+    CODE = DESKTOP / "Views" / "HistoryView.xaml.cs"
+    VM = DESKTOP / "ViewModels" / "HistoryViewModel.cs"
+    MODEL = DESKTOP / "Models" / "HistoryStats.cs"
+
+    def _read(self, path: Path) -> str:
+        return path.read_text(encoding="utf-8-sig")
+
+    # ------------------------------------------------- dates in the PC's format
+
+    def test_no_date_or_time_pattern_is_hard_coded_on_history(self):
+        """
+        The bug: "{started:ddd d MMM}, {started:HH:mm}" and three more like it,
+        so a PC set to 2:05 PM and Nov 14 read 14:05 and 14 Nov.
+        """
+        vm = self._read(self.VM)
+        for pattern in ("HH:mm", "d MMM", ":ddd", "MMM yyyy", "hh:mm"):
+            assert pattern not in vm, \
+                f"History formats a date with a fixed {pattern!r}; use HistoryDates"
+        assert "HistoryDates.DayTime(" in vm, "a sprint's heading goes through the helper"
+        assert "HistoryDates.Range(" in vm, "the week and heatmap ranges go through the helper"
+        assert "HistoryDates.Date(" in vm, "the day a milestone was earned goes through the helper"
+
+    def test_the_helper_formats_in_the_current_culture(self):
+        model = self._read(self.MODEL)
+        helper = model.split("public static class HistoryDates", 1)[1]
+        assert "CultureInfo.CurrentCulture" in helper
+        assert "InvariantCulture" not in helper, "the PC's format, not a fixed one"
+        assert 'ToString("t"' in helper, "the short time pattern follows the PC's 12 or 24 hour clock"
+        assert "HH" not in helper and "hh" not in helper

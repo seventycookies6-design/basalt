@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace FlowShield.Models;
 
 /// <summary>
@@ -216,4 +218,65 @@ public static class HistoryStats
             .ThenBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase)
             .Select(a => a.DisplayName)
             .FirstOrDefault() ?? "";
+}
+
+/// <summary>
+/// How History writes a day, a time and a range of days: in the PC's own
+/// format (overhaul item 26). Every date and time on the page goes through
+/// here, so none of it is a hard-coded "d MMM" or a 24-hour "HH:mm" that reads
+/// as foreign on a PC set to 2:05 PM and Nov 14.
+///
+/// The culture is a parameter only so tier 1 can ask for one by name; the app
+/// always passes none and gets <see cref="CultureInfo.CurrentCulture"/>, which
+/// carries the formats the customer chose in Windows' regional settings.
+/// </summary>
+public static class HistoryDates
+{
+    private static CultureInfo Of(CultureInfo? culture) => culture ?? CultureInfo.CurrentCulture;
+
+    /// <summary>"14:05" or "2:05 PM": the PC's short time.</summary>
+    public static string Time(DateTime local, CultureInfo? culture = null) =>
+        local.ToString("t", Of(culture));
+
+    /// <summary>The PC's short date, year included: "14/11/2026" or "11/14/2026".</summary>
+    public static string Date(DateTime local, CultureInfo? culture = null) =>
+        local.ToString("d", Of(culture));
+
+    /// <summary>"Sat": the weekday, abbreviated in the PC's language.</summary>
+    public static string Weekday(DateTime local, CultureInfo? culture = null) =>
+        local.ToString("ddd", Of(culture));
+
+    /// <summary>
+    /// "14 Nov" or "Nov 14": the day and month in the PC's own order, with the
+    /// month abbreviated. There is no standard pattern for that, so it is the
+    /// culture's month-and-day pattern with the long month name shortened.
+    /// </summary>
+    public static string DayMonth(DateTime local, CultureInfo? culture = null)
+    {
+        var c = Of(culture);
+        return local.ToString(c.DateTimeFormat.MonthDayPattern.Replace("MMMM", "MMM"), c);
+    }
+
+    /// <summary>
+    /// "Sat 14 Nov" for a day in the year <paramref name="nowLocal"/> is in;
+    /// a day in any other year is the short date with its year, since "Sat 14
+    /// Nov" in a list that reaches back past January would not say which.
+    /// </summary>
+    public static string Day(DateTime local, DateTime nowLocal, CultureInfo? culture = null) =>
+        local.Year == nowLocal.Year
+            ? $"{Weekday(local, culture)} {DayMonth(local, culture)}"
+            : $"{Weekday(local, culture)} {Date(local, culture)}";
+
+    /// <summary>"Sat 14 Nov, 2:05 PM": a sprint's heading. A comma, not a middle dot (#434).</summary>
+    public static string DayTime(DateTime local, DateTime nowLocal, CultureInfo? culture = null) =>
+        $"{Day(local, nowLocal, culture)}, {Time(local, culture)}";
+
+    /// <summary>
+    /// "9 Nov – 15 Nov", or both short dates when either end is outside this
+    /// year, so a week reached with Previous week says which year it was.
+    /// </summary>
+    public static string Range(DateTime startLocal, DateTime endLocal, DateTime nowLocal, CultureInfo? culture = null) =>
+        startLocal.Year == nowLocal.Year && endLocal.Year == nowLocal.Year
+            ? $"{DayMonth(startLocal, culture)} – {DayMonth(endLocal, culture)}"
+            : $"{Date(startLocal, culture)} – {Date(endLocal, culture)}";
 }

@@ -588,3 +588,59 @@ class TestJournalExportSource:
         for automation_id in ("ExportFromDate", "ExportToDate", "ExportCsvRadio",
                               "ExportMarkdownRadio", "ExportJournalButton"):
             assert f'AutomationProperties.AutomationId="{automation_id}"' in xaml
+
+
+# ============================ History: dates in the PC's own format (item 26)
+
+def _plain(text: str) -> str:
+    """Newer ICU data puts a narrow no-break space before AM/PM; read it as a space."""
+    return text.replace(" ", " ").replace(" ", " ")
+
+
+class TestHistoryDatesFollowThePc:
+    """
+    History wrote every day as "d MMM" and every time as "HH:mm", whatever the
+    PC was set to. HistoryDates writes them in the culture it is handed (the
+    app hands it none and gets the PC's own).
+    """
+
+    WHEN = "2026-11-14T14:05:00"      # a Saturday
+    NOW = "2026-11-18T09:00:00"
+
+    def _dates(self, culture, when=None, now=None, end=None):
+        request = {"cmd": "history-dates", "culture": culture,
+                   "when": when or self.WHEN, "now": now or self.NOW}
+        if end:
+            request["end"] = end
+        return {k: _plain(v) for k, v in probe(request).items()}
+
+    def test_a_twelve_hour_pc_gets_a_twelve_hour_time(self):
+        text = self._dates("en-US")
+        assert text["time"] == "2:05 PM"
+        assert text["day_time"] == "Sat Nov 14, 2:05 PM"
+
+    def test_a_twenty_four_hour_pc_gets_a_twenty_four_hour_time(self):
+        text = self._dates("en-GB")
+        assert text["time"] == "14:05"
+        assert text["day_time"] == "Sat 14 Nov, 14:05"
+
+    def test_the_day_and_month_come_in_the_pcs_order(self):
+        assert self._dates("en-US")["day_month"] == "Nov 14"
+        assert self._dates("en-GB")["day_month"] == "14 Nov"
+
+    def test_the_weekday_is_in_the_pcs_language(self):
+        assert self._dates("de-DE")["weekday"].rstrip(".") == "Sa"
+
+    def test_a_day_in_another_year_says_which_year(self):
+        text = self._dates("en-GB", when="2025-12-30T08:00:00")
+        assert "2025" in text["day"], "a list that reaches back past January must say the year"
+        assert "2026" not in self._dates("en-GB")["day"], "this year's days stay short"
+
+    def test_a_range_inside_this_year_is_day_and_month(self):
+        text = self._dates("en-GB", when="2026-11-09T00:00:00", end="2026-11-15T00:00:00")
+        assert text["range"] == "9 Nov – 15 Nov"
+
+    def test_a_range_that_crosses_new_year_names_both_years(self):
+        text = self._dates("en-GB", when="2025-12-29T00:00:00", end="2026-01-04T00:00:00",
+                           now="2026-01-02T09:00:00")
+        assert "2025" in text["range"] and "2026" in text["range"]
