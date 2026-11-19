@@ -823,3 +823,113 @@ class TestTheEditedBlocklistIsNotTheOneInUse:
         answer = self.edited(["School", "Weekend"], "Exams", "Weekend")
         assert answer["edited"] == "Weekend"
         assert answer["text"] == "Sprints use this blocklist."
+
+
+class TestTheWebsiteNoticeMatchesHonestly:
+    """
+    Overhaul item 15, on the real matcher (Models/WebsiteTitleMatch.cs).
+    Before: x.com was accepted and never matched; mail.google.com reduced to
+    "google" and fired on every Google page; apple.com and medium.com fired
+    on any title holding that word. It is still a notice and nothing more.
+    """
+
+    @staticmethod
+    def match(title: str, site: str, process: str = "chrome"):
+        from core.model_probe import probe
+        return probe({"cmd": "site-match", "process": process, "title": title, "sites": [site]})["site"]
+
+    # ------------------------------------------------------- short names
+
+    @pytest.mark.parametrize("title", [
+        "Home / X - Google Chrome",
+        "(3) Home / X - Google Chrome",
+        "Ada Lovelace (@ada) / X \u2014 Mozilla Firefox",
+        "X - Google Chrome",
+        "x.com - Brave",
+    ])
+    def test_x_is_seen_where_x_puts_its_name(self, title):
+        assert self.match(title, "x.com") == "x.com"
+
+    @pytest.mark.parametrize("title", [
+        "Malcolm X - Wikipedia - Google Chrome",
+        "Project X - Google Chrome",
+        "Generation X: a novel - Books - Google Chrome",
+        "netflix.com - Brave",
+        "Netflix.com shows this week - Google Chrome",
+    ])
+    def test_x_is_not_every_title_with_an_x(self, title):
+        assert self.match(title, "x.com") is None
+
+    def test_the_old_address_is_the_same_site(self):
+        assert self.match("Home / X - Google Chrome", "twitter.com") == "twitter.com"
+        assert self.match("Twitter outage explained - Google Chrome", "x.com") == "x.com"
+
+    # -------------------------------------------------------- subdomains
+
+    @pytest.mark.parametrize("title", [
+        "Calculus notes - Google Docs - Google Chrome",
+        "weather today - Google Search - Google Chrome",
+        "Google - Google Chrome",
+        "Google Maps - Google Chrome",
+    ])
+    def test_gmail_is_not_every_google_page(self, title):
+        assert self.match(title, "mail.google.com") is None
+
+    def test_gmail_is_seen_as_gmail(self):
+        assert self.match("Inbox (3) - ada@example.com - Gmail - Google Chrome",
+                          "mail.google.com") == "mail.google.com"
+        assert self.match("mail.google.com - Brave", "mail.google.com") == "mail.google.com"
+
+    def test_a_subdomain_needs_both_halves_of_its_name(self):
+        assert self.match("My Mix - YouTube Music - Google Chrome", "music.youtube.com") == "music.youtube.com"
+        assert self.match("Lofi beats - YouTube - Google Chrome", "music.youtube.com") is None
+        assert self.match("Budget - Google Docs - Google Chrome", "docs.google.com") == "docs.google.com"
+        assert self.match("Budget - Google Sheets - Google Chrome", "docs.google.com") is None
+
+    def test_the_whole_site_still_covers_its_subdomains(self):
+        assert self.match("My Mix - YouTube Music - Google Chrome", "youtube.com") == "youtube.com"
+        assert self.match("music.youtube.com - Brave", "youtube.com") == "youtube.com"
+
+    @pytest.mark.parametrize("site", ["m.facebook.com", "www.facebook.com", "en.facebook.com", "web.facebook.com"])
+    def test_another_door_to_the_same_site_goes_by_the_sites_name(self, site):
+        host = site.removeprefix("www.")
+        assert self.match("(2) Facebook - Google Chrome", site) == host
+
+    # --------------------------------------- names that are everyday words
+
+    @pytest.mark.parametrize("title,site", [
+        ("Apple Pie Recipe - Allrecipes - Google Chrome", "apple.com"),
+        ("an apple a day - Google Search - Google Chrome", "apple.com"),
+        ("How to cook a medium rare steak - Google Chrome", "medium.com"),
+        ("Medium shirts for men - Shop - Google Chrome", "medium.com"),
+        ("Economic outlook 2027 - Reuters - Google Chrome", "outlook.live.com"),
+        ("Amazon rainforest - Wikipedia - Google Chrome", "amazon.com"),
+    ])
+    def test_an_everyday_word_in_a_sentence_is_not_the_site(self, title, site):
+        assert self.match(title, site) is None
+
+    @pytest.mark.parametrize("title,site", [
+        ("iPhone 17 - Apple - Google Chrome", "apple.com"),
+        ("Apple (United Kingdom) - Google Chrome", "apple.com"),
+        ("A story | by Ann | Medium - Google Chrome", "medium.com"),
+        ("Medium and 2 more pages - Personal - Microsoft\u200b Edge", "medium.com"),
+        ("Mail - Ann - Outlook - Google Chrome", "outlook.live.com"),
+        ("Amazon.com: desk lamp - Google Chrome", "amazon.com"),
+    ])
+    def test_an_everyday_word_is_the_site_where_a_title_names_its_site(self, title, site):
+        process = "msedge" if "Edge" in title else "chrome"
+        assert self.match(title, site, process) == site
+
+    # ------------------------------------------------- what did not change
+
+    def test_a_name_of_its_own_still_matches_as_a_whole_word(self):
+        assert self.match("Reddit thread about YouTube - Google Chrome", "youtube.com") == "youtube.com"
+        assert self.match("Top youtuber news - Google Chrome", "youtube.com") is None
+
+    def test_it_is_still_only_a_notice(self):
+        source = (Path(SERVER_DIR).parent / "DesktopApp" / "Models" / "WebsiteTitleMatch.cs").read_text(
+            encoding="utf-8")
+        assert "Process" not in source.replace("processName", ""), "the matcher never touches a process"
+        xaml = (Path(SERVER_DIR).parent / "DesktopApp" / "Views" / "BlockedAppsView.xaml").read_text(
+            encoding="utf-8")
+        assert 'Text="Websites, notice only"' in xaml

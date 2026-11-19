@@ -97,12 +97,93 @@ public static class WebsiteTitleMatch
     }
 
     /// <summary>
+    /// Subdomains that are the same site by another door, so m.facebook.com
+    /// and old.reddit.com go by their site's own name. Two-letter labels
+    /// (en, de, uk) count as well: they are language and country editions.
+    /// </summary>
+    private static readonly HashSet<string> SameSiteSubdomains = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "www", "m", "mobile", "web", "app", "old", "new", "beta", "touch", "lite", "amp", "open", "secure", "login",
+    };
+
+    /// <summary>
+    /// Site names that are also everyday words. A title saying "Apple pie
+    /// recipe" or "medium rare" is not apple.com or medium.com, so these match
+    /// only where a title puts the site's own name: as a whole part of it
+    /// ("iPhone - Apple", "A story | Medium"), not as a word in a sentence.
+    /// </summary>
+    private static readonly HashSet<string> EverydayWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "apple", "medium", "amazon", "target", "indeed", "box", "wish", "line", "signal", "zoom", "meet", "teams",
+        "office", "live", "word", "mail", "maps", "news", "play", "drive", "photos", "music", "video", "prime",
+        "steam", "slack", "notion", "snap", "kick", "rumble", "threads", "chess", "weather", "wired", "time",
+        "people", "vice", "vox", "slate", "quest", "origin", "epic", "battle", "express", "booking", "linear",
+        "canvas", "blackboard", "monster", "match", "bumble", "hinge", "outlook", "discover", "chase", "square",
+        "stripe", "shop", "gap", "next", "sky", "now", "max", "peacock", "paramount", "ask", "answers", "stack",
+        "pocket", "guardian", "independent", "mirror", "sun", "times", "post", "star", "metro", "standard",
+        "telegraph", "atlantic", "economist", "fortune", "variety", "billboard", "genius", "tidal", "pandora",
+        "audible", "brilliant", "league",
+    };
+
+    /// <summary>
+    /// Sites whose tabs go by a name their address does not hold. Gmail's
+    /// title never says "mail" or "google.com"; X's ends in "/ X".
+    /// </summary>
+    private static readonly Dictionary<string, string[]> KnownNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["mail.google.com"] = new[] { "Gmail" },
+        ["news.ycombinator.com"] = new[] { "Hacker News" },
+        ["outlook.live.com"] = new[] { "Outlook" },
+        ["outlook.office.com"] = new[] { "Outlook" },
+        ["outlook.office365.com"] = new[] { "Outlook" },
+        ["x.com"] = new[] { "X", "Twitter" },
+        ["twitter.com"] = new[] { "Twitter", "X" },
+    };
+
+    /// <summary>What separates the parts of a title: "Page - Site", "Story | by A | Medium", "Home / X".</summary>
+    private static readonly Regex PartSeparator = new(
+        @"\s+[-–—|·•/:]\s+|:\s+|\s*\|\s*",
+        RegexOptions.CultureInvariant);
+
+    /// <summary>Not the site's name: a "(3)" count in front, Edge's "and 2 more pages", a "(United Kingdom)" behind.</summary>
+    private static readonly Regex PartNoise = new(
+        @"^\(\d+\+?\)\s*|\s+and \d+ more (pages?|tabs?)$|\s*\([^()]*\)$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The subdomain labels that make a host its own place on a site:
+    /// "mail" for mail.google.com, "music" for music.youtube.com, none for
+    /// youtube.com, m.youtube.com or bbc.co.uk.
+    /// </summary>
+    public static IReadOnlyList<string> OwnSubdomains(string host)
+    {
+        var labels = host.Split('.');
+        if (labels.Length <= 2) return Array.Empty<string>();
+
+        var site = labels.Length - 2;   // the label that is the site's name
+        if (labels[^1].Length == 2 && SecondLevel.Contains(labels[^2])) site--;
+        return labels.Take(Math.Max(site, 0))
+            .Where(l => l.Length > 2 && !SameSiteSubdomains.Contains(l))
+            .ToList();
+    }
+
+    /// <summary>
     /// The blocked site a browser window's title names, as its normalised host,
     /// or null. Null for every process that is not a browser.
     ///
-    /// A site matches when the title contains its whole host ("x.com"), or its
-    /// name as a whole word ("YouTube", not "youtuber"). Names under three
-    /// letters only match by host: "x" as a word is in far too many titles.
+    /// A site matches when the title holds its whole address ("x.com", and
+    /// not as the tail of "netflix.com"), or its name:
+    /// <list type="bullet">
+    /// <item>a name of its own ("YouTube", "Reddit") as a whole word, so not
+    /// "youtuber";</item>
+    /// <item>a name that is also an everyday word ("Apple", "Medium") only as
+    /// a whole part of the title, where a page puts its site's name;</item>
+    /// <item>a one- or two-letter name ("X") only as the last part, as in
+    /// "Home / X";</item>
+    /// <item>a subdomain (music.youtube.com) only when the title names both
+    /// halves ("YouTube Music"), so mail.google.com is Gmail and not every
+    /// Google page.</item>
+    /// </list>
     /// </summary>
     public static string? Match(string? processName, string? windowTitle, IEnumerable<string> sites)
     {
@@ -111,21 +192,72 @@ public static class WebsiteTitleMatch
         var title = PageTitle(windowTitle);
         if (title.Length == 0) return null;
 
+        string[]? parts = null;
         foreach (var site in sites)
         {
             var host = Normalize(site);
             if (host is null) continue;
 
-            if (title.Contains(host, StringComparison.OrdinalIgnoreCase)) return host;
+            if (ContainsWhole(title, host, addressLike: true)) return host;
+
+            if (KnownNames.TryGetValue(host, out var known))
+            {
+                foreach (var name in known)
+                    if (NamesSite(title, parts ??= Parts(title), name)) return host;
+                continue;
+            }
 
             var keyword = Keyword(host);
-            if (keyword.Length < 3) continue;
-            if (Regex.IsMatch(title,
-                    $@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(keyword)}(?![\p{{L}}\p{{N}}])",
-                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
-                return host;
+            var own = OwnSubdomains(host);
+            if (own.Count > 0)
+            {
+                // Both halves, in either order: "YouTube Music", "Docs - Google".
+                if (ContainsWhole(title, keyword) && own.All(label => ContainsWhole(title, label))) return host;
+                continue;
+            }
+
+            if (NamesSite(title, parts ??= Parts(title), keyword)) return host;
         }
         return null;
+    }
+
+    /// <summary>Whether a title names a site that goes by <paramref name="name"/>, by the rules on <see cref="Match"/>.</summary>
+    private static bool NamesSite(string title, string[] parts, string name)
+    {
+        if (name.Length < 3)
+            return parts.Length > 0 && string.Equals(parts[^1], name, StringComparison.OrdinalIgnoreCase);
+        if (EverydayWords.Contains(name))
+            return parts.Any(part => string.Equals(part, name, StringComparison.OrdinalIgnoreCase));
+        return ContainsWhole(title, name);
+    }
+
+    /// <summary>The parts of a page title, each without its count or its "(country)".</summary>
+    private static string[] Parts(string title) =>
+        PartSeparator.Split(title)
+            .Select(part => PartNoise.Replace(PartNoise.Replace(part.Trim(), ""), "").Trim())
+            .Where(part => part.Length > 0)
+            .ToArray();
+
+    /// <summary>
+    /// Whether <paramref name="text"/> holds <paramref name="word"/> with no
+    /// letter or digit against either end. An address may follow a dot
+    /// ("music.youtube.com" holds youtube.com) but not a hyphen or a letter
+    /// ("netflix.com" does not hold x.com).
+    /// </summary>
+    private static bool ContainsWhole(string text, string word, bool addressLike = false)
+    {
+        for (var at = text.IndexOf(word, StringComparison.OrdinalIgnoreCase);
+             at >= 0;
+             at = text.IndexOf(word, at + 1, StringComparison.OrdinalIgnoreCase))
+        {
+            var end = at + word.Length;
+            var before = at == 0 ? ' ' : text[at - 1];
+            var after = end >= text.Length ? ' ' : text[end];
+            if (char.IsLetterOrDigit(before) || char.IsLetterOrDigit(after)) continue;
+            if (addressLike && (before == '-' || after == '-')) continue;
+            return true;
+        }
+        return false;
     }
 
     /// <summary>

@@ -1522,9 +1522,14 @@ class TestWebsiteTitleMatch:
         assert self.match("chrome", "Calculus notes - Google Chrome", ["google.com"]) is None
         assert self.match("chrome", "Google Docs - Google Chrome", ["google.com"]) == "google.com"
 
-    def test_a_short_name_matches_only_by_its_whole_host(self):
-        """'x' as a word is in far too many titles, so x.com needs "x.com" itself."""
-        assert self.match("chrome", "Home / X - Google Chrome", ["x.com"]) is None
+    def test_a_short_name_matches_by_its_host_or_as_the_titles_last_part(self):
+        """
+        'x' as a word is in far too many titles, so x.com needs "x.com" itself
+        or the name where X puts it, at the end (overhaul item 15: before, x.com
+        was accepted and never matched anything X shows).
+        """
+        assert self.match("chrome", "Home / X - Google Chrome", ["x.com"]) == "x.com"
+        assert self.match("chrome", "Malcolm X - Wikipedia - Google Chrome", ["x.com"]) is None
         assert self.match("chrome", "x.com - Google Chrome", ["x.com"]) == "x.com"
 
     def test_nothing_matches_without_sites_or_a_title(self):
