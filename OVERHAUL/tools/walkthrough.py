@@ -330,6 +330,40 @@ def firm_close():
         close(app)
 
 
+def overlays():
+    """The on-screen band when Firm closes an app, and the mini timer while Basalt is minimised."""
+    from test_soft_shield import TestSoftShowsTheNotice as Soft
+    helper = Soft()
+    seed()
+    app = launch()
+    decoy = None
+    try:
+        app.navigate_to_tab("Plans")
+        app.add_blocked_app(helper.TARGET)
+        app.navigate_to_tab("Today")
+        app.set_text("IntentionInput", "Finish the essay conclusion")
+        app.choose("Shield_Firm")
+        app.start_sprint(confirm_open_apps=True)
+        time.sleep(1.5)
+        decoy = helper._decoy()
+        shot(None, "64-band-closing", whole_screen=True, settle=2.0)
+        shot(None, "65-band-closed", whole_screen=True, settle=4.5)
+        app.focus(force=True)
+        if click_if(app, "MiniTimerButton", 2):
+            shot(None, "66-mini-timer-asked-for", whole_screen=True, settle=1.2)
+        app.window.minimize()
+        shot(None, "67-mini-timer-while-minimised", whole_screen=True, settle=2.0)
+        app.window.restore()
+        time.sleep(1.0)
+    finally:
+        if decoy is not None:
+            try:
+                decoy.kill()
+            except Exception:
+                pass
+        close(app)
+
+
 def history():
     """History: the explainer, and the journal export dialog."""
     seed()
@@ -394,7 +428,7 @@ def recovery():
 
 
 STEPS = [first_run, first_run_keyboard, setup_panel, plans_editors, sprint_flow, end_early, soft_notice,
-         firm_close, history, lock_screen, recovery]
+         firm_close, overlays, history, lock_screen, recovery]
 
 
 def main() -> None:
