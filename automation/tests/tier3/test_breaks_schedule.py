@@ -262,7 +262,11 @@ class TestSchedulePage:
         assert template["Name"] == "Homework evening"
         assert "Mon–Thu" in fresh_app.text_of(f"ScheduleRow_{s['Id']}")
         next_up = fresh_app.text_of("ScheduleNextUpText")
-        assert next_up.startswith("Next: ") and next_up.endswith("17:00, Homework evening"), next_up
+        # The start is written as this PC writes a time (overhaul item 20):
+        # "17:00" on a 24-hour PC, "5:00 PM" on a 12-hour one.
+        next_up = next_up.replace("\u202f", " ").replace("\u00a0", " ")
+        assert next_up.startswith("Next: ") and next_up.endswith(", Homework evening"), next_up
+        assert "17:00," in next_up or "5:00 PM," in next_up, next_up
 
     def test_save_is_refused_without_a_day(self, fresh_app):
         fresh_app.navigate_to_tab("Schedule")
