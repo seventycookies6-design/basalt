@@ -365,8 +365,36 @@ def lock_screen():
         close(app)
 
 
+def recovery():
+    """A damaged settings file: the notice on Today, and Restore a backup in Settings."""
+    from config import SETTINGS_PATH
+    app = launch(clean=True)
+    try:
+        app.navigate_to_tab("Plans")
+        app.add_blocked_app("notepad")
+        app.add_blocked_app("mspaint")
+        time.sleep(1.0)
+    finally:
+        close(app)
+    SETTINGS_PATH.write_text("this is not a settings file", encoding="utf-8")
+    app = launch()
+    try:
+        app.navigate_to_tab("Today")
+        note("    notice: " + app.text_of("RecoveryNoticeTitle") + " | " + app.text_of("RecoveryNoticeText"))
+        shot(app, "90-recovery-notice")
+        app.navigate_to_tab("Settings")
+        app.click("SettingsNav_Data")
+        app.click("BackupsToggle")
+        shot(app, "91-settings-backups")
+        app.navigate_to_tab("Today")
+        app.click("RecoveryNoticeDismiss")
+        app.wait_until_gone("RecoveryNoticeTitle")
+    finally:
+        close(app)
+
+
 STEPS = [first_run, first_run_keyboard, setup_panel, plans_editors, sprint_flow, end_early, soft_notice,
-         firm_close, history, lock_screen]
+         firm_close, history, lock_screen, recovery]
 
 
 def main() -> None:
