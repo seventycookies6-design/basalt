@@ -115,6 +115,7 @@ public class LicenseService
         [JsonPropertyName("deviceCount")] public int? DeviceCount { get; set; }
         [JsonPropertyName("deviceLimit")] public int? DeviceLimit { get; set; }
         [JsonPropertyName("seatToken")] public string? SeatToken { get; set; }
+        [JsonPropertyName("deviceIdAdopted")] public bool? DeviceIdAdopted { get; set; }
     }
 
     /// <summary>
@@ -140,6 +141,10 @@ public class LicenseService
             return LicenseResult.Failure("Enter your license key (or the email you used at checkout).");
 
         var url = settings.LicenseServerUrl.TrimEnd('/') + "/validate";
+
+        // Which id this PC goes by, and the one it is changing over to, if
+        // any (DeviceIdRules). Read once so every retry sends the same pair.
+        var ids = DeviceIdentity.For(settings);
 
         using var waiting = new CancellationTokenSource();
         if (progress is not null)
@@ -173,7 +178,8 @@ public class LicenseService
                     {
                         licenseKey = key,
                         email = mail,
-                        deviceId = DeviceIdentity.Id,
+                        deviceId = ids.DeviceId,
+                        nextDeviceId = ids.NextDeviceId,
                         deviceName = DeviceIdentity.Name,
                     }, cts.Token);
 
@@ -246,6 +252,10 @@ public class LicenseService
                     // What this PC needs to give its own seat back when it
                     // holds no key (see ReleaseOwnSeatAsync).
                     s.LicenseSeatToken = body.SeatToken ?? "";
+                    // The server moved this PC's seat to its stable id: use
+                    // that id alone from now on.
+                    if (DeviceIdRules.AdoptedAfter(ids, body.DeviceIdAdopted == true) is { } adopted)
+                        s.LicenseDeviceId = adopted;
                     s.LicenseStatus = body.Status ?? "active";
                     s.LicenseCheckedUtc = DateTime.UtcNow;
                     s.DeviceCount = body.DeviceCount ?? 0;
@@ -443,11 +453,14 @@ public class LicenseService
 
         if (!string.IsNullOrWhiteSpace(settings.LicenseKey))
         {
+            var ids = DeviceIdentity.For(settings);
             using var response = await PostWithRetryAsync(url, new
             {
                 licenseKey = settings.LicenseKey,
                 action = "release",
-                deviceId = DeviceIdentity.Id,
+                deviceId = ids.DeviceId,
+                // The seat may be under either id while this PC changes over.
+                nextDeviceId = ids.NextDeviceId,
             }, progress, "device seat release");
 
             if (response is null) return SeatRelease.Failed;
@@ -482,10 +495,14 @@ public class LicenseService
                 if (string.IsNullOrWhiteSpace(settings.LicenseSeatToken)) return SeatRelease.Failed;
             }
 
+            // Read after the check above, which may just have adopted the
+            // stable id.
+            var ids = DeviceIdentity.For(settings);
             using var response = await PostWithRetryAsync(url, new
             {
                 action = "release",
-                deviceId = DeviceIdentity.Id,
+                deviceId = ids.DeviceId,
+                nextDeviceId = ids.NextDeviceId,
                 seatToken = settings.LicenseSeatToken,
             }, progress, "device seat release by seat token");
 
@@ -608,10 +625,13 @@ public class LicenseService
         var url = settings.LicenseServerUrl.TrimEnd('/') + "/devices";
         try
         {
+            // Both ids, so "this PC" is marked whichever one its seat is under.
+            var ids = DeviceIdentity.For(settings);
             using var response = await _http.PostAsJsonAsync(url, new
             {
                 licenseKey = key,
-                deviceId = DeviceIdentity.Id,
+                deviceId = ids.DeviceId,
+                nextDeviceId = ids.NextDeviceId,
             });
             var body = await response.Content.ReadFromJsonAsync<DevicesResponse>();
             if (body is null || !body.Ok)

@@ -178,11 +178,15 @@ class TestAppSide:
             encoding="utf-8")
 
         assert "SHA256" in source, "the device id must be hashed"
-        compute = source.split("private static string Compute()")[1]
+        compute = source.split("private static string Hash(")[1]
         assert "Convert.ToHexString" in compute
 
-        # The raw MachineGuid must be an input to the hash, never the value sent.
-        assert "return guid" not in compute, "the raw MachineGuid must not be returned"
+        # The raw MachineGuid and the account SID are inputs to the hash,
+        # never the value sent: both ids come out of Hash().
+        for method in ("private static string ComputeLegacy()", "private static string? ComputeStable()"):
+            body = source.split(method)[1].split("\n    }")[0]
+            assert "Hash(" in body, f"{method} must return a hash"
+            assert "return guid" not in body and "return sid" not in body
 
     def test_the_identifier_is_salted_to_this_app(self):
         source = (Path(DESKTOP_DIR) / "Services" / "DeviceIdentity.cs").read_text(

@@ -1040,7 +1040,7 @@ class TestEmailActivationCanReleaseItsSeat:
         by_token = body.split("device seat release\");")[1]
         payload = by_token.split("PostWithRetryAsync(url, new")[1].split("}")[0]
         assert "seatToken = settings.LicenseSeatToken" in payload
-        assert "deviceId = DeviceIdentity.Id" in payload
+        assert "deviceId = ids.DeviceId" in payload
         assert "email" not in payload and "licenseKey" not in payload
 
     def test_an_install_from_before_seat_tokens_fetches_one_first(self):
@@ -1157,3 +1157,55 @@ class TestLockScreenActivation:
             "\n    private async Task DeactivateAsync")[0]
         empty = activate.split("string.IsNullOrWhiteSpace(keyInput) && string.IsNullOrWhiteSpace(emailInput)")[1]
         assert empty.index("Enter your license key, or the email you paid with.") < empty.index("IsBusy = true;")
+
+
+# ============ Overhaul item 10e — renaming the PC no longer takes another seat
+
+class TestRenamingThePcKeepsItsSeat:
+    """
+    The device id hashed the PC's name and the Windows user name, so renaming
+    either made the same PC a new device and used another seat. The stable id
+    hashes the MachineGuid and the account SID; the old id is sent alongside
+    until the server confirms it moved the seat. (The rule itself is run in
+    tier 1, and the server's half in tier 7.)
+    """
+
+    IDENTITY = (Path(DESKTOP_DIR) / "Services" / "DeviceIdentity.cs").read_text(encoding="utf-8")
+    SERVICE = (Path(DESKTOP_DIR) / "Services" / "LicenseService.cs").read_text(encoding="utf-8")
+
+    def test_the_stable_id_leaves_out_both_names(self):
+        stable = self.IDENTITY.split("private static string? ComputeStable()")[1].split("\n    }")[0]
+        assert "MachineName" not in stable and "UserName" not in stable
+        assert "WindowsIdentity.GetCurrent()" in stable and "MachineGuid()" in stable
+        assert "Hash(new[] { StableSalt, guid, sid })" in stable
+
+    def test_the_old_id_is_computed_exactly_as_before(self):
+        """Any change here orphans every seat already held."""
+        legacy = self.IDENTITY.split("private static string ComputeLegacy()")[1].split("\n    }")[0]
+        assert "var parts = new List<string> { Salt };" in legacy
+        assert legacy.index("parts.Add(guid)") < legacy.index("parts.Add(Environment.MachineName);") \
+            < legacy.index("parts.Add(Environment.UserName);")
+        assert 'private const string Salt = "FlowShield.device.v1";' in self.IDENTITY
+        assert 'string.Join("|", parts)' in self.IDENTITY
+
+    def test_no_admin_rights_are_needed(self):
+        assert "writable: false" in self.IDENTITY
+        assert "Registry.LocalMachine.OpenSubKey(" in self.IDENTITY
+        assert "CreateSubKey" not in self.IDENTITY and "SetValue" not in self.IDENTITY
+
+    def test_every_request_takes_its_ids_from_the_rule(self):
+        assert "DeviceIdentity.Id" not in self.SERVICE and "DeviceIdentity.LegacyId" not in self.SERVICE \
+            and "DeviceIdentity.StableId" not in self.SERVICE
+        assert self.SERVICE.count("DeviceIdentity.For(settings)") == 4, \
+            "validate, the device list, and both ways of releasing this PC's seat"
+        assert self.SERVICE.count("nextDeviceId = ids.NextDeviceId") == 4
+
+    def test_the_new_id_is_used_alone_only_on_the_servers_word(self):
+        activated = self.SERVICE.split("if (body.IsPro)")[1].split("return new LicenseResult")[0]
+        assert "DeviceIdRules.AdoptedAfter(ids, body.DeviceIdAdopted == true)" in activated
+        assert self.SERVICE.count("LicenseDeviceId =") == 1
+
+    def test_releasing_another_device_still_sends_no_id_of_this_pc(self):
+        release = self.SERVICE.split("public async Task<bool> ReleaseDeviceAsync(")[1].split("\n    }")[0]
+        payload = release.split("PostAsJsonAsync(url, new")[1].split("}")[0]
+        assert "deviceId" not in payload and "nextDeviceId" not in payload
