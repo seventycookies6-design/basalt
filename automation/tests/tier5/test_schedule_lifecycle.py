@@ -1258,3 +1258,39 @@ class TestPlansFindingsFromARealPc433:
         add = vm.split("private void AddApp()", 1)[1].split("private void RemoveApp", 1)[0]
         assert "System.IO.File.Exists(typedPath)" in add
         assert "processes, iconPath))" in add, "the typed path is saved as the icon"
+
+
+class TestDeletingAScheduleAsksFirst:
+    """
+    Overhaul item 13a: Delete schedule removed the schedule on one click, while
+    a template and a blocklist both ask. It asks now, naming what it starts and
+    when, and checks the Sealed refusal again after the question, because a
+    sprint can start behind an open dialog.
+    """
+
+    VM = Path(DESKTOP_DIR) / "ViewModels" / "ScheduleViewModel.cs"
+
+    def _body(self):
+        source = self.VM.read_text(encoding="utf-8")
+        return source.split("private void DeleteSchedule(ScheduleRow? row)")[1].split("\n    }")[0]
+
+    def test_nothing_is_removed_before_the_question(self):
+        body = self._body()
+        assert '_main.Confirm(question, "Delete")' in body
+        assert body.index("_main.Confirm(") < body.index("S.Schedules.Remove(row.Schedule);")
+        assert 'if (!_main.Confirm(question, "Delete")) return;' in body, \
+            "Cancel and Escape must leave the schedule alone"
+
+    def test_the_question_names_the_template_the_time_and_the_days(self):
+        body = self._body()
+        question = body.split("var question =")[1].split(";")[0]
+        assert "row.TemplateName" in question
+        assert "ScheduleText.Time(row.Schedule.StartMinuteOfDay)" in question
+        assert "ScheduleText.Days(row.Schedule.Days)" in question
+
+    def test_sealed_is_checked_again_after_the_question(self):
+        body = self._body()
+        after = body.split("_main.Confirm(")[1]
+        assert "if (!EnsureCanEdit()) return;" in after
+        assert after.index("if (!EnsureCanEdit()) return;") < after.index("S.Schedules.Remove(row.Schedule);")
+

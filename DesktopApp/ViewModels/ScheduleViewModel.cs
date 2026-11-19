@@ -327,6 +327,17 @@ public class ScheduleViewModel : ViewModelBase
     private void DeleteSchedule(ScheduleRow? row)
     {
         if (row is null || !EnsureCanEdit()) return;
+
+        // Asked first, like a template or a blocklist: one click used to
+        // remove a week of planned sprints with nothing to bring it back.
+        var question = $"Delete the schedule that starts \"{row.TemplateName}\" "
+                       + $"at {ScheduleText.Time(row.Schedule.StartMinuteOfDay)}, {ScheduleText.Days(row.Schedule.Days)}?";
+        if (!_main.Confirm(question, "Delete")) return;
+
+        // The dialog is modal, but a sprint can still start behind it (the
+        // tray, the global hotkey), so ask again before changing anything.
+        if (!EnsureCanEdit()) return;
+
         S.Schedules.Remove(row.Schedule);
         _main.SaveSettings();
         Refresh();
