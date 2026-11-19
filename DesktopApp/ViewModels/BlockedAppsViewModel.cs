@@ -37,7 +37,7 @@ public class BlockedAppsViewModel : ViewModelBase
         SelectProfileCommand = new RelayCommand(p => SelectProfile(p as BlocklistProfile),
             p => p is BlocklistProfile && CanSwitchProfile);
         NewProfileCommand = new RelayCommand(p => NewProfile(p as string), p => CanEditProfiles);
-        RenameProfileCommand = new RelayCommand(RenameEditedProfile, () => CanEditProfiles);
+        RenameProfileCommand = new RelayCommand(RenameEditedProfile, () => CanEditProfiles && CanRename);
         DuplicateProfileCommand = new RelayCommand(DuplicateEditedProfile, () => CanEditProfiles);
         DeleteProfileCommand = new RelayCommand(AskToDeleteProfile, () => CanDeleteProfile);
         ConfirmDeleteProfileCommand = new RelayCommand(DeleteEditedProfile, () => CanDeleteProfile);
@@ -145,6 +145,7 @@ public class BlockedAppsViewModel : ViewModelBase
         DeleteProfileConfirmVisible = false;
         _editedProfile = null;
         _isEditing = false;
+        ProfileNameText = "";
         Raise(nameof(IsEditing));
         ReloadEditedProfile();
     }
@@ -164,6 +165,10 @@ public class BlockedAppsViewModel : ViewModelBase
     {
         _editedProfile = profile;
         DeleteProfileConfirmVisible = false;
+        // The name field shows the open blocklist's own name (overhaul item
+        // 29): it used to open empty, so nothing on the page said which
+        // blocklist was being changed.
+        ProfileNameText = profile.Name;
         _isEditing = true;
         Raise(nameof(IsEditing));
         ReloadEditedProfile();
@@ -268,7 +273,7 @@ public class BlockedAppsViewModel : ViewModelBase
     /// <summary>There is always at least one profile, so the last one has no Delete.</summary>
     public bool CanDeleteProfile => CanEditProfiles && Profiles.Count > 1;
 
-    /// <summary>What New blocklist calls the copy when no name has been typed.</summary>
+    /// <summary>What New blocklist calls the empty blocklist it adds.</summary>
     public const string NewBlocklistName = "New blocklist";
 
     /// <summary>Names offered, never created (see <see cref="AppSettings.SuggestedProfileNames"/>).</summary>
@@ -276,7 +281,10 @@ public class BlockedAppsViewModel : ViewModelBase
 
     private string _profileNameText = "";
 
-    /// <summary>The rename and new-profile field.</summary>
+    /// <summary>
+    /// The open blocklist's name, as typed. It starts as the name the
+    /// blocklist has, and Rename (or Enter) applies an edit to it.
+    /// </summary>
     public string ProfileNameText
     {
         get => _profileNameText;
@@ -286,6 +294,9 @@ public class BlockedAppsViewModel : ViewModelBase
             System.Windows.Input.CommandManager.InvalidateRequerySuggested();
         }
     }
+
+    /// <summary>Rename waits for a name that is not the one the blocklist already has.</summary>
+    public bool CanRename => PlanEditors.CanRename(ProfileNameText, EditedProfile.Name);
 
     private bool _deleteProfileConfirmVisible;
 
@@ -350,21 +361,16 @@ public class BlockedAppsViewModel : ViewModelBase
     {
         if (!GuardProfileEdit()) return;
 
-        // A new profile starts from the list already on screen, because "School"
-        // is usually today's list minus one app rather than an empty page. It
-        // opens for editing and is not put in use: that is the row's radio or
-        // Use for sprints (overhaul item 16).
-        // Plans' New blocklist passes no name: the name field's text when there
-        // is some, else "New blocklist" (numbered if taken), to rename in place.
-        var wanted = string.IsNullOrWhiteSpace(name) ? ProfileNameText : name;
-        if (string.IsNullOrWhiteSpace(wanted)) wanted = NewBlocklistName;
-        var source = EditedProfile;
-        var profile = _main.Settings.AddProfile(wanted, EditedApps, EditedProfile.Sites);
-        ProfileNameText = "";
+        // New blocklist starts an empty one (overhaul item 29). It used to
+        // copy the list on screen, which is what Duplicate does, so two
+        // buttons did one thing and "New" was not new. It opens for editing
+        // and is not put in use: that is the row's radio or Use for sprints
+        // (overhaul item 16).
+        var profile = _main.Settings.AddProfile(string.IsNullOrWhiteSpace(name) ? NewBlocklistName : name);
         _main.SaveSettings();
-        _main.Toast($"\"{profile.Name}\" added, as a copy of \"{source.Name}\". Sprints still use \"{ActiveProfile.Name}\".");
+        _main.Toast($"\"{profile.Name}\" added, with nothing on it yet. Sprints still use \"{ActiveProfile.Name}\".");
         Log.Info($"blocklist profile added: \"{profile.Name}\"");
-        // New blocklist opens the copy, name first, so it can be renamed and changed.
+        // It opens name first, so it can be named and filled.
         OpenForEditing(profile, EditorFocus.Name);
     }
 
@@ -380,7 +386,8 @@ public class BlockedAppsViewModel : ViewModelBase
         var before = EditedProfile.Name;
         if (!_main.Settings.RenameProfile(EditedProfile.Id, ProfileNameText)) return;
 
-        ProfileNameText = "";
+        // The name it ended up with: trimmed, and numbered if another blocklist had it.
+        ProfileNameText = EditedProfile.Name;
         _main.SaveSettings();
         RefreshProfiles();
         RefreshStatus();
@@ -392,12 +399,13 @@ public class BlockedAppsViewModel : ViewModelBase
     {
         if (!GuardProfileEdit()) return;
 
-        var copy = _main.Settings.DuplicateProfile(EditedProfile.Id);
+        var source = EditedProfile;
+        var copy = _main.Settings.DuplicateProfile(source.Id);
         if (copy is null) return;
 
         // The copy opens for editing; the blocklist sprints use stays put.
         _main.SaveSettings();
-        _main.Toast($"\"{copy.Name}\" added. Sprints still use \"{ActiveProfile.Name}\".");
+        _main.Toast($"\"{copy.Name}\" added, as a copy of \"{source.Name}\". Sprints still use \"{ActiveProfile.Name}\".");
         Log.Info($"blocklist profile duplicated: \"{copy.Name}\"");
         OpenForEditing(copy, EditorFocus.None);
     }
@@ -429,6 +437,7 @@ public class BlockedAppsViewModel : ViewModelBase
 
         DeleteProfileConfirmVisible = false;
         _editedProfile = null;
+        ProfileNameText = "";
         IsEditing = false;               // what was open is gone (#433)
         _main.SaveSettings();
         ReloadEditedProfile();

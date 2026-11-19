@@ -536,21 +536,33 @@ class TestPlans:
         assert app.current_page_title() == "Plans"
         assert app.is_on_screen(section_control), f"{link} must bring its section into view"
 
-    def test_new_blocklist_copies_the_one_in_use_and_opens_it(self, fresh_app):
+    def test_new_blocklist_starts_empty_and_opens_it(self, fresh_app):
+        """Overhaul item 29: New used to copy the list in use, which is Duplicate's job."""
         fresh_app.navigate_to_tab("Plans")
         fresh_app.add_blocked_app("plans-probe")
         fresh_app.click("BlocklistDoneButton")
         fresh_app.wait_until_gone("ProfileNameInput")
 
-        fresh_app.click("NewProfileButton")          # nothing typed: "New blocklist"
+        fresh_app.click("NewProfileButton")
         settings = verify.wait_for_settings(lambda st: len(st["Profiles"]) == 2,
                                             what="the new blocklist")
         new = settings["Profiles"][1]
         assert new["Name"] == "New blocklist"
-        assert [a["ProcessName"] for a in new["Apps"]] == ["plans-probe"], "it starts as a copy"
+        assert new["Apps"] == [], "New blocklist starts empty; a copy is Duplicate"
         assert settings["ActiveProfileId"] == settings["Profiles"][0]["Id"], \
             "a new blocklist is not put in use (overhaul item 16)"
         assert fresh_app.exists("ProfileNameInput", timeout=3), "it opens, ready to rename"
+        assert fresh_app.text_of("ProfileNameInput") == "New blocklist", \
+            "the name field shows the name of the blocklist that is open"
+        assert not fresh_app.is_control_enabled("RenameProfileButton"), \
+            "Rename waits until the name differs"
+
+    def test_the_name_field_renames_the_open_blocklist(self, fresh_app):
+        fresh_app.navigate_to_tab("Plans")
+        assert fresh_app.text_of("ProfileNameInput") == "Default"
+        fresh_app.rename_profile("Weekdays")
+        verify.wait_for_settings(lambda st: st["Profiles"][0]["Name"] == "Weekdays", what="the rename")
+        assert fresh_app.text_of("ProfileNameInput") == "Weekdays"
 
     def test_edit_on_another_blocklist_leaves_the_one_in_use_alone(self, fresh_app):
         """Overhaul item 16: Edit used to make the list it opened the one sprints use."""

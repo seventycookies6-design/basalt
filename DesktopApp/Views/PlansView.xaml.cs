@@ -46,11 +46,39 @@ public partial class PlansView : UserControl
         }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
+    /// <summary>
+    /// Shows an editor that has just opened. Not BringIntoView: that puts a
+    /// tall editor's first pixel at the top of the page and cuts its card's
+    /// header in half (overhaul item 29). PlanEditors.ScrollOffsetFor keeps
+    /// the header when the editor sits under it, and never hides the editor's top.
+    /// </summary>
     private void OnEditorOpened(object sender, RoutedEventArgs e)
     {
         if (e.OriginalSource is not FrameworkElement editor) return;
-        Dispatcher.BeginInvoke(() => editor.BringIntoView(),
-            System.Windows.Threading.DispatcherPriority.Loaded);
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!editor.IsVisible || !PageScroll.IsAncestorOf(editor)) return;
+            PageScroll.UpdateLayout();
+            var card = CardOf(editor);
+            var offset = PageScroll.VerticalOffset;
+            var editorTop = offset + editor.TransformToAncestor(PageScroll).Transform(new System.Windows.Point(0, 0)).Y;
+            var cardTop = offset + card.TransformToAncestor(PageScroll).Transform(new System.Windows.Point(0, 0)).Y;
+            PageScroll.ScrollToVerticalOffset(FlowShield.Models.PlanEditors.ScrollOffsetFor(
+                offset, PageScroll.ViewportHeight, cardTop, editorTop, editor.ActualHeight));
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    /// <summary>The section card an editor sits in: ListCard, SchedulesCard or TemplatesCard.</summary>
+    private FrameworkElement CardOf(FrameworkElement editor)
+    {
+        for (DependencyObject? node = editor; node is not null && !ReferenceEquals(node, PageScroll);
+             node = System.Windows.Media.VisualTreeHelper.GetParent(node))
+        {
+            if (ReferenceEquals(node, BlocklistsSection.ListCard) || ReferenceEquals(node, SchedulesSection.SchedulesCard)
+                || ReferenceEquals(node, SchedulesSection.TemplatesCard))
+                return (FrameworkElement)node;
+        }
+        return editor;
     }
 
     /// <summary>Scrolls so the element's top sits at the top of the page, or as near as the page allows.</summary>

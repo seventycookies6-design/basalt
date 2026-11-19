@@ -18,8 +18,10 @@
         <DataTemplate x:Key="BlocklistEditor">
             <StackPanel Margin="0,4,0,4">
 
-                <!-- name, and the blocklist's own actions (rename, duplicate,
-                     delete moved here from the old switcher, #433) -->
+                <!-- The name of the open blocklist, and its own actions. The
+                     field holds the name it has now (overhaul item 29): edit
+                     it and press Rename or Enter. Rename is disabled until the
+                     text is a name it does not already have. -->
                 <TextBlock Text="Name" Style="{StaticResource FieldLabel}"/>
                 <WrapPanel>
                     <TextBox Style="{StaticResource Field}" Width="280" Margin="0,0,8,8"
@@ -28,15 +30,19 @@
                              IsEnabled="{Binding CanEditProfiles}"
                              AutomationProperties.AutomationId="ProfileNameInput"
                              AutomationProperties.Name="Blocklist name"
-                             AutomationProperties.HelpText="School, Gaming break, Everything"/>
+                             AutomationProperties.HelpText="School, Gaming break, Everything">
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Enter" Command="{Binding RenameProfileCommand}"/>
+                        </TextBox.InputBindings>
+                    </TextBox>
                     <Button Style="{StaticResource BtnGhost}" Content="Rename" Margin="0,0,8,8" Padding="16,0"
                             Command="{Binding RenameProfileCommand}"
                             AutomationProperties.AutomationId="RenameProfileButton"
-                            AutomationProperties.Name="Rename this blocklist"/>
+                            AutomationProperties.Name="Rename this blocklist to the name in the field"/>
                     <Button Style="{StaticResource BtnGhost}" Content="Duplicate" Margin="0,0,8,8" Padding="16,0"
                             Command="{Binding DuplicateProfileCommand}"
                             AutomationProperties.AutomationId="DuplicateProfileButton"
-                            AutomationProperties.Name="Duplicate this blocklist"/>
+                            AutomationProperties.Name="Add a copy of this blocklist"/>
                     <Button Style="{StaticResource BtnDanger}" Content="Delete" Margin="0,0,8,8" Padding="16,0"
                             Command="{Binding DeleteProfileCommand}"
                             AutomationProperties.AutomationId="DeleteProfileButton"
@@ -44,7 +50,7 @@
                 </WrapPanel>
                 <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap"
                            AutomationProperties.AutomationId="ProfileHint"
-                           Text="A new blocklist starts as a copy of this one, so “School” or “Gaming break” is this list with a few apps changed."/>
+                           Text="Duplicate adds a copy of this blocklist, so “School” or “Gaming break” can be this list with a few apps changed. New blocklist starts an empty one."/>
 
                 <!-- confirm before a blocklist's apps go with it -->
                 <Border Style="{StaticResource RowCard}" Padding="16" Margin="0,12,0,0"
@@ -366,9 +372,10 @@
                     <TextBlock Text="Blocklists" Style="{StaticResource CardTitle}" VerticalAlignment="Center" Margin="0,0,12,0"/>
                     <TextBlock Text="What Basalt blocks during a sprint." Style="{StaticResource Body}" VerticalAlignment="Center"/>
                 </WrapPanel>
-                <!-- A new blocklist starts as a copy of the one in use, named
-                     from the Name field when it has text (so a script can name
-                     it), else "New blocklist", and opens to be renamed. -->
+                <!-- A new blocklist starts empty, is called "New blocklist"
+                     (numbered if that is taken) and opens with its name
+                     selected, ready to type over. A copy is Duplicate's job,
+                     inside the open blocklist (overhaul item 29). -->
                 <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Height="36" Padding="14,0" Margin="12,0,0,0"
                         Command="{Binding NewProfileCommand}"
                         AutomationProperties.AutomationId="NewProfileButton"

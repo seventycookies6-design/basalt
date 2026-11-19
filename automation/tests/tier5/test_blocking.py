@@ -1138,3 +1138,65 @@ class TestAWholeLibraryEntryCoversGamesInstalledSinceBasaltStarted:
         for body in (follow, targets):
             assert ".Folders =" not in body and "Save(" not in body and "_settingsService" not in body
 
+
+
+class TestTheBlocklistEditorShowsWhatIsOpen:
+    """
+    Overhaul item 29. The open blocklist's Name box was empty, with example
+    text, so nothing said which blocklist was being changed; New blocklist and
+    Duplicate both made a copy; and the editor opened scrolled so its card's
+    header was cut in half.
+    """
+
+    VM = (Path(DESKTOP_DIR) / "ViewModels" / "BlockedAppsViewModel.cs").read_text(encoding="utf-8")
+    XAML = (Path(DESKTOP_DIR) / "Views" / "BlockedAppsView.xaml").read_text(encoding="utf-8")
+    PAGE = (Path(DESKTOP_DIR) / "Views" / "PlansView.xaml.cs").read_text(encoding="utf-8")
+
+    def body(self, signature: str) -> str:
+        return self.VM.split(signature, 1)[1].split("\n    }", 1)[0]
+
+    def test_opening_a_blocklist_puts_its_name_in_the_field(self):
+        opened = self.body("private void OpenForEditing(BlocklistProfile profile, EditorFocus focus)")
+        assert "ProfileNameText = profile.Name;" in opened
+        assert opened.index("ProfileNameText = profile.Name;") < opened.index("EditorOpened?.Invoke"), \
+            "the name is there before the view selects it"
+
+    def test_a_rename_leaves_the_new_name_in_the_field(self):
+        rename = self.body("private void RenameEditedProfile()")
+        assert "ProfileNameText = EditedProfile.Name;" in rename
+        assert 'ProfileNameText = "";' not in rename, "the field used to be emptied after a rename"
+
+    def test_rename_is_disabled_until_the_name_differs_and_is_refused_in_the_view_model(self):
+        line = self.VM.split("RenameProfileCommand = new RelayCommand(")[1].split(";")[0]
+        assert "CanEditProfiles" in line and "CanRename" in line
+        assert "public bool CanRename => PlanEditors.CanRename(ProfileNameText, EditedProfile.Name);" in self.VM
+        # A disabled button can still be invoked by automation (#134).
+        assert "if (!GuardProfileEdit()) return;" in self.body("private void RenameEditedProfile()")
+
+    def test_enter_in_the_name_field_renames(self):
+        field = self.XAML.split('AutomationProperties.AutomationId="ProfileNameInput"')[1].split("</TextBox>")[0]
+        assert '<KeyBinding Key="Enter" Command="{Binding RenameProfileCommand}"/>' in field
+
+    def test_new_blocklist_starts_empty(self):
+        new = self.body("private void NewProfile(string? name)")
+        assert "_main.Settings.AddProfile(" in new
+        assert "EditedApps" not in new and "Sites" not in new, "New must not copy the list on screen"
+        assert "DuplicateProfile" not in new
+        assert "with nothing on it yet" in new, "the toast says what New made"
+        assert "OpenForEditing(profile, EditorFocus.Name);" in new
+
+    def test_duplicate_is_the_copy_and_says_so(self):
+        duplicate = self.body("private void DuplicateEditedProfile()")
+        assert "_main.Settings.DuplicateProfile(source.Id)" in duplicate
+        assert "as a copy of" in duplicate
+
+    def test_the_hint_describes_both_buttons_truthfully(self):
+        hint = self.XAML.split('AutomationProperties.AutomationId="ProfileHint"')[1].split("/>")[0]
+        assert "Duplicate adds a copy of this blocklist" in hint
+        assert "New blocklist starts an empty one" in hint
+        assert "starts as a copy" not in self.XAML
+
+    def test_the_page_scrolls_an_opened_editor_by_the_shared_rule(self):
+        opened = self.PAGE.split("private void OnEditorOpened(object sender, RoutedEventArgs e)")[1].split("\n    }")[0]
+        assert "PlanEditors.ScrollOffsetFor(" in opened
+        assert "BringIntoView" not in opened, "BringIntoView cut the card's header in half"
