@@ -651,6 +651,20 @@ public class AppSettings
     public string? LastNotifiedUpdateVersion { get; set; }
 
     /// <summary>
+    /// Where the main window was when it was last closed or sent to the tray,
+    /// in device-independent pixels: its size and position when not
+    /// maximised. Null until it has been shown once. Checked against the
+    /// monitors of the day by <see cref="WindowPlacement"/> before it is used.
+    /// </summary>
+    public double? WindowLeft { get; set; }
+    public double? WindowTop { get; set; }
+    public double? WindowWidth { get; set; }
+    public double? WindowHeight { get; set; }
+
+    /// <summary>Whether the window was maximised then; it reopens maximised on the same monitor.</summary>
+    public bool WindowMaximized { get; set; }
+
+    /// <summary>
     /// Off by default (F4, roadmap 3.9). When on, Ctrl+Alt+F starts the last
     /// sprint from anywhere, registered with <c>RegisterHotKey</c> — no admin
     /// rights, no global keyboard hook. Turned back off automatically if the

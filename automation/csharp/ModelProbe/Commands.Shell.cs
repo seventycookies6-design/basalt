@@ -14,6 +14,7 @@ internal static partial class Commands
         "log-files" => LogFileRules(request),
         "schedule-refusal" => ScheduleRefusalRules(request),
         "app-addresses" => AppAddressRules(request),
+        "window-placement" => WindowPlacementRules(request),
         _ => null,
     };
 
@@ -122,6 +123,45 @@ internal static partial class Commands
             ["supportPage"] = AppAddresses.SupportPage(settings.WebsiteUrl),
             ["moved"] = AppAddresses.Effective(
                 AppAddresses.AsOverride(stored, newDefault, new[] { AppAddresses.LicenseServer }), newDefault),
+        };
+    }
+
+    private static ScreenRect? RectOf(JsonNode? node) =>
+        node is JsonArray { Count: 4 } a
+            ? new ScreenRect(Number(a[0]), Number(a[1]), Number(a[2]), Number(a[3]))
+            : null;
+
+    /// <summary>A JSON number, or NaN for null and "inf" / "nan" strings, which JSON cannot carry as numbers.</summary>
+    private static double Number(JsonNode? node)
+    {
+        if (node is null) return double.NaN;
+        if (node.GetValueKind() == JsonValueKind.String)
+            return (string)node! == "inf" ? double.PositiveInfinity : double.NaN;
+        return (double)node;
+    }
+
+    /// <summary>Where a saved window opens on the given work areas; "settings" reads the rectangle from a settings file.</summary>
+    private static JsonNode WindowPlacementRules(JsonObject request)
+    {
+        var saved = RectOf(request["saved"]);
+        var maximized = false;
+        if ((string?)request["settingsJson"] is { } json)
+        {
+            var settings = (JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings()).Clone();
+            saved = WindowPlacement.FromSaved(settings.WindowLeft, settings.WindowTop,
+                                              settings.WindowWidth, settings.WindowHeight);
+            maximized = settings.WindowMaximized;
+        }
+
+        var areas = (request["workAreas"] as JsonArray ?? new JsonArray())
+            .Select(RectOf).OfType<ScreenRect>().ToList();
+        var place = WindowPlacement.Restore(saved, areas,
+            (double?)request["minWidth"] ?? 800, (double?)request["minHeight"] ?? 540);
+
+        return new JsonObject
+        {
+            ["place"] = place is { } p ? new JsonArray(p.Left, p.Top, p.Width, p.Height) : null,
+            ["maximized"] = maximized,
         };
     }
 }

@@ -224,9 +224,13 @@ public partial class MainWindow : Window
     {
         base.OnSourceInitialized(e);
 
+        // Back where it was last time, if that is still on a screen (item 28).
+        RestorePlacement();
         // CenterScreen has already placed the window by now, against the whole
         // screen; pull it inside the work area before it is first drawn (#296).
         FitToWorkArea();
+        // Maximised last, so it maximises on the monitor it was just placed on.
+        if (_openMaximized) WindowState = WindowState.Maximized;
         ApplyTitleBarTheme();
         // Mica, or its solid fallback, under everything (#430). After the title
         // bar theme, which tells DWM whether the material is drawn dark or light.
@@ -263,6 +267,108 @@ public partial class MainWindow : Window
     private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MonitorInfo lpmi);
 
     private const uint MONITOR_DEFAULTTONEAREST = 2;
+
+    private delegate bool MonitorEnumProc(IntPtr monitor, IntPtr hdc, ref NativeRect rect, IntPtr data);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
+
+    // ------------------------------------------- remembered placement (item 28)
+
+    /// <summary>Set by <see cref="RestorePlacement"/>: the saved window was maximised.</summary>
+    private bool _openMaximized;
+
+    /// <summary>Normal or Maximized: what the window was before it was minimised.</summary>
+    private WindowState _stateBeforeMinimize = WindowState.Normal;
+
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+        if (WindowState != WindowState.Minimized) _stateBeforeMinimize = WindowState;
+    }
+
+    /// <summary>Every monitor's work area, in the window's device-independent pixels.</summary>
+    private List<Models.ScreenRect> WorkAreas()
+    {
+        var areas = new List<Models.ScreenRect>();
+        var fromDevice = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice;
+        if (fromDevice is not { } transform) return areas;
+
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr monitor, IntPtr _, ref NativeRect _, IntPtr _) =>
+        {
+            var info = new MonitorInfo { cbSize = Marshal.SizeOf<MonitorInfo>() };
+            if (GetMonitorInfo(monitor, ref info))
+            {
+                var topLeft = transform.Transform(new System.Windows.Point(info.rcWork.Left, info.rcWork.Top));
+                var bottomRight = transform.Transform(new System.Windows.Point(info.rcWork.Right, info.rcWork.Bottom));
+                areas.Add(new Models.ScreenRect(topLeft.X, topLeft.Y,
+                                                bottomRight.X - topLeft.X, bottomRight.Y - topLeft.Y));
+            }
+            return true;
+        }, IntPtr.Zero);
+        return areas;
+    }
+
+    /// <summary>
+    /// Puts the window back at its saved size and position, checked against
+    /// today's monitors by <see cref="Models.WindowPlacement"/> so it never
+    /// opens off screen. With nothing usable saved, the XAML's size and
+    /// CenterScreen stand. Any failure leaves that default too.
+    /// </summary>
+    private void RestorePlacement()
+    {
+        try
+        {
+            if (Vm?.Settings is not { } settings) return;
+            var saved = Models.WindowPlacement.FromSaved(
+                settings.WindowLeft, settings.WindowTop, settings.WindowWidth, settings.WindowHeight);
+            if (Models.WindowPlacement.Restore(saved, WorkAreas(), MinWidth, MinHeight) is not { } place) return;
+
+            Left = place.Left;
+            Top = place.Top;
+            Width = place.Width;
+            Height = place.Height;
+            _openMaximized = settings.WindowMaximized;
+            Log.Info($"window placed where it was: {place.Left:0},{place.Top:0} {place.Width:0}x{place.Height:0}"
+                     + (_openMaximized ? ", maximised" : ""));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("could not restore the window's placement", ex);
+        }
+    }
+
+    /// <summary>
+    /// Notes the window's size, position and maximised state in the settings,
+    /// for the next launch. The un-maximised rectangle is kept even while
+    /// maximised or minimised, which is what RestoreBounds holds. A window
+    /// that was never shown has nothing to note.
+    /// </summary>
+    private void RememberPlacement()
+    {
+        try
+        {
+            if (!IsLoaded || Vm?.Settings is not { } settings) return;
+
+            var bounds = WindowState == WindowState.Normal
+                ? new Rect(Left, Top, ActualWidth, ActualHeight)
+                : RestoreBounds;
+            if (bounds.IsEmpty) return;
+            var rect = new Models.ScreenRect(bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+            if (!Models.WindowPlacement.IsUsable(rect)) return;
+
+            settings.WindowLeft = rect.Left;
+            settings.WindowTop = rect.Top;
+            settings.WindowWidth = rect.Width;
+            settings.WindowHeight = rect.Height;
+            settings.WindowMaximized =
+                (WindowState == WindowState.Minimized ? _stateBeforeMinimize : WindowState) == WindowState.Maximized;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("could not note the window's placement", ex);
+        }
+    }
 
     /// <summary>
     /// Keeps the whole window, title bar included, inside the work area of the
@@ -873,7 +979,9 @@ public partial class MainWindow : Window
     private void RestoreFromTray()
     {
         Show();
-        WindowState = WindowState.Normal;
+        // Only out of minimised, and back to what it was: this used to set
+        // Normal every time, which un-maximised a maximised window (item 28).
+        if (WindowState == WindowState.Minimized) WindowState = _stateBeforeMinimize;
         FitToWorkArea();
         Activate();
         // The countdown stays in the tray during a sprint; otherwise the icon goes.
@@ -931,6 +1039,9 @@ public partial class MainWindow : Window
         if (!_reallyClosing && Vm?.Settings.MinimizeToTrayOnClose == true && _tray is not null)
         {
             e.Cancel = true;
+            // Saved now: a copy in the tray usually ends with Windows shutting down.
+            RememberPlacement();
+            Vm.SaveSettings();
             Hide();
             _tray.Visible = true;
             _tray.ShowBalloonTip(2500, "Basalt", "Still guarding. Double-click to reopen.",
@@ -967,6 +1078,7 @@ public partial class MainWindow : Window
                 currentVm.OpenAppsQuestionRaised -= OnOpenAppsQuestionRaised;
                 currentVm.NotificationRequested -= OnNotificationRequested;
             }
+            RememberPlacement();
             // Delete everything already removed these settings (#271).
             if (Vm?.SkipSaveOnExit != true) Vm?.SaveSettings();
             if (_hotkeyRegistered)

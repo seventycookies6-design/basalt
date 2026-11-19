@@ -742,3 +742,72 @@ class TestAddressesAreNotFrozenIntoSettings:
         assert 'ViewModel.Settings.LicenseServerUrl = serverArg["--server=".Length..].Trim();' in app
         assert 'ViewModel.Settings.WebsiteUrl = websiteArg["--website=".Length..].Trim();' in app
 
+
+class TestTheWindowRemembersWhereItWas:
+    """
+    Overhaul item 28: the window opened centred at its default size on every
+    launch. Its size, position and maximised state are now saved, and checked
+    against the monitors of the day so it never opens off screen. The real
+    rule (Models/WindowPlacement.cs) is run through ModelProbe. Rectangles
+    are [left, top, width, height] in device-independent pixels.
+    """
+
+    PRIMARY = [0, 0, 1920, 1040]
+    SECOND = [1920, 0, 2560, 1400]        # to the right of the primary
+    LEFT_OF = [-1280, 0, 1280, 984]       # a monitor at negative coordinates
+
+    def place(self, saved, areas, **extra):
+        from core.model_probe import probe
+        return probe({"cmd": "window-placement", "saved": saved, "workAreas": areas, **extra})["place"]
+
+    def test_a_window_inside_a_work_area_opens_exactly_where_it_was(self):
+        assert self.place([300, 120, 1000, 700], [self.PRIMARY]) == [300, 120, 1000, 700]
+        assert self.place([2100, 200, 1400, 900], [self.PRIMARY, self.SECOND]) == [2100, 200, 1400, 900]
+        assert self.place([-1200, 50, 900, 600], [self.PRIMARY, self.LEFT_OF]) == [-1200, 50, 900, 600]
+
+    def test_nothing_saved_opens_as_a_first_launch_does(self):
+        assert self.place(None, [self.PRIMARY]) is None
+
+    def test_a_window_on_a_monitor_that_is_gone_comes_back_onto_the_nearest_one(self):
+        placed = self.place([2100, 200, 1400, 900], [self.PRIMARY])
+        assert placed == [520, 140, 1400, 900], "moved fully inside the remaining screen, at its own size"
+        left, top, width, height = placed
+        assert left >= 0 and top >= 0 and left + width <= 1920 and top + height <= 1040
+
+    def test_a_window_straddling_two_monitors_goes_to_the_one_holding_most_of_it(self):
+        # 300 px on the primary, 700 px on the second.
+        assert self.place([1620, 100, 1000, 700], [self.PRIMARY, self.SECOND]) == [1920, 100, 1000, 700]
+
+    def test_a_smaller_screen_shrinks_the_window_but_never_below_its_minimum(self):
+        laptop = [0, 0, 1366, 728]
+        assert self.place([200, 100, 1600, 900], [laptop]) == [0, 0, 1366, 728]
+        tiny = [0, 0, 640, 440]
+        assert self.place([200, 100, 1600, 900], [tiny]) == [0, 0, 800, 540], \
+            "when even the minimum does not fit, the top-left corner wins so the title bar is reachable"
+
+    def test_a_window_dragged_partly_off_screen_is_pulled_back_inside(self):
+        assert self.place([-400, -50, 1000, 700], [self.PRIMARY]) == [0, 0, 1000, 700]
+        assert self.place([1500, 800, 1000, 700], [self.PRIMARY]) == [920, 340, 1000, 700]
+
+    @pytest.mark.parametrize("saved", [
+        [0, 0, 0, 700], [0, 0, 1000, -5], [None, 0, 1000, 700], ["inf", 0, 1000, 700], [0, "nan", 1000, 700],
+    ])
+    def test_a_rectangle_that_is_not_one_is_ignored(self, saved):
+        assert self.place(saved, [self.PRIMARY]) is None
+
+    def test_no_monitor_reported_leaves_the_default(self):
+        assert self.place([300, 120, 1000, 700], []) is None
+
+    def test_the_placement_round_trips_through_the_settings_file(self):
+        from core.model_probe import probe
+        settings = {"WindowLeft": 300.5, "WindowTop": 120, "WindowWidth": 1000, "WindowHeight": 700,
+                    "WindowMaximized": True}
+        result = probe({"cmd": "window-placement", "settingsJson": json.dumps(settings),
+                        "workAreas": [self.PRIMARY]})
+        assert result["place"] == [300.5, 120, 1000, 700] and result["maximized"] is True
+        fresh = probe({"cmd": "window-placement", "settingsJson": "{}", "workAreas": [self.PRIMARY]})
+        assert fresh["place"] is None and fresh["maximized"] is False
+        partly = probe({"cmd": "window-placement", "settingsJson": json.dumps({"WindowLeft": 5}),
+                        "workAreas": [self.PRIMARY]})
+        assert partly["place"] is None, "a file with only some of the numbers has no rectangle"
+
