@@ -166,7 +166,10 @@ internal static partial class Commands
     private static JsonNode PickerTypedName(JsonObject request)
     {
         var typed = (string?)request["typed"];
-        var (problem, message) = AppPicker.CheckTypedName(typed);
+        // "known": the program names the page would recognise (its suggestions, what is running).
+        var known = request["known"]?.AsArray().Select(k => (string)k!).ToList() ?? new List<string>();
+        var (problem, message) = AppPicker.CheckTypedName(typed,
+            name => known.Contains(name, StringComparer.OrdinalIgnoreCase));
         var name = (string?)request["name"] ?? typed ?? "";
         var kind = AppPicker.KindOfProtected(name, n => ProbeIsProtected(request, n));
         return new JsonObject

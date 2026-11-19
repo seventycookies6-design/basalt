@@ -1485,3 +1485,37 @@ class TestFolderEntriesLiveInTheSettingsFile:
         saved = out["saved"]["Profiles"][0]["Apps"][0]
         assert saved["Folders"] == entry["Folders"] and saved["Library"] == "steam"
 
+
+class TestAProgramThatEndsLikeAWebAddressIsStillAProgram:
+    """
+    Review of overhaul item 19, on the real rule in Models/AppPicker.cs.
+    "battle.net" typed into Add by name was refused as a website: its
+    process is Battle.net.exe. A name the page knows as a program (one of
+    its suggestions, or one that is running) is never called a website; a
+    name it does not know still is.
+    """
+
+    def typed(self, text, known=()):
+        from core.model_probe import probe
+        return probe({"cmd": "picker-typed-name", "typed": text, "protected": [], "known": list(known)})
+
+    @pytest.mark.parametrize("text", ["battle.net", "Battle.net", "draw.io", "OP.GG"])
+    def test_a_known_program_is_accepted(self, text):
+        out = self.typed(text, known=["Battle.net", "draw.io", "op.gg"])
+        assert out["problem"] == "None" and out["message"] == ""
+
+    @pytest.mark.parametrize("text", ["battle.net", "youtube.com", "twitch.tv"])
+    def test_an_unknown_name_that_ends_like_an_address_is_still_a_website(self, text):
+        assert self.typed(text)["problem"] == "Website"
+        assert self.typed(text, known=["Steam"])["problem"] == "Website"
+
+    def test_knowing_a_program_excuses_nothing_else(self):
+        known = ["Battle.net", "what?", "Discord.lnk"]
+        assert self.typed("https://battle.net", known)["problem"] == "Website"
+        assert self.typed("www.battle.net", known)["problem"] == "Website"
+        assert self.typed("what?", known)["problem"] == "NotAName"
+        assert self.typed("Discord.lnk", known)["problem"] == "Shortcut"
+
+    def test_the_exe_name_was_always_accepted(self):
+        assert self.typed("Battle.net.exe")["problem"] == "None"
+

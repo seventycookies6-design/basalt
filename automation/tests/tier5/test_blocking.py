@@ -2,6 +2,7 @@
 """Tier 5: blocking."""
 
 from __future__ import annotations
+import json
 import re
 import shutil
 import subprocess
@@ -738,7 +739,7 @@ class TestThePickerNeverGivesAFalseReason:
 
     def test_add_by_name_checks_the_text_and_then_gives_the_real_reason(self):
         add = self.VM.split("private void AddApp()", 1)[1].split("\n    }", 1)[0]
-        assert "AppPicker.CheckTypedName(raw)" in add
+        assert "AppPicker.CheckTypedName(raw, IsKnownProgram)" in add
         assert "AppPicker.KindOfProtected(processName, IsProtected)" in add
         assert "_main.Toast(AppPicker.ProtectedReason(processName, kind));" in add
         assert add.index("CheckTypedName") < add.index("AddProcesses("), "refused before anything is stored"
@@ -958,4 +959,40 @@ class TestGamesAreBlockedByTheFolderTheyRunFrom:
         follow = self.VM.split("private void FollowGameLibraries(GameLibraryScan scan)", 1)[1].split("\n    }", 1)[0]
         assert follow.strip().startswith("{\n        if (_main.IsSprintRunning) return;")
         assert "if (now.Count == 0 ||" in follow, "a launcher not found this time leaves the entry as it was"
+
+
+class TestAProgramWithADottedNameIsNotCalledAWebsite:
+    """
+    Review of overhaul item 19. Add by name refused anything ending in .net,
+    .io, .gg and the like as "a website, not a program", before it looked at
+    the suggestions. Battle.net's process is Battle.net.exe and it is in the
+    suggestions under that name, so typing "battle.net" (which had worked
+    before the check existed) got a false reason. The rule is in tier 1; this
+    pins that the page tells it which names are programs.
+    """
+
+    VM = (Path(DESKTOP_DIR) / "ViewModels" / "BlockedAppsViewModel.cs").read_text(encoding="utf-8")
+    PICKER = (Path(DESKTOP_DIR) / "Models" / "AppPicker.cs").read_text(encoding="utf-8")
+    SUGGESTIONS = json.loads((Path(DESKTOP_DIR) / "Data" / "app_suggestions.json").read_text(encoding="utf-8"))
+
+    def test_the_suggestions_hold_a_process_that_ends_like_a_web_address(self):
+        """The case this protects: without it the test below would pin nothing real."""
+        endings = re.findall(r'"(\.[a-z]+)"', self.PICKER.split("WebsiteEndings =", 1)[1].split("};", 1)[0])
+        assert ".net" in endings
+        processes = [p for group in self.SUGGESTIONS["groups"] for app in group["apps"] for p in app["processes"]]
+        assert "Battle.net" in processes
+        assert any(p.lower().endswith(tuple(endings)) for p in processes)
+
+    def test_add_by_name_asks_the_suggestions_and_the_running_processes(self):
+        add = self.VM.split("private void AddApp()", 1)[1].split("\n    }", 1)[0]
+        assert "AppPicker.CheckTypedName(raw, IsKnownProgram)" in add
+        known = self.VM.split("private static bool IsKnownProgram(string name)", 1)[1].split("\n    }", 1)[0]
+        assert "AppPicker.SuggestionFor(name, IsProtected) is not null" in known
+        assert "Process.GetProcessesByName(name)" in known
+        assert "process.Dispose();" in known, "the handles it opened are given back"
+
+    def test_the_website_refusal_gives_way_to_a_known_program(self):
+        check = self.PICKER.split("CheckTypedName(", 1)[1].split("\n    }", 1)[0]
+        website = check.split("WebsiteEndings.Any(", 1)[1].split("return (TypedNameProblem.Website", 1)[0]
+        assert "!(isKnownProgram?.Invoke(name) ?? false)" in website
 

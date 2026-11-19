@@ -183,8 +183,12 @@ public static class AppPicker
     /// path to one, and if not, what to do instead (overhaul item 19). Add by
     /// name used to store anything: a web address, a shortcut, a folder or a
     /// name Windows does not allow, none of which could ever match a process.
+    /// <paramref name="isKnownProgram"/> answers for a name that ends like a
+    /// web address and is a program all the same: Battle.net's process is
+    /// Battle.net.exe, and typing "battle.net" was refused as a website.
     /// </summary>
-    public static (TypedNameProblem Problem, string Message) CheckTypedName(string? typed)
+    public static (TypedNameProblem Problem, string Message) CheckTypedName(
+        string? typed, Func<string, bool>? isKnownProgram = null)
     {
         var raw = (typed ?? "").Trim().Trim('"').Trim();
         if (raw.Length == 0)
@@ -206,7 +210,8 @@ public static class AppPicker
                 "That path does not end in a program. Paste the path to the .exe file, or pick the app under Find an app.");
 
         if (lower.EndsWith(".exe", StringComparison.Ordinal)) name = name[..^4];
-        else if (!isPath && !name.Contains(' ') && WebsiteEndings.Any(e => lower.EndsWith(e, StringComparison.Ordinal)))
+        else if (!isPath && !name.Contains(' ') && WebsiteEndings.Any(e => lower.EndsWith(e, StringComparison.Ordinal))
+                 && !(isKnownProgram?.Invoke(name) ?? false))
             return (TypedNameProblem.Website, WebsiteMessage);
 
         name = name.Trim();
