@@ -905,3 +905,116 @@ class TestGracefulClose:
         assert "_closingAt.Remove(gone)" in service, (
             "a half-finished close must not outlive the app it was closing"
         )
+
+
+# ============ sprint time ignores PC clock changes (overhaul item 8), real C#
+
+class TestSprintClock:
+    """
+    A running sprint is timed on a monotonic count, anchored when it starts or
+    resumes; the PC's clock is used only to show times, and once at a restart.
+    These run the real SprintClock through ModelProbe. Times are seconds:
+    "wall" is the PC's clock, "mono" the monotonic count.
+    """
+
+    HOUR = 3600
+
+    @staticmethod
+    def _reads(minutes, reads, shield="Sealed", start=(0, 5000), resume=None):
+        from core.model_probe import probe
+        request = {"cmd": "sprint-clock", "minutes": minutes, "shield": shield,
+                   "start": {"wall": start[0], "mono": start[1]},
+                   "reads": [{"wall": wall, "mono": mono} for wall, mono in reads]}
+        if resume is not None:
+            request["resume"] = resume
+        return probe(request)
+
+    def test_an_undisturbed_sprint_reads_like_the_clock(self):
+        out = self._reads(25, [(0, 5000), (600, 5600), (1499, 6499), (1500, 6500)])["reads"]
+        assert [r["elapsed"] for r in out] == [0, 600, 1499, 1500]
+        assert [r["remaining"] for r in out] == [1500, 900, 1, 0]
+        assert [r["over"] for r in out] == [False, False, False, True]
+        assert all(r["now"] == wall for r, wall in zip(out, (0, 600, 1499, 1500)))
+        assert all(r["display_end"] == 1500 and r["moved"] == 0 for r in out)
+
+    def test_clock_set_back_an_hour(self):
+        """Forty minutes into a Sealed hour, the clock goes back an hour."""
+        read = self._reads(60, [(2400 - self.HOUR, 5000 + 2400)])["reads"][0]
+        assert read["elapsed"] == 2400, "elapsed must not follow the clock backwards"
+        assert read["remaining"] == 1200
+        assert read["flow"] == "Sealed", "the free Cancel of the first two minutes must not re-open"
+        assert read["now"] == 2400, "the sprint's own now is unmoved"
+        assert read["moved"] == -self.HOUR
+        assert read["display_end"] == 3600 - self.HOUR, (
+            "the end shown is twenty minutes from what the clock now reads"
+        )
+
+    @pytest.mark.parametrize("shield,flow", [("Soft", "Immediate"), ("Firm", "Confirm"), ("Sealed", "Sealed")])
+    def test_no_shield_gets_its_grace_period_back(self, shield, flow):
+        read = self._reads(60, [(600 - 2 * self.HOUR, 5600)], shield=shield)["reads"][0]
+        assert read["flow"] == flow
+
+    def test_clock_set_forward_an_hour(self):
+        """Minute 46 of 90, the clock goes forward past the sprint's end."""
+        read = self._reads(90, [(2760 + 2 * self.HOUR, 5000 + 2760)])["reads"][0]
+        assert read["over"] is False, "a changed clock must not finish the sprint"
+        assert read["elapsed"] == 2760 and read["remaining"] == 2640
+        assert read["now"] == 2760
+        assert read["display_end"] == 5400 + 2 * self.HOUR
+
+    def test_twenty_minutes_asleep_still_count(self):
+        """
+        The monotonic count runs while the PC sleeps (that is why it was
+        chosen), and so does the clock: the first tick after waking sees the
+        whole nap, as #203 needs.
+        """
+        out = self._reads(25, [(300, 5300), (1500, 6500), (1800, 6800)])["reads"]
+        assert out[0]["remaining"] == 1200
+        assert out[1]["over"] is True and out[1]["moved"] == 0
+        assert out[2]["remaining"] == -300, "seen five minutes after its time was up"
+        assert out[2]["now"] == 1800, "and the rules are asked about the real moment"
+
+    def test_a_small_clock_correction_does_not_move_the_shown_end(self):
+        out = self._reads(25, [(603, 5600), (596, 5600), (610, 5600)])["reads"]
+        assert out[0]["display_end"] == 1500 and out[1]["display_end"] == 1500
+        assert out[2]["display_end"] == 1510, "a real step is followed"
+
+    def test_the_monotonic_count_never_runs_the_sprint_backwards(self):
+        read = self._reads(25, [(0, 4000)])["reads"][0]
+        assert read["elapsed"] == 0
+
+    # ---- a restart: the count is gone, so the clock is used once, bounded
+
+    def test_a_restart_carries_on_from_the_clock(self):
+        """Ten minutes in, five of them with Basalt closed; the new process counts from 20."""
+        out = self._reads(25, [(600, 20), (660, 80)],
+                          resume={"wall": 600, "mono": 20, "watched": 300})
+        assert out["resume_decision"] == "Resume"
+        assert [r["elapsed"] for r in out["reads"]] == [600, 660]
+        assert out["reads"][0]["remaining"] == 900
+        assert out["reads"][0]["flow"] == "Sealed"
+
+    def test_a_restart_with_the_clock_set_back_cannot_rewind_the_sprint(self):
+        """
+        Forty minutes watched, the clock set back to before the sprint began,
+        then Basalt killed and started again: by the clock nothing has elapsed.
+        """
+        out = self._reads(60, [(-3000, 20), (-2400, 620)],
+                          resume={"wall": -3000, "mono": 20, "watched": 2400})
+        first, later = out["reads"]
+        assert first["elapsed"] == 2400, "never less than the time Basalt already watched"
+        assert first["flow"] == "Sealed", "a restart must not re-open the free Cancel"
+        assert later["elapsed"] == 3000 and later["remaining"] == 600
+
+    def test_a_restart_with_the_clock_set_forward_is_capped_at_the_sprints_length(self):
+        out = self._reads(60, [(3000, 20)], resume={"wall": 3000, "mono": 20, "watched": 600})
+        assert out["reads"][0]["elapsed"] == 3000, "inside the sprint the clock is believed"
+        beyond = self._reads(60, [(9000, 20)], resume={"wall": 9000, "mono": 20, "watched": 600})
+        assert beyond["reads"][0]["elapsed"] == 3600 and beyond["reads"][0]["remaining"] == 0
+
+    def test_what_a_restart_past_the_end_credits_is_decided_by_watched_time(self):
+        """The existing half-watched rule, unchanged: the clock alone earns nothing."""
+        barely = self._reads(60, [(9000, 20)], resume={"wall": 9000, "mono": 20, "watched": 600})
+        assert barely["resume_decision"] == "RecordInterrupted"
+        mostly = self._reads(60, [(9000, 20)], resume={"wall": 9000, "mono": 20, "watched": 2400})
+        assert mostly["resume_decision"] == "RecordCompleted"

@@ -490,7 +490,9 @@ class TestResumingDoesNotCreditTimeFlowShieldWasClosed:
             "the heartbeat is the one place that records another watched stretch"
         )
         resume = vm.split("case SprintResume.Resume:", 1)[1].split("break;", 1)[0]
-        assert "saved.LastSeenUtc = now;" in resume
+        # Overhaul item 8: last seen is the resumed sprint clock's now, which is
+        # the PC's clock unless that was set back while Basalt was closed.
+        assert "saved.LastSeenUtc = resumedClock.Now(resumedAt);" in resume
         assert "NoteStillWatching" not in resume, (
             "resuming must not credit the sprint with the time Basalt was closed "
             "-- that is the whole bug"
@@ -583,7 +585,7 @@ class TestTimeUpAfterSleepUsesWatchedTime:
         branch = resume.split("case SprintResume.Resume:", 1)[1].split(
             "case SprintResume.RecordCompleted:", 1
         )[0]
-        advance = branch.find("saved.LastSeenUtc = now")
+        advance = branch.find("saved.LastSeenUtc = ")
         seed_region = branch[:advance] if advance >= 0 else ""
         assert advance >= 0 and "WatchedMinutes" in seed_region and "WatchedSoFar" in seed_region, (
             "the Resume branch must seed missing WatchedMinutes from WatchedSoFar "
@@ -780,7 +782,10 @@ class TestACompletedSprintDoesNotCountTheSleep300:
             args = [arg.strip() for arg in call.group(1).split(",")]
             if args[1:2] != ["_endsAtUtc"]:
                 problems.append(f"the planned end passed must be _endsAtUtc, not {args[1:2]}")
-            if args[3:5] != ["DateTime.UtcNow", "completed"]:
+            # Overhaul item 8: "now" is the sprint's own clock, which counts
+            # the sleep (so the cap still matters) and ignores a changed PC
+            # clock. The bare DateTime.UtcNow is rejected above and here.
+            if args[3:5] != ["SprintNow", "completed"]:
                 problems.append(f"now and completed must be passed as such, not {args[3:5]}")
         return problems
 
@@ -981,3 +986,105 @@ class TestTheOpenAppsQuestionHasAWayBack:
         finally:
             if process.poll() is None:
                 process.kill()
+
+
+# ============ sprint time ignores PC clock changes (overhaul item 8)
+
+class TestThePcClockCannotMoveASprint:
+    """
+    Elapsed time was DateTime.UtcNow minus the start. Forty minutes into a
+    Sealed sprint, setting the clock back an hour made it negative, which read
+    as "inside the grace period": Cancel sprint, one click, no wait, no phrase,
+    no record. Setting it forward past halfway finished the sprint with full
+    momentum, the goal's minutes and a streak day.
+    """
+
+    VM = DESKTOP / "ViewModels" / "TodayViewModel.cs"
+    CLOCK = DESKTOP / "Models" / "SprintClock.cs"
+
+    @staticmethod
+    def _code(source: str) -> str:
+        return re.sub(r"(^|\s)//[^\n]*", r"\1", source)
+
+    def _member(self, marker: str) -> str:
+        source = self._code(self.VM.read_text(encoding="utf-8"))
+        start = source.index(marker)
+        opening = source.index("{", start)
+        depth = 0
+        for index in range(opening, len(source)):
+            depth += source[index] == "{"
+            depth -= source[index] == "}"
+            if depth == 0:
+                return source[opening + 1:index]
+        raise AssertionError(marker)
+
+    def test_setting_the_clock_back_does_not_reopen_cancel(self):
+        from core.model_probe import probe
+        read = probe({"cmd": "sprint-clock", "minutes": 60, "shield": "Sealed",
+                      "start": {"wall": 0, "mono": 100},
+                      "reads": [{"wall": 2400 - 3600, "mono": 2500}]})["reads"][0]
+        assert read["elapsed"] == 2400
+        assert read["flow"] == "Sealed"
+
+    def test_setting_the_clock_forward_does_not_finish_the_sprint(self):
+        from core.model_probe import probe
+        read = probe({"cmd": "sprint-clock", "minutes": 90, "shield": "Sealed",
+                      "start": {"wall": 0, "mono": 100},
+                      "reads": [{"wall": 2760 + 7200, "mono": 2860}]})["reads"][0]
+        assert read["over"] is False and read["remaining"] == 2640
+
+    def test_elapsed_comes_from_the_sprint_clock(self):
+        source = self._code(self.VM.read_text(encoding="utf-8"))
+        line = next(l for l in source.splitlines() if "private TimeSpan Elapsed =>" in l)
+        assert "_clock.Elapsed(MonotonicMs)" in line
+        assert "DateTime.UtcNow" not in line, "the PC's clock is what could be set back"
+
+    def test_the_count_is_one_that_runs_through_sleep(self):
+        source = self.VM.read_text(encoding="utf-8")
+        assert "private static long MonotonicMs => Environment.TickCount64;" in source
+        clock = self.CLOCK.read_text(encoding="utf-8")
+        assert "asleep or hibernating" in clock and "Stopwatch" in clock, (
+            "the choice of count, and why not Stopwatch, is written down"
+        )
+        code = self._code(clock)
+        for forbidden in ("DateTime.UtcNow", "DateTime.Now", "Environment.TickCount", "Stopwatch"):
+            assert forbidden not in code.split("public sealed class SprintClock", 1)[1], (
+                f"SprintClock must stay pure: it is handed both clocks, and reads neither ({forbidden})"
+            )
+
+    def test_the_tick_and_the_end_rules_use_the_sprints_own_now(self):
+        tick = self._member("private void OnTick()")
+        running = tick.split("if (!IsRunning)", 1)[1]
+        assert "var now = SprintNow;" in running
+        assert "DateTime.UtcNow" not in running, (
+            "time up, the heartbeat and the half-watched rule must not read the PC's clock"
+        )
+        assert "var remaining = _endsAtUtc - now;" in running
+
+        request = self._member("public bool RequestEnd()")
+        assert "DateTime.UtcNow" not in request
+        assert "_endUnlocksUtc = SprintNow + EndSprintPolicy.DelayFor(_endFlow);" in request
+
+        panel = self._member("private void UpdateEndPanel()")
+        assert "DateTime.UtcNow" not in panel, (
+            "or the wait before End anyway is skipped by setting the clock forward"
+        )
+        assert "var wait = _endUnlocksUtc - SprintNow;" in panel
+
+    def test_the_clock_is_anchored_at_start_and_at_resume(self):
+        start = self._member("private void StartSprint()")
+        assert "SprintClock.Started(now, CycleState.SprintLength(SelectedMinutes), MonotonicMs)" in start
+        resume = self._member("public void ResumeInterruptedSprint(")
+        assert "SprintClock.Resumed(saved.StartedUtc" in resume
+        assert "TimeSpan.FromMinutes(saved.WatchedSoFar), now, resumedAt)" in " ".join(resume.split()), (
+            "the watched time is the floor that stops a set-back clock rewinding a resumed sprint"
+        )
+        begin = self._member("private void BeginRunning(")
+        assert "_clock = clock;" in begin and "_endsAtUtc = clock.EndsUtc;" in begin
+        assert "DateTime.UtcNow" not in begin
+
+    def test_the_shown_end_follows_the_pc_clock(self):
+        source = self._code(self.VM.read_text(encoding="utf-8"))
+        assert ("public DateTime EndsAtUtc => _clock?.DisplayEndUtc(MonotonicMs, DateTime.UtcNow) "
+                "?? _endsAtUtc;") in source
+        assert "RingEndsText = TodayCopy.Until(EndsAtUtc.ToLocalTime());" in source
