@@ -1051,7 +1051,7 @@ class TestEmailActivationCanReleaseItsSeat:
 
     def test_email_activation_still_stores_no_key_it_was_not_given(self):
         activated = self.SERVICE.split("if (body.IsPro)")[1].split("return new LicenseResult")[0]
-        assert "s.LicenseKey = body.LicenseKey ?? key;" in activated
+        assert 's.LicenseKey = body.LicenseKey ?? "";' in activated
         validate = self.SERVER.split("app.post('/validate'")[1].split("\napp.")[0]
         assert "if (key !== row.license_key) {\n    delete view.licenseKey;" in validate
 
@@ -1209,3 +1209,69 @@ class TestRenamingThePcKeepsItsSeat:
         release = self.SERVICE.split("public async Task<bool> ReleaseDeviceAsync(")[1].split("\n    }")[0]
         payload = release.split("PostAsJsonAsync(url, new")[1].split("}")[0]
         assert "deviceId" not in payload and "nextDeviceId" not in payload
+
+
+# ============ Review of overhaul item 10 — fixes found reading the licence work
+
+class TestASeatTokenReleasesOnlyItsOwnSeat:
+    """
+    The seat-token branch of /devices removed every device id the request
+    named (deviceId and nextDeviceId) from the token's licence. A token issued
+    for one device, sent with another device's id beside it, so released a
+    seat it was never issued for. Only the rows whose own token matched go.
+    test_tier7_devices.py proves it against a running server.
+    """
+
+    SERVER = (Path(DESKTOP_DIR).parent / "Server" / "server.js").read_text(encoding="utf-8")
+
+    def branch(self) -> str:
+        devices = self.SERVER.split("app.post('/devices'")[1].split("\napp.")[0]
+        return devices.split(
+            "if (!key && action === 'release' && ownIds.length && presentedSeatToken)")[1].split(
+            "if (!key) {")[0]
+
+    def test_only_rows_whose_token_matched_are_removed(self):
+        branch = self.branch()
+        assert "for (const seat of mine) {" in branch
+        assert "db.removeDevice(seat.license_key, seat.device_id);" in branch
+        assert branch.count("db.removeDevice(") == 1
+
+    def test_no_id_is_removed_just_because_the_request_named_it(self):
+        branch = self.branch()
+        assert "for (const id of ownIds)" not in branch
+        removal = branch.split("db.removeDevice(")[1].split(")")[0]
+        assert "ownIds" not in removal and "deviceId" not in removal.replace("seat.device_id", "")
+
+
+class TestOnlyAKeyTheServerConfirmedIsStored:
+    """
+    A key typed beside the checkout email, with one character wrong, still
+    activated: the server found the purchase by the email and left the key out
+    of its answer. The app stored the typed key anyway. Deactivate then asked
+    the server to release a seat on a license it had never heard of, got 404,
+    read that as "nothing to release" and said the seat was free while it was
+    still held. Your devices could not be listed either.
+    """
+
+    SERVICE = (Path(DESKTOP_DIR) / "Services" / "LicenseService.cs").read_text(encoding="utf-8")
+    SERVER = (Path(DESKTOP_DIR).parent / "Server" / "server.js").read_text(encoding="utf-8")
+
+    def activated(self) -> str:
+        return self.SERVICE.split("if (body.IsPro)")[1].split("return new LicenseResult")[0]
+
+    def test_the_typed_key_is_never_stored_on_its_own_say_so(self):
+        activated = self.activated()
+        assert 's.LicenseKey = body.LicenseKey ?? "";' in activated
+        assert "?? key" not in activated and "s.LicenseKey = key" not in activated
+
+    def test_the_server_leaves_the_key_out_unless_the_caller_presented_it(self):
+        """What the rule above relies on: a matching key comes back, any other does not."""
+        validate = self.SERVER.split("app.post('/validate'")[1].split("\napp.")[0]
+        assert "if (key !== row.license_key) {\n    delete view.licenseKey;" in validate
+        assert "licenseKey: row.license_key," in self.SERVER.split("function publicView(")[1].split("\n}")[0]
+
+    def test_a_pc_without_a_stored_key_releases_by_seat_token(self):
+        """So the PC above can still give its seat back."""
+        own = self.SERVICE.split("private async Task<SeatRelease> ReleaseOwnSeatAsync")[1].split("\n    }")[0]
+        assert own.index("if (!string.IsNullOrWhiteSpace(settings.LicenseKey))") \
+            < own.index("seatToken = settings.LicenseSeatToken")

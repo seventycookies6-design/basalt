@@ -81,7 +81,9 @@ class TestLegalPagesMatchTheProduct:
         server = (Path(SERVER_DIR) / "server.js").read_text(encoding="utf-8")
         index = (Path(WEBSITE_DIR) / "index.html").read_text(encoding="utf-8").lower()
         if "automatic_tax" not in server:
-            assert "sales tax" not in index and "vat" not in index, \
+            # VAT as a word: a bare substring also matched "activated" in the
+            # privacy section's own sentence about deactivating.
+            assert "sales tax" not in index and not re.search(r"\bvat\b", index), \
                 "the site claims tax is handled at checkout, but Stripe Tax is not enabled"
 
     def test_the_terms_state_a_minimum_age(self):
@@ -252,9 +254,11 @@ class TestPrivacyClaimsMatchTheCode:
             "licenseKey": "license key",
             "email": "email",
             "deviceId": "device identifier",
-            # The same kind of thing as deviceId: the identifier this PC is
-            # changing over to, one that survives renaming the PC (10e).
-            "nextDeviceId": "device identifier",
+            # A second identifier sent beside the first while this PC changes
+            # over to one that survives renaming it (10e). It has to be said
+            # to be a second one: mapped to "device identifier" it passed on
+            # copy that still promised a single identifier.
+            "nextDeviceId": "second device identifier",
             "deviceName": "device name",
         }
         assert set(phrase_for_field) == sent_fields, \
@@ -1033,3 +1037,79 @@ class TestFontAndSiteIconNoticesShip:
                 assert 'rel="license" href="icons-LICENSE.txt"' in html, (
                     f"{page.name} draws Lucide icons but does not link their licence"
                 )
+
+
+class TestTheSecondIdentifierAndTheSeatTokenAreDisclosed:
+    """
+    Review of overhaul item 10. The licence work made the Windows app send two
+    things the privacy copy did not mention: a second hashed device identifier
+    (made from the Windows account's SID, which the policy never named) beside
+    the first, and the seat token the server issues. The policy still said
+    "the identifier is a one-way hash of a Windows installation id", and the
+    check above passed because both ids were mapped to one phrase.
+    """
+
+    LEGAL = (Path(WEBSITE_DIR) / "legal.html").read_text(encoding="utf-8")
+    SITE = (Path(WEBSITE_DIR) / "index.html").read_text(encoding="utf-8")
+    SETTINGS_VIEW = (Path(DESKTOP_DIR) / "Views" / "SettingsView.xaml").read_text(encoding="utf-8-sig")
+    LICENSE_SERVICE = (Path(DESKTOP_DIR) / "Services" / "LicenseService.cs").read_text(encoding="utf-8")
+    IDENTITY = (Path(DESKTOP_DIR) / "Services" / "DeviceIdentity.cs").read_text(encoding="utf-8")
+
+    def collected(self) -> str:
+        block = re.search(r"<h3>What we collect</h3>(.*?)<h3>", self.LEGAL, re.DOTALL)
+        assert block, 'legal.html\'s "What we collect" section is missing'
+        return " ".join(block.group(1).lower().split())
+
+    def what_leaves(self) -> str:
+        tag = re.search(
+            r'<TextBlock\b[^>]*AutomationProperties\.AutomationId="WhatLeavesText"[^>]*/>',
+            self.SETTINGS_VIEW)
+        assert tag, "the WhatLeavesText control is missing from SettingsView.xaml"
+        return re.search(r'Text="([^"]*)"', tag.group(0)).group(1).lower()
+
+    def site_privacy(self) -> str:
+        section = re.search(r'<section id="privacy">(.*?)</section>', self.SITE, re.DOTALL)
+        assert section, "the site's #privacy section is missing"
+        return " ".join(section.group(1).lower().split())
+
+    def test_the_policy_says_what_each_identifier_is_a_hash_of(self):
+        legacy = self.IDENTITY.split("private static string ComputeLegacy()")[1].split("\n    }")[0]
+        stable = self.IDENTITY.split("private static string? ComputeStable()")[1].split("\n    }")[0]
+        assert "Environment.MachineName" in legacy and "Environment.UserName" in legacy, \
+            "the first identifier changed what it hashes; update the policy and this test"
+        assert "identity.User?.Value" in stable and "StableSalt, guid, sid" in stable, \
+            "the second identifier changed what it hashes; update the policy and this test"
+
+        policy = self.collected()
+        assert "of a windows installation id, your computer's name and your windows user name" in policy
+        assert "second device identifier" in policy
+        assert "security identifier (sid)" in policy
+        assert "only the hashes are sent" in policy
+        assert "the identifier is a one-way hash of a windows installation id, specific to basalt" not in policy, \
+            "that sentence left out the names and the second identifier"
+
+    def test_the_policy_says_both_identifiers_are_sent_until_the_server_confirms(self):
+        assert "nextDeviceId = ids.NextDeviceId" in self.LICENSE_SERVICE
+        assert "both are sent together" in self.collected()
+
+    def test_the_seat_token_is_disclosed_wherever_what_leaves_is_listed(self):
+        assert "seatToken = settings.LicenseSeatToken" in self.LICENSE_SERVICE, \
+            "the app stopped sending the seat token; update the copy and this test"
+        for name, text in (("legal.html", self.collected()),
+                           ("the app's Your data card", self.what_leaves()),
+                           ("the site's #privacy section", self.site_privacy())):
+            assert "seat token" in text, f"{name} does not mention the seat token the app sends back"
+            assert "activated by email" in text, \
+                f"{name} must say when the seat token is sent: only by a PC that holds no key"
+
+    def test_the_seat_token_is_only_sent_where_the_copy_says(self):
+        """Deactivating by email: one request, to /devices, and nowhere else."""
+        assert self.LICENSE_SERVICE.count("seatToken = ") == 1
+        own = self.LICENSE_SERVICE.split("private async Task<SeatRelease> ReleaseOwnSeatAsync")[1].split(
+            "\n    }")[0]
+        assert "seatToken = settings.LicenseSeatToken" in own
+
+    def test_the_new_sentences_keep_to_the_tone_rules(self):
+        for text in (self.what_leaves(), self.site_privacy()):
+            assert "!" not in text
+            assert "licence" not in text, 'customer text spells it "license"'

@@ -79,7 +79,7 @@
     ← Basalt</a>
 
   <h1>Terms, Privacy &amp; Refunds</h1>
-  <p class="updated">Version 1.1 (23 September 2026) · last updated 16 October 2026</p>
+  <p class="updated">Version 1.1 (23 September 2026) · last updated 19 November 2026</p>
 
   <div class="draft">
     <p><strong>These are drafts.</strong> They describe what Basalt actually does
@@ -204,9 +204,21 @@
     <li><strong>A device identifier and device name</strong>, sent when you
         activate or check a license, so a license can be limited to a number of
         computers and you can see and remove your own devices. The identifier is
-        a one-way hash of a Windows installation id, specific to Basalt. The
+        a one-way hash, specific to Basalt, of a Windows installation id, your
+        computer's name and your Windows user name. Because that identifier
+        changes when the computer or the account is renamed, Basalt is moving
+        to a second device identifier that does not: a one-way hash, specific
+        to Basalt, of the same Windows installation id and your Windows
+        account's security identifier (SID). Until the license server has
+        confirmed the second device identifier, both are sent together; after
+        that only the second is. Only the hashes are sent, never the values
+        they are made from. The
         name is your computer's name and Windows user name, which may contain
-        your name. Nothing else about the computer is sent. The Android app,
+        your name. Nothing else about the computer is sent. When a computer is
+        activated, the license server gives it a seat token, a value that can
+        only free that computer's own seat. Basalt keeps it on your computer
+        and sends it back, with the device identifier, when you deactivate a
+        computer that was activated by email. The Android app,
         while in testing, sends a one-way hash of the phone's Android ID instead,
         specific to Basalt, and the phone's maker and model as its name.</li>
   </ul>
