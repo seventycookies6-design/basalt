@@ -664,11 +664,14 @@ class TestAllowFiveMinutesEnds:
             {"op": "allow", "app": "Discord", "at": 0},
             {"op": "show", "app": "Steam", "at": 10},
             {"op": "back", "app": "Steam", "at": 11},
+            # The next two-second sweep, inside Back to work's quiet seconds,
+            # is what remembers Steam as answered.
+            {"op": "show", "app": "Steam", "at": 12},
             {"op": "show", "app": "Steam", "at": 20},
             {"op": "show", "app": "Steam", "at": 400},
         ])
         assert results[2] is True
-        assert results[4] is False and results[5] is False, (
+        assert results[4] is False and results[5] is False and results[6] is False, (
             "Back to work is not an allowance: nothing returns while Steam stays in front"
         )
 
