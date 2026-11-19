@@ -975,3 +975,172 @@ class TestTheOnScreenBand:
         assert set(stays) == {"AppClosing", "AppClosed", "CouldNotClose", "SprintComplete", "BreakOver"}
         assert all(3 <= seconds <= 10 for seconds in stays.values()), stays
         assert stays["CouldNotClose"] > stays["AppClosed"], "two sentences take longer to read than one"
+
+
+# ================================ a compact always-on-top timer (overhaul item 23)
+
+class TestTheMiniTimer:
+    """
+    Overhaul item 23: the countdown lived in the tray overflow. A small
+    always-on-top window now shows it. When it is on screen (MiniTimerState),
+    where it opens (MiniTimerPlacement) and what it says (MiniTimerCopy) are
+    pure rules in Models/MiniTimer.cs, run through ModelProbe. Rectangles are
+    [left, top, width, height].
+    """
+
+    PRIMARY = [0, 0, 1920, 1040]
+    SECOND = [1920, 0, 2560, 1400]
+    LEFT_OF = [-1280, 0, 1280, 984]
+
+    SPRINT_AWAY = {"op": "refresh", "sprint": True, "away": True}
+    SPRINT_HERE = {"op": "refresh", "sprint": True, "away": False}
+    BREAK_AWAY = {"op": "refresh", "break": True, "away": True}
+    NOTHING = {"op": "refresh", "away": True}
+    ASK = {"op": "ask", "sprint": True}
+    DISMISS = {"op": "dismiss"}
+
+    def walk(self, *steps):
+        from core.model_probe import probe
+        return [state["open"] for state in probe({"cmd": "mini-timer-state", "steps": list(steps)})["after"]]
+
+    def place(self, saved=None, areas=None, primary=None, **extra):
+        from core.model_probe import probe
+        areas = [self.PRIMARY] if areas is None else areas
+        request = {"cmd": "mini-timer-place", "workAreas": areas,
+                   "primary": self.PRIMARY if primary is None else primary, **extra}
+        if saved is not None:
+            request["savedLeft"], request["savedTop"] = saved
+        place = probe(request)["place"]
+        return None if place is None else place[:2]
+
+    def words(self, **request):
+        from core.model_probe import probe
+        return probe({"cmd": "mini-timer-copy", **request})
+
+    # ------------------------------------------------------- when it is open
+
+    def test_it_opens_by_itself_when_basalt_goes_out_of_the_way_during_a_sprint(self):
+        assert self.walk(self.SPRINT_HERE, self.SPRINT_AWAY) == [False, True]
+
+    def test_it_goes_again_when_the_main_window_comes_back(self):
+        assert self.walk(self.SPRINT_AWAY, self.SPRINT_HERE) == [True, False], \
+            "one countdown on screen is enough"
+
+    def test_it_stays_through_the_break_and_closes_when_nothing_is_running(self):
+        assert self.walk(self.SPRINT_AWAY, self.BREAK_AWAY, self.NOTHING) == [True, True, False]
+
+    def test_it_never_opens_when_nothing_is_running(self):
+        assert self.walk(self.NOTHING, {"op": "ask"}, {"op": "refresh", "away": False}) == [False, False, False]
+
+    def test_with_the_switch_off_it_does_not_open_by_itself_but_can_be_asked_for(self):
+        off = {**self.SPRINT_AWAY, "switch": False}
+        assert self.walk(off, self.ASK, off) == [False, True, True]
+
+    def test_switching_it_off_closes_one_that_opened_by_itself(self):
+        assert self.walk(self.SPRINT_AWAY, {**self.SPRINT_AWAY, "switch": False}) == [True, False]
+
+    def test_asked_for_it_stays_while_the_main_window_is_in_front(self):
+        assert self.walk(self.SPRINT_HERE, self.ASK, self.SPRINT_HERE, self.SPRINT_AWAY, self.SPRINT_HERE,
+                         {"op": "refresh", "break": True}, self.NOTHING) \
+            == [False, True, True, True, True, True, False]
+
+    def test_the_close_button_hides_it_for_the_rest_of_that_sprint(self):
+        assert self.walk(self.SPRINT_AWAY, self.DISMISS, self.SPRINT_HERE, self.SPRINT_AWAY, self.BREAK_AWAY) \
+            == [True, False, False, False, False], "closed by hand, it must not come back by itself"
+
+    def test_the_next_sprint_starts_fresh(self):
+        assert self.walk(self.SPRINT_AWAY, self.DISMISS, self.BREAK_AWAY, self.SPRINT_AWAY) \
+            == [True, False, False, True]
+        assert self.walk(self.SPRINT_AWAY, self.DISMISS, self.NOTHING, self.SPRINT_AWAY) \
+            == [True, False, False, True]
+
+    def test_asking_brings_back_one_that_was_closed_by_hand(self):
+        assert self.walk(self.SPRINT_AWAY, self.DISMISS, self.ASK, self.SPRINT_HERE) == [True, False, True, True]
+
+    def test_the_close_button_closes_one_that_was_asked_for(self):
+        assert self.walk(self.ASK, self.DISMISS, self.SPRINT_AWAY) == [True, False, False]
+
+    def test_asking_during_a_break_opens_it(self):
+        assert self.walk({"op": "ask", "break": True}, self.NOTHING) == [True, False]
+
+    # ------------------------------------------------------- where it opens
+
+    def test_it_first_opens_in_the_bottom_right_corner_of_the_primary_screen(self):
+        assert self.place() == [1920 - 230 - 24, 1040 - 76 - 24]
+        assert self.place(areas=[self.LEFT_OF, self.PRIMARY, self.SECOND]) == [1666, 940], \
+            "the primary screen, whichever order the screens are reported in"
+
+    def test_it_opens_exactly_where_it_was_left(self):
+        assert self.place([300, 120]) == [300, 120]
+        assert self.place([2400, 700], areas=[self.PRIMARY, self.SECOND]) == [2400, 700]
+        assert self.place([-900, 50], areas=[self.PRIMARY, self.LEFT_OF]) == [-900, 50]
+
+    def test_it_can_sit_flush_against_an_edge(self):
+        assert self.place([0, 0]) == [0, 0]
+        assert self.place([1920 - 230, 1040 - 76]) == [1690, 964]
+
+    def test_a_screen_that_is_gone_brings_it_onto_the_nearest_one(self):
+        left, top = self.place([2400, 700], areas=[self.PRIMARY])
+        assert [left, top] == [1690, 700], "moved fully inside the remaining screen"
+        left, top = self.place([-900, 50], areas=[self.PRIMARY])
+        assert [left, top] == [0, 50]
+
+    def test_it_is_pulled_back_when_left_partly_off_screen(self):
+        assert self.place([-100, -30]) == [0, 0]
+        assert self.place([1900, 1030]) == [1690, 964]
+
+    @pytest.mark.parametrize("saved", [["nan", 100], [100, "inf"], ["inf", "inf"]])
+    def test_a_damaged_position_falls_back_to_the_first_run_corner(self, saved):
+        assert self.place(saved) == [1666, 940]
+
+    def test_a_position_far_off_every_screen_still_lands_on_one(self):
+        left, top = self.place([1e9, -1e9])
+        assert 0 <= left <= 1920 - 230 and 0 <= top <= 1040 - 76
+
+    def test_at_150_percent_the_bigger_window_still_fits_inside(self):
+        # The window reports its size in screen pixels: 230 x 76 at 150% is 345 x 114.
+        placed = self.place(size=[345, 114], gap=36)
+        assert placed == [1920 - 345 - 36, 1040 - 114 - 36]
+        assert self.place([1800, 1000], size=[345, 114]) == [1575, 926]
+
+    def test_no_screen_reported_places_nothing(self):
+        assert self.place(areas=[], primary=[0, 0, 0, 0]) is None
+
+    def test_a_screen_smaller_than_the_timer_keeps_its_top_left_corner_reachable(self):
+        tiny = [0, 0, 200, 60]
+        assert self.place([500, 500], areas=[tiny], primary=tiny) == [0, 0]
+
+    def test_it_is_roughly_230_by_76_and_has_no_position_until_it_is_moved(self):
+        from core.model_probe import probe
+        result = probe({"cmd": "mini-timer-place", "primary": self.PRIMARY, "workAreas": [self.PRIMARY]})
+        assert (result["width"], result["height"]) == (230, 76)
+        assert result["savedByDefault"] is False
+
+    # ---------------------------------------------------------- what it says
+
+    def test_a_sprint_names_its_shield_and_a_break_says_break(self):
+        for shield in ("Soft", "Firm", "Sealed"):
+            assert self.words(shield=shield)["title"] == shield
+            assert self.words(shield=shield, onBreak=True)["title"] == "Break", \
+                "during a break the sprint's shield is down, so it is not named"
+
+    def test_the_plan_is_one_line_and_a_break_shows_none(self):
+        assert self.words(plan="  Write chapter 3 ")["planLine"] == "Write chapter 3"
+        assert self.words(plan="")["planLine"] == ""
+        assert self.words(plan="Write chapter 3", onBreak=True)["planLine"] == ""
+
+    def test_a_screen_reader_hears_what_the_figures_count(self):
+        assert self.words(remainingSeconds=840)["countdownName"] == "14 minutes left in this sprint"
+        assert self.words(remainingSeconds=299, onBreak=True)["countdownName"] == "Break · 4:59"
+
+    def test_its_words(self):
+        said = self.words()
+        assert said["openLabel"] == "Mini timer"
+        assert said["switchLabel"] == "Show the mini timer when Basalt is out of the way"
+        assert said["openBasalt"] == "Open Basalt"
+        assert said["switchOnByDefault"] is True
+        for key, line in said.items():
+            if isinstance(line, str):
+                assert "!" not in line, (key, line)
+        for word in ("end the sprint", "End sprint", "Cancel"):
+            assert word not in said["hide"], "the close button hides the timer; it does not end anything"
