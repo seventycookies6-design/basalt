@@ -7,7 +7,7 @@
          cards before it (four statistic cards, the heatmap, momentum and
          milestones), so the list started at the bottom edge of a 1520 x 816
          window. Now one compact summary sits above it: momentum and its
-         change this week, this week's figures, and the last 30 days with
+         change this week, this week's figures, and the last five weeks with
          weekday labels and a legend. Then every sprint, with its plan and
          journal line (F17's read-back), and the milestones under it.
 
@@ -16,7 +16,21 @@
          can never be resolved and a test asking for it would pass whether the
          content was drawn or not (#134). The ids are all on TextBlocks and
          controls. -->
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <UserControl.Resources>
+        <!-- Item 26: the heatmap is whole weeks, so the days of this week that
+             have not come yet are in the grid. They are drawn faint and empty,
+             and each still says its own day and "still to come", so arrowing
+             through the grid never skips a square.
+             Everything else is Theme.xaml's HeatCellItem. -->
+        <Style x:Key="HeatDayItem" TargetType="ListBoxItem" BasedOn="{StaticResource HeatCellItem}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsFuture}" Value="True">
+                    <Setter Property="Opacity" Value="0.35"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="0,0,8,8">
 
             <!-- ================================================= the summary -->
@@ -44,16 +58,51 @@
                                           AutomationProperties.Name="How momentum works"/>
                         </StackPanel>
 
-                        <!-- this week -->
+                        <!-- this week, or an earlier one -->
+                        <!-- Item 26: Previous week and Next week step through
+                             every week since the first sprint. Next is disabled
+                             on this week and Previous on the first one; "Back to
+                             this week" shows only while an earlier week does. -->
                         <StackPanel>
-                            <WrapPanel>
-                                <TextBlock Text="This week" Style="{StaticResource CardTitle}" Margin="0,0,10,0"
-                                           VerticalAlignment="Bottom"/>
-                                <TextBlock Text="{Binding WeekRangeText}" Style="{StaticResource Caption}"
-                                           VerticalAlignment="Bottom" Margin="0,0,0,1"
-                                           Typography.NumeralAlignment="Tabular"
-                                           AutomationProperties.AutomationId="WeekRangeText"/>
-                            </WrapPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <WrapPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding WeekTitleText}" Style="{StaticResource CardTitle}" Margin="0,0,10,0"
+                                               VerticalAlignment="Bottom"
+                                               AutomationProperties.AutomationId="WeekTitleText"/>
+                                    <TextBlock Text="{Binding WeekRangeText}" Style="{StaticResource Caption}"
+                                               VerticalAlignment="Bottom" Margin="0,0,0,1"
+                                               Typography.NumeralAlignment="Tabular"
+                                               AutomationProperties.AutomationId="WeekRangeText"/>
+                                </WrapPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="8,-6,0,0">
+                                    <Button Style="{StaticResource BtnIcon}"
+                                            Command="{Binding PreviousWeekCommand}"
+                                            IsEnabled="{Binding CanShowPreviousWeek}"
+                                            ToolTip="Previous week"
+                                            AutomationProperties.AutomationId="WeekPreviousButton"
+                                            AutomationProperties.Name="Previous week">
+                                        <TextBlock Style="{StaticResource IconSmall}" Text="{StaticResource IconChevronLeft}"/>
+                                    </Button>
+                                    <Button Style="{StaticResource BtnIcon}" Margin="6,0,0,0"
+                                            Command="{Binding NextWeekCommand}"
+                                            IsEnabled="{Binding CanShowNextWeek}"
+                                            ToolTip="Next week"
+                                            AutomationProperties.AutomationId="WeekNextButton"
+                                            AutomationProperties.Name="Next week">
+                                        <TextBlock Style="{StaticResource IconSmall}" Text="{StaticResource IconChevronRight}"/>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                            <Button Style="{StaticResource BtnQuiet}" Content="Back to this week"
+                                    HorizontalAlignment="Left" Height="28" Padding="8,0" Margin="-8,2,0,0"
+                                    Command="{Binding ThisWeekCommand}"
+                                    Visibility="{Binding CanShowNextWeek, Converter={StaticResource BoolVis}}"
+                                    AutomationProperties.AutomationId="WeekThisWeekButton"
+                                    AutomationProperties.Name="Back to this week"/>
 
                             <!-- Three figures, each with its unit beside it. "Blocked",
                                  never "caught" (#434). -->
@@ -111,16 +160,19 @@
                                        AutomationProperties.AutomationId="MostBlockedNote"/>
                         </StackPanel>
 
-                        <!-- the last 30 days -->
+                        <!-- the last five weeks -->
                         <!-- DESIGN_SYSTEM.md section 7 "Charts": five steps from
                              surface-2 to primary, a visible legend, weekday labels
                              (#434), and never colour alone: each cell carries its
                              own day and minutes as its accessible name, which is
                              also its tooltip. -->
                         <StackPanel>
-                            <TextBlock Text="Last 30 days" Style="{StaticResource CardTitle}"/>
+                            <TextBlock Text="Last 5 weeks" Style="{StaticResource CardTitle}"
+                                       AutomationProperties.AutomationId="HeatmapTitle"/>
 
-                            <!-- Seven TextBlocks rather than an ItemsControl, so each
+                            <!-- Item 26: whole weeks, Monday to Sunday, so these
+                                 headings never move and no row is ragged.
+                                 Seven TextBlocks rather than an ItemsControl, so each
                                  is a control UI Automation can read (a string item in an
                                  ItemsControl is not). Same width as a cell and its gap. -->
                             <Grid Margin="0,10,0,4" HorizontalAlignment="Left">
@@ -152,23 +204,25 @@
                             <ListBox ItemsSource="{Binding Heatmap}"
                                      HorizontalAlignment="Left"
                                      Background="Transparent" BorderThickness="0"
-                                     ItemContainerStyle="{StaticResource HeatCellItem}"
+                                     ItemContainerStyle="{StaticResource HeatDayItem}"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                      ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                      AutomationProperties.AutomationId="FocusHeatmap"
                                      AutomationProperties.Name="{Binding HeatmapDescription}">
                                 <ListBox.ItemsPanel>
                                     <ItemsPanelTemplate>
-                                        <!-- Seven across: one week per row, so a column
-                                             is always the same weekday. -->
+                                        <!-- Seven across and whole weeks: one week per
+                                             row, Monday first, this week last. -->
                                         <UniformGrid Columns="7"/>
                                     </ItemsPanelTemplate>
                                 </ListBox.ItemsPanel>
                             </ListBox>
 
-                            <!-- legend -->
+                            <!-- legend: real minutes at each end (item 26), and
+                                 every step's range in its accessible name. -->
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                <TextBlock Text="Less" Style="{StaticResource Caption}"
+                                <TextBlock Text="{Binding LegendLowText}" Style="{StaticResource Caption}"
+                                           Typography.NumeralAlignment="Tabular"
                                            VerticalAlignment="Center" Margin="0,0,8,0"
                                            AutomationProperties.AutomationId="HeatmapLegendLow"/>
                                 <ListBox ItemsSource="{Binding LegendSteps}" VerticalAlignment="Center"
@@ -176,14 +230,15 @@
                                          IsHitTestVisible="False" Focusable="False"
                                          ItemContainerStyle="{StaticResource HeatLegendItem}"
                                          AutomationProperties.AutomationId="HeatmapLegend"
-                                         AutomationProperties.Name="Five steps, from no focus to the busiest day">
+                                         AutomationProperties.Name="{Binding LegendDescription}">
                                     <ListBox.ItemsPanel>
                                         <ItemsPanelTemplate>
                                             <StackPanel Orientation="Horizontal"/>
                                         </ItemsPanelTemplate>
                                     </ListBox.ItemsPanel>
                                 </ListBox>
-                                <TextBlock Text="More" Style="{StaticResource Caption}"
+                                <TextBlock Text="{Binding LegendHighText}" Style="{StaticResource Caption}"
+                                           Typography.NumeralAlignment="Tabular"
                                            VerticalAlignment="Center" Margin="4,0,0,0"
                                            AutomationProperties.AutomationId="HeatmapLegendHigh"/>
                             </StackPanel>
@@ -200,6 +255,20 @@
                             </WrapPanel>
                         </StackPanel>
                     </inf:AdaptiveColumns>
+
+                    <!-- Item 26: the whole record in one line, and the best week
+                         in another. Both are empty, and so hidden, until there
+                         is a sprint to count. -->
+                    <TextBlock Text="{Binding AllTimeText}" Style="{StaticResource Body}"
+                               Margin="0,16,0,0"
+                               Typography.NumeralAlignment="Tabular"
+                               Visibility="{Binding AllTimeText, Converter={StaticResource NonEmptyVis}}"
+                               AutomationProperties.AutomationId="AllTimeText"/>
+                    <TextBlock Text="{Binding BestWeekText}" Style="{StaticResource Caption}"
+                               Margin="0,2,0,0"
+                               Typography.NumeralAlignment="Tabular"
+                               Visibility="{Binding BestWeekText, Converter={StaticResource NonEmptyVis}}"
+                               AutomationProperties.AutomationId="BestWeekText"/>
 
                     <!-- The rule, opened in place under the summary. One TextBlock,
                          not an ItemsControl: no AutomationId sits on an
@@ -234,15 +303,58 @@
                                 AutomationProperties.Name="Export your journal"/>
                     </Grid>
 
+                    <!-- The empty state says what will be here and gives the way
+                         to the next action (item 26). Not Primary: the page's
+                         one filled button is Today's Start. -->
                     <TextBlock Style="{StaticResource Body}" Margin="0,4,0,12"
                                Visibility="{Binding HasNoRows, Converter={StaticResource BoolVis}}"
                                AutomationProperties.AutomationId="HistoryEmptyText"
                                Text="No sprints yet. Start one on Today and it will show up here, with whatever you write down afterwards."/>
+                    <Button Style="{StaticResource BtnGhost}" Content="Go to Today"
+                            HorizontalAlignment="Left" Height="36" Padding="14,0" Margin="0,0,0,12"
+                            Command="{Binding GoToTodayCommand}"
+                            Visibility="{Binding HasNoRows, Converter={StaticResource BoolVis}}"
+                            AutomationProperties.AutomationId="HistoryEmptyTodayButton"
+                            AutomationProperties.Name="Go to Today, to start a sprint"/>
 
                     <!-- Rows divided by a hairline, never above the first, as on
-                         Plans (#433). -->
-                    <ItemsControl ItemsSource="{Binding Rows}" AlternationCount="100000" IsTabStop="False"
+                         Plans (#433).
+
+                         Item 26: the list is virtualised. It has its own height
+                         limit and its own ScrollViewer, because a list that is
+                         allowed to grow inside the page's StackPanel is measured
+                         with no limit and builds every row. Inside the limit a
+                         VirtualizingStackPanel builds only the rows in view and
+                         reuses them (Recycling) as it scrolls. The view model
+                         also hands it a page of sprints at a time. Scrolling by
+                         pixel, since rows differ in height. The wheel carries on
+                         to the page at either end of the list (code-behind). -->
+                    <ItemsControl x:Name="SprintList" ItemsSource="{Binding Rows}" IsTabStop="False"
+                                  MaxHeight="560"
+                                  VirtualizingPanel.IsVirtualizing="True"
+                                  VirtualizingPanel.VirtualizationMode="Recycling"
+                                  VirtualizingPanel.ScrollUnit="Pixel"
+                                  ScrollViewer.CanContentScroll="True"
+                                  PreviewMouseWheel="OnSprintListWheel"
                                   Visibility="{Binding HasRows, Converter={StaticResource BoolVis}}">
+                        <ItemsControl.Template>
+                            <ControlTemplate TargetType="ItemsControl">
+                                <!-- A tab stop on purpose: the rows are text, so this
+                                     is what the arrow and Page keys scroll. -->
+                                <ScrollViewer x:Name="SprintScroll" CanContentScroll="True"
+                                              VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled"
+                                              FocusVisualStyle="{StaticResource FocusVisual}"
+                                              AutomationProperties.Name="Sprints, newest first">
+                                    <ItemsPresenter/>
+                                </ScrollViewer>
+                            </ControlTemplate>
+                        </ItemsControl.Template>
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Grid>
@@ -280,14 +392,30 @@
                                     </Grid>
                                 </Grid>
                                 <DataTemplate.Triggers>
-                                    <DataTrigger Binding="{Binding (ItemsControl.AlternationIndex),
-                                                           RelativeSource={RelativeSource AncestorType=ContentPresenter}}" Value="0">
+                                    <!-- The row says whether it is the first: a
+                                         recycled container keeps no index of its own. -->
+                                    <DataTrigger Binding="{Binding IsFirst}" Value="True">
                                         <Setter TargetName="Divider" Property="Visibility" Value="Collapsed"/>
                                     </DataTrigger>
                                 </DataTemplate.Triggers>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+
+                    <!-- Older sprints, a page at a time. Hidden once every stored
+                         sprint is showing. -->
+                    <WrapPanel Margin="0,8,0,8"
+                               Visibility="{Binding HasEarlierRows, Converter={StaticResource BoolVis}}">
+                        <Button Style="{StaticResource BtnGhost}" Content="Show earlier sprints"
+                                Height="36" Padding="14,0" Margin="0,0,12,0"
+                                Command="{Binding ShowEarlierCommand}"
+                                AutomationProperties.AutomationId="HistoryShowEarlierButton"
+                                AutomationProperties.Name="Show earlier sprints"/>
+                        <TextBlock Text="{Binding ShownRowsText}" Style="{StaticResource Caption}"
+                                   VerticalAlignment="Center"
+                                   Typography.NumeralAlignment="Tabular"
+                                   AutomationProperties.AutomationId="HistoryShownText"/>
+                    </WrapPanel>
                 </StackPanel>
             </Border>
 

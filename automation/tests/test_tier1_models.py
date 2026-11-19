@@ -1820,13 +1820,14 @@ class TestHistoryAndWelcome434:
     NOW = "2026-09-24T12:00:00"
 
     def test_the_weekday_labels_follow_the_first_seven_days(self):
-        # 30 days ending 12 November 2026 start on Wednesday 14 October, so the
-        # columns run Wednesday to Tuesday, not Monday to Sunday.
+        # Overhaul item 26: the heatmap is whole weeks, so whatever day it is
+        # (12 November 2026 is a Thursday) the first cell is a Monday and the
+        # columns run Monday to Sunday. They are still read from the cells.
         labels = probe({"cmd": "heatmap-weekdays", "today": "2026-11-12T12:00:00"})["labels"]
-        start = date(2026, 11, 12) - timedelta(days=29)
+        start = date(2026, 10, 12)      # the Monday four weeks before that week's
         expected = [(start + timedelta(days=i)).strftime("%a") for i in range(7)]
-        assert labels == expected
-        assert labels[0] == "Wed" and len(labels) == 7
+        assert [label.rstrip(".") for label in labels] == expected
+        assert labels[0].startswith("Mon") and len(labels) == 7
 
     def test_momentum_this_week_counts_only_this_weeks_sprints(self):
         # A finished 25-minute sprint adds 10 (MomentumTrend.After).

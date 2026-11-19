@@ -326,7 +326,7 @@ class Goal:
     """
 
     def __init__(self, kind=GOAL_NONE, target=0, sessions=None, skips=None,
-                 streak=0, settled=None, met_day=None):
+                 streak=0, settled=None, met_day=None, running_from=None):
         self.kind = kind
         self.target = target
         self.sessions = sessions or []
@@ -334,6 +334,8 @@ class Goal:
         self.streak = streak
         self.settled = settled
         self.met_day = met_day
+        # The day the sprint in progress started on, or None (AppSettings.ActiveSprint).
+        self.running_from = running_from
 
     # ---- rules
 
@@ -386,6 +388,16 @@ class Goal:
         self.streak += 1
         return True
 
+    def close_day(self, day):
+        """Mirror of DailyGoal.CloseDay: a day that is over gets its one verdict."""
+        if self.met_day == day:
+            return
+        verdict = self.judge(day)
+        if verdict == "counted":
+            self.streak += 1
+        elif verdict == "missed":
+            self.streak = 0
+
     def settle(self, today):
         if self.settled is None:
             self.settled = today
@@ -396,18 +408,14 @@ class Goal:
                 self.count_day_if_newly_counted(today)
             return
 
-        day = self.settled + timedelta(days=1)
-        while day <= today:
-            verdict = self.judge(day)
-            if day == today:
-                self.count_day_if_newly_counted(today)
-                break
-            if verdict == "counted":
-                self.streak += 1
-            elif verdict == "missed":
-                self.streak = 0
+        # From the settled day itself: it was only ever looked at while open.
+        day = self.settled
+        while day < today and self.running_from != day:
+            self.close_day(day)
             day += timedelta(days=1)
-        self.settled = today
+        self.settled = day
+        if day == today:
+            self.count_day_if_newly_counted(today)
 
     def note_progress(self, today) -> bool:
         """Mirror of DailyGoal.NoteProgress."""

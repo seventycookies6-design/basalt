@@ -573,7 +573,8 @@ class TestHistoryStats:
     DESKTOP = Path(SERVER_DIR).parent / "DesktopApp"
     MODEL = DESKTOP / "Models" / "HistoryStats.cs"
 
-    HEATMAP_DAYS = 30
+    HEATMAP_WEEKS = 5
+    HEATMAP_DAYS = HEATMAP_WEEKS * 7
     STEPS = 5
 
     # --------------------------------------------------------- the rules again
@@ -612,9 +613,11 @@ class TestHistoryStats:
         return min(max(share, 1), cls.STEPS - 1)
 
     @classmethod
-    def _heatmap(cls, sessions, today, days=None):
-        days = days or cls.HEATMAP_DAYS
-        start = today - timedelta(days=days - 1)
+    def _heatmap(cls, sessions, today, weeks=None):
+        """Whole weeks, Monday first (item 26); days after today hold nothing."""
+        weeks = weeks or cls.HEATMAP_WEEKS
+        days = weeks * 7
+        start = cls._week_start(today) - timedelta(days=7 * (weeks - 1))
         by_day = {}
         for day, minutes, _completed, _blocks in sessions:
             if start <= day <= today:
@@ -665,8 +668,15 @@ class TestHistoryStats:
 
     def test_the_week_is_monday_first_whatever_the_regional_format_says(self):
         source = self.MODEL.read_text(encoding="utf-8")
-        assert "CurrentCulture" not in source and "FirstDayOfWeek" not in source, \
+        assert "FirstDayOfWeek" not in source, \
             "a culture-dependent week would move last week's hours when the format changes"
+        # Item 26 put HistoryDates in this file, which writes dates in the PC's
+        # format; the week's boundaries themselves still never ask the culture.
+        for name in ("public static DateTime WeekStart", "public static DateTime WeekEnd",
+                     "public static Week ForWeek", "public static Week ForWeekBack",
+                     "public static int WeeksBackToFirst"):
+            body = source.split(name, 1)[1].split("\n\n", 1)[0]
+            assert "Culture" not in body, f"{name.split()[-1]} must not depend on the regional format"
 
     # ------------------------------------------------------- the week's figures
 
@@ -746,10 +756,12 @@ class TestHistoryStats:
 
     def test_the_grid_is_always_the_full_window(self):
         cells = self._heatmap([], date(2026, 9, 23))
-        assert len(cells) == self.HEATMAP_DAYS
+        assert len(cells) == self.HEATMAP_DAYS == 35
         assert {step for _day, _m, step in cells} == {0}
-        assert cells[0][0] == date(2026, 9, 23) - timedelta(days=29)
-        assert cells[-1][0] == date(2026, 9, 23)
+        # Wednesday 23 September: the grid runs from the Monday four weeks
+        # before this week's Monday to this week's Sunday.
+        assert cells[0][0] == date(2026, 8, 24) and cells[0][0].weekday() == 0
+        assert cells[-1][0] == date(2026, 9, 27) and cells[-1][0].weekday() == 6
 
     def test_days_outside_the_window_are_left_out_of_the_scale(self):
         """An old marathon day must not flatten the last 30 days against it."""
@@ -768,11 +780,13 @@ class TestHistoryStats:
             (today, 25.0, True, 0),
             (today, 25.0, True, 0),
         ], today)
-        assert cells[-1][1] == 50
+        by_day = {day: minutes for day, minutes, _step in cells}
+        assert by_day[today] == 50
 
-    def test_the_heatmap_has_five_steps_and_thirty_days(self):
+    def test_the_heatmap_has_five_steps_and_five_whole_weeks(self):
         source = self.MODEL.read_text(encoding="utf-8")
-        assert f"HeatmapDays = {self.HEATMAP_DAYS}" in source
+        assert f"HeatmapWeeks = {self.HEATMAP_WEEKS}" in source
+        assert "HeatmapDays = HeatmapWeeks * 7" in source, "whole weeks, so no row is ragged"
         assert f"Steps = {self.STEPS}" in source, \
             'DESIGN_SYSTEM.md §7: "five steps from surface-2 to primary"'
 

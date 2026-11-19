@@ -168,16 +168,63 @@ public static class DailyGoal
     }
 
     /// <summary>
+    /// Gives a day that is over its one verdict: counted, held by a day off,
+    /// or missed, which ends the streak.
+    ///
+    /// A day that already joined the streak while it was still open keeps its
+    /// place and is not judged again. <see cref="AppSettings.GoalMetDayLocal"/>
+    /// is that record: it is only ever set to the day being settled, so when it
+    /// names this day, this day has been counted. Without the check a counted
+    /// day would be added a second time here, and a goal raised overnight would
+    /// take back a day that had met the goal it was set against.
+    /// </summary>
+    private static void CloseDay(AppSettings s, DateTime day)
+    {
+        if (s.GoalMetDayLocal?.Date == day) return;
+
+        s.CurrentStreak = Judge(s, day) switch
+        {
+            DayVerdict.Counted => s.CurrentStreak + 1,
+            DayVerdict.Skipped => s.CurrentStreak,
+            _ => 0,
+        };
+    }
+
+    /// <summary>
+    /// Whether the sprint in progress began on <paramref name="day"/>. Such a
+    /// day is not over yet: its last sprint has not been recorded, so judging
+    /// it at midnight would end a streak in the middle of the sprint that was
+    /// about to keep it. The day is judged on the first settle after the
+    /// sprint ends, when its record is in <see cref="AppSettings.Sessions"/>.
+    /// </summary>
+    private static bool SprintStillRunningFrom(AppSettings s, DateTime day) =>
+        s.ActiveSprint is { } running && running.StartedUtc.ToLocalTime().Date == day;
+
+    /// <summary>
     /// Brings <see cref="AppSettings.CurrentStreak"/> up to date as of
-    /// <paramref name="today"/>, walking every day since the last settlement.
+    /// <paramref name="today"/>: every calendar day since the last settlement
+    /// that is now over gets its verdict, exactly once, and today is counted
+    /// if it has already earned its place.
     ///
-    /// This exists because the streak used to be recalculated only when a sprint
-    /// completed, so a missed day was never noticed until the next sprint — and
-    /// with a goal, "yesterday fell short" has to break the streak even though
-    /// nothing happened to trigger it. Today itself is judged but never counted
-    /// as missed: the day isn't over.
+    /// <see cref="AppSettings.StreakSettledDayLocal"/> is the last day that was
+    /// looked at while it was still open. An open day can join the
+    /// streak but can never break it, so when a later day arrives, that day is
+    /// the first one still owed a verdict. The walk used to begin on the day
+    /// after it instead. Basalt starts with Windows, so on an ordinary missed
+    /// day it was open, the day was settled as "open", and the next morning
+    /// the walk began at the new today and stopped: the missed day was never
+    /// judged and the streak could only grow. The same gap dropped the last
+    /// day Basalt ran before a week away.
     ///
-    /// Idempotent, so it is safe on launch, at midnight and after every sprint.
+    /// This exists at all because the streak used to be recalculated only when
+    /// a sprint completed, so a missed day was never noticed until the next
+    /// sprint; and with a goal, "yesterday fell short" has to break the streak
+    /// even though nothing happened to trigger it. Today itself is never
+    /// counted as missed: the day isn't over.
+    ///
+    /// Idempotent, so it is safe on launch, at midnight and after every sprint,
+    /// and it reads nothing but the settings, so a restart in between changes
+    /// nothing.
     ///
     /// Returns true if anything changed, so the caller can save the settings
     /// file on the rare pass that matters instead of on every refresh.
@@ -207,29 +254,23 @@ public static class DailyGoal
             return s.CurrentStreak != streakBefore;
         }
 
-        for (var day = settled.AddDays(1); day <= date; day = day.AddDays(1))
+        // From the settled day itself, not the day after it: see above. The
+        // marker moves on with each day closed, so a day is never closed twice
+        // even if the walk has to stop part of the way.
+        var day = settled;
+        while (day < date && !SprintStillRunningFrom(s, day))
         {
-            var verdict = Judge(s, day);
-
-            if (day == date)
-            {
-                // Today is still open: it can add to the streak, never break it.
-                // Through the marker, so a later call on the same day can still
-                // count it once the goal is reached.
-                CountDayIfNewlyCounted(s, date);
-                break;
-            }
-
-            s.CurrentStreak = verdict switch
-            {
-                DayVerdict.Counted => s.CurrentStreak + 1,
-                DayVerdict.Skipped => s.CurrentStreak,
-                _ => 0,
-            };
+            CloseDay(s, day);
+            day = day.AddDays(1);
         }
+        s.StreakSettledDayLocal = day;
 
-        s.StreakSettledDayLocal = date;
-        return s.CurrentStreak != streakBefore || settledBefore?.Date != date;
+        // Today is still open: it can add to the streak, never break it.
+        // Through the marker, so a later call on the same day can still count
+        // it once the goal is reached.
+        if (day == date) CountDayIfNewlyCounted(s, date);
+
+        return s.CurrentStreak != streakBefore || settledBefore?.Date != day;
     }
 
     /// <summary>

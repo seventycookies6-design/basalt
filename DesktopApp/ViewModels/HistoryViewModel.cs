@@ -16,24 +16,34 @@ public class HeatCell
     public HeatCell(HistoryStats.Cell cell)
     {
         Step = cell.Step;
-        Name = $"{cell.Day:ddd d MMM}: "
-            + (cell.Minutes == 1 ? "1 focus minute" : $"{cell.Minutes} focus minutes");
+        IsFuture = cell.Future;
+        var day = HistoryDates.Day(cell.Day, DateTime.Now);
+        Name = cell.Future
+            ? $"{day}: still to come"
+            : $"{day}: " + (cell.Minutes == 1 ? "1 focus minute" : $"{cell.Minutes} focus minutes");
     }
 
     public int Step { get; }
+
+    /// <summary>A day of this week that has not come yet: drawn faint and empty.</summary>
+    public bool IsFuture { get; }
+
     public string Name { get; }
 }
 
 /// <summary>One sprint in the History list (F16, and F17's journal read-back).</summary>
 public class HistoryRow
 {
-    public HistoryRow(FocusSession session)
+    /// <param name="isFirst">The newest sprint: the one row with no hairline above it.</param>
+    public HistoryRow(FocusSession session, bool isFirst = false)
     {
+        IsFirst = isFirst;
         var started = session.StartedUtc.ToLocalTime();
         Shield = session.Shield;
 
-        // A comma, not a middle dot, between the two facts (#434).
-        WhenText = $"{started:ddd d MMM}, {started:HH:mm}";
+        // A comma, not a middle dot, between the two facts (#434); the day and
+        // the time in the PC's own format (HistoryDates).
+        WhenText = HistoryDates.DayTime(started, DateTime.Now);
 
         // Planned as well as actual, so "25 min planned, 12 min run" is visible
         // rather than looking like a sprint that was always meant to be short.
@@ -57,6 +67,7 @@ public class HistoryRow
         AccessibleName = $"{WhenText}, {SummaryText}";
     }
 
+    public bool IsFirst { get; }
     public ShieldLevel Shield { get; }
     public string WhenText { get; }
     public string LengthText { get; }
@@ -75,7 +86,7 @@ public class MilestoneRow
     {
         TitleText = Milestones.Title(kind);
         SentenceText = Milestones.Sentence(kind);
-        EarnedText = earnedUtc.ToLocalTime().ToString("d MMM yyyy");
+        EarnedText = HistoryDates.Date(earnedUtc.ToLocalTime());
         AccessibleName = $"{TitleText}, earned {EarnedText}. {SentenceText}";
     }
 
@@ -87,7 +98,7 @@ public class MilestoneRow
 
 /// <summary>
 /// The History page (launch checklist F16, roadmap 3.1 and 3.6): this week's
-/// figures, a 30-day heatmap of focus minutes, and every sprint with its
+/// figures, a five-week heatmap of focus minutes, and every sprint with its
 /// intention and journal line — which is also F17's promised read-back.
 ///
 /// It only ever reads. Every number comes from <see cref="AppSettings.Sessions"/>
@@ -110,10 +121,20 @@ public class HistoryViewModel : ViewModelBase
             // AutomationId F17 shipped.
             _main.CurrentPage = AppPage.Settings;
         });
+        PreviousWeekCommand = new RelayCommand(() => ShowWeek(_weeksBack + 1));
+        NextWeekCommand = new RelayCommand(() => ShowWeek(_weeksBack - 1));
+        ThisWeekCommand = new RelayCommand(() => ShowWeek(0));
+        ShowEarlierCommand = new RelayCommand(ShowEarlierRows);
+        // The empty page's one action: a new user has nothing to read here
+        // yet, and the place a sprint starts is Today.
+        GoToTodayCommand = new RelayCommand(() => _main.CurrentPage = AppPage.Today);
         Refresh();
     }
 
     private AppSettings S => _main.Settings;
+
+    /// <summary>Today, from the empty state: where the first sprint is started.</summary>
+    public RelayCommand GoToTodayCommand { get; }
 
     /// <summary>Settings → Export your journal, reached from here (F17).</summary>
     public RelayCommand ExportJournalCommand { get; }
@@ -165,7 +186,68 @@ public class HistoryViewModel : ViewModelBase
     /// <summary>The rule in plain words, straight from the model that applies it, a paragraph a line.</summary>
     public string MomentumExplanationText => string.Join("\n\n", MomentumTrend.Explanation);
 
-    // ------------------------------------------------------------- this week
+    // ---------------------------------------------- this week, or an earlier one
+
+    // Item 26: the week card can step back through every week since the first
+    // sprint. It always opens on this week; the figures are HistoryStats'
+    // for whichever week is chosen.
+
+    private int _weeksBack;
+    private int _weeksBackLimit;
+
+    /// <summary>One week earlier. Stops at the week of the first sprint.</summary>
+    public RelayCommand PreviousWeekCommand { get; }
+
+    /// <summary>One week later. Stops at this week.</summary>
+    public RelayCommand NextWeekCommand { get; }
+
+    /// <summary>Straight back to this week from any earlier one.</summary>
+    public RelayCommand ThisWeekCommand { get; }
+
+    private string _weekTitleText = "This week";
+    /// <summary>"This week", "Last week", "3 weeks ago".</summary>
+    public string WeekTitleText { get => _weekTitleText; private set => Set(ref _weekTitleText, value); }
+
+    private bool _canShowPreviousWeek;
+    /// <summary>False on the week of the first sprint: nothing is stored before it.</summary>
+    public bool CanShowPreviousWeek
+    {
+        get => _canShowPreviousWeek;
+        private set => Set(ref _canShowPreviousWeek, value);
+    }
+
+    private bool _canShowNextWeek;
+    /// <summary>False on this week. True on any earlier one, which also shows "Back to this week".</summary>
+    public bool CanShowNextWeek { get => _canShowNextWeek; private set => Set(ref _canShowNextWeek, value); }
+
+    private void ShowWeek(int weeksBack)
+    {
+        var now = DateTime.Now;
+        _weeksBackLimit = HistoryStats.WeeksBackToFirst(S.Sessions, now);
+        _weeksBack = Math.Clamp(weeksBack, 0, _weeksBackLimit);
+        var week = HistoryStats.ForWeekBack(S.Sessions, now, _weeksBack);
+
+        WeekTitleText = HistoryStats.WeekTitle(_weeksBack);
+        WeekRangeText = HistoryDates.Range(week.Start, week.End, now);
+        WeekFocusText = HistoryStats.Hours(week.FocusMinutes);
+        WeekSprintsText = week.SprintsCompleted.ToString("0");
+        WeekDistractionsText = week.Distractions.ToString("0");
+        _weekBlocks = week.Distractions;
+        WeekTurnedBackText = HistoryStats.TurnedBackText(week.TurnedBack);
+        CanShowPreviousWeek = _weeksBack < _weeksBackLimit;
+        CanShowNextWeek = _weeksBack > 0;
+        Raise(nameof(MostBlockedNoteText));
+    }
+
+    // -------------------------------------------------------------- all time
+
+    private string _allTimeText = "";
+    /// <summary>Hours, sprints completed and the day of the first sprint. Empty, and so hidden, with no sprints.</summary>
+    public string AllTimeText { get => _allTimeText; private set => Set(ref _allTimeText, value); }
+
+    private string _bestWeekText = "";
+    /// <summary>The week with the most focus time so far. Empty until there is one.</summary>
+    public string BestWeekText { get => _bestWeekText; private set => Set(ref _bestWeekText, value); }
 
     private string _weekRangeText = "";
     public string WeekRangeText { get => _weekRangeText; private set => Set(ref _weekRangeText, value); }
@@ -248,13 +330,57 @@ public class HistoryViewModel : ViewModelBase
         private set => Set(ref _heatmapDescription, value);
     }
 
+    private string _legendLowText = "0 min";
+    /// <summary>The light end of the legend, in minutes.</summary>
+    public string LegendLowText { get => _legendLowText; private set => Set(ref _legendLowText, value); }
+
+    private string _legendHighText = "";
+    /// <summary>The dark end of the legend: the busiest day's minutes.</summary>
+    public string LegendHighText { get => _legendHighText; private set => Set(ref _legendHighText, value); }
+
+    private string _legendDescription = "";
+    /// <summary>Each step with the minutes it stands for, for a screen reader and the legend's tooltip.</summary>
+    public string LegendDescription
+    {
+        get => _legendDescription;
+        private set => Set(ref _legendDescription, value);
+    }
+
     /// <summary>The legend's five swatches, lightest to darkest (§7).</summary>
     public IReadOnlyList<int> LegendSteps { get; } =
         Enumerable.Range(0, HistoryStats.Steps).ToList();
 
     // ---------------------------------------------------------- sprint list
 
+    // Item 26: a page of rows at a time. Refresh draws the newest
+    // HistoryStats.PageSize sprints and "Show earlier sprints" adds the next
+    // page under them, so opening History costs the same after a year as on
+    // day one. The sprints themselves stay in the settings, all of them.
+
     public ObservableCollection<HistoryRow> Rows { get; } = new();
+
+    private IReadOnlyList<FocusSession> _newestFirst = Array.Empty<FocusSession>();
+
+    /// <summary>Adds the next page of older sprints under the ones showing.</summary>
+    public RelayCommand ShowEarlierCommand { get; }
+
+    private bool _hasEarlierRows;
+    /// <summary>True while stored sprints older than the last row are not yet drawn.</summary>
+    public bool HasEarlierRows { get => _hasEarlierRows; private set => Set(ref _hasEarlierRows, value); }
+
+    private string _shownRowsText = "";
+    /// <summary>"Showing the newest 50 of 1,480 sprints."</summary>
+    public string ShownRowsText { get => _shownRowsText; private set => Set(ref _shownRowsText, value); }
+
+    private void ShowEarlierRows()
+    {
+        var next = HistoryStats.NextShown(Rows.Count, _newestFirst.Count);
+        for (var i = Rows.Count; i < next; i++)
+            Rows.Add(new HistoryRow(_newestFirst[i], isFirst: i == 0));
+
+        HasEarlierRows = Rows.Count < _newestFirst.Count;
+        ShownRowsText = HistoryStats.ShownText(Rows.Count, _newestFirst.Count);
+    }
 
     private bool _hasRows;
     public bool HasRows { get => _hasRows; private set => Set(ref _hasRows, value); }
@@ -282,19 +408,17 @@ public class HistoryViewModel : ViewModelBase
     public void Refresh()
     {
         var now = DateTime.Now;
-        var week = HistoryStats.ForWeek(S.Sessions, now);
 
-        WeekRangeText = $"{week.Start:d MMM} – {week.End:d MMM}";
-        WeekFocusText = (week.FocusMinutes / 60).ToString("0.0");
-        WeekSprintsText = week.SprintsCompleted.ToString("0");
-        WeekDistractionsText = week.Distractions.ToString("0");
-        _weekBlocks = week.Distractions;
-        WeekTurnedBackText = HistoryStats.TurnedBackText(week.TurnedBack);
         // Every profile, not only the active one: "all the time you have been
         // blocking" would otherwise change its answer when a profile is
         // switched, which is the scope-mixing the note below warns against.
         MostBlockedText = HistoryStats.MostBlocked(S.Profiles.SelectMany(p => p.Apps));
-        Raise(nameof(MostBlockedNoteText));
+        // A visit always opens on this week, whichever week was left showing.
+        ShowWeek(0);
+
+        var allTime = HistoryStats.Overall(S.Sessions);
+        AllTimeText = HistoryStats.AllTimeText(allTime);
+        BestWeekText = HistoryStats.BestWeekText(allTime, now);
 
         MomentumText = S.MomentumScore.ToString("0");
         MomentumWeekText = HistoryStats.MomentumWeekText(HistoryStats.MomentumChangeThisWeek(S, now));
@@ -305,19 +429,22 @@ public class HistoryViewModel : ViewModelBase
         HeatmapWeekdays.Clear();
         foreach (var label in HistoryStats.WeekdayLabels(cells)) HeatmapWeekdays.Add(label);
 
-        var peak = cells.Count == 0 ? 0 : cells.Max(c => c.Minutes);
-        HeatmapRangeText = cells.Count == 0
-            ? ""
-            : $"{cells[0].Day:d MMM} – {cells[^1].Day:d MMM}";
+        // The range names the days that have happened: the grid's first
+        // Monday to today, not the Sunday this week has yet to reach.
+        var peak = HistoryStats.Peak(cells);
+        HeatmapRangeText = HistoryDates.Range(cells[0].Day, now.Date, now);
         HeatmapPeakText = $"best day {peak} min";
+        LegendLowText = HistoryStats.LegendText(0, peak);
+        LegendHighText = HistoryStats.LegendHigh(peak);
+        LegendDescription = HistoryStats.LegendDescription(peak);
         HeatmapDescription =
-            $"Focus minutes over the last {cells.Count} days, "
+            "Focus minutes for this week and the four before it, "
             + $"{HeatmapRangeText}. The busiest day was {peak} minutes. "
             + "Each square gives its own day and minutes.";
 
+        _newestFirst = HistoryStats.NewestFirst(S.Sessions);
         Rows.Clear();
-        foreach (var session in S.Sessions.OrderByDescending(s => s.StartedUtc))
-            Rows.Add(new HistoryRow(session));
+        ShowEarlierRows();
 
         HasRows = Rows.Count > 0;
         Raise(nameof(HasNoRows));

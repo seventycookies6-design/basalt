@@ -97,8 +97,123 @@ class TestDailyGoalRegressions:
         model = self.MODEL.read_text(encoding="utf-8")
         settle = model.split("public static bool Settle", 1)
         assert len(settle) == 2
-        assert "if (day == date)" in settle[1][:1600], \
-            "the loop must treat today specially: it can add to the streak, never break it"
+        body = settle[1].split("\n    }", 1)[0]
+        # Overhaul item 6: the walk closes days strictly before today, and
+        # today goes through the counter that can only ever add.
+        assert "while (day < date" in body, \
+            "only days that are over are closed; today is not one of them"
+        assert "if (day == date) CountDayIfNewlyCounted(s, date);" in body, \
+            "today can add to the streak, never break it"
+        assert "CloseDay(s, date)" not in body
+
+
+class TestTheStreakJudgesTheDayItLastSaw:
+    """
+    Overhaul item 6. Settle wrote StreakSettledDayLocal = today on every
+    launch, while today was still open, and began its next walk at
+    settled.AddDays(1). So the day Basalt had last looked at was never given a
+    verdict: on a PC where Basalt starts with Windows, every missed day was
+    stepped over and the streak could only grow (streak 5 on Monday, nothing
+    on Tuesday, 6 after Wednesday's sprint).
+
+    The behaviour is pinned against the real C# in tier 1
+    (TestTheStreakBreaksOnAMissedDay, through ModelProbe). These read the
+    source, so they also run where the probe cannot, and the fixture below is
+    the shipped loop, to show the checks reject it.
+    """
+
+    MODEL = DESKTOP / "Models" / "DailyGoal.cs"
+
+    PRE_FIX_FIXTURE = (
+        "    public static bool Settle(AppSettings s, DateTime today)\n"
+        "    {\n"
+        "        var settled = s.StreakSettledDayLocal.Value.Date;\n"
+        "        for (var day = settled.AddDays(1); day <= date; day = day.AddDays(1))\n"
+        "        {\n"
+        "            var verdict = Judge(s, day);\n"
+        "            if (day == date)\n"
+        "            {\n"
+        "                CountDayIfNewlyCounted(s, date);\n"
+        "                break;\n"
+        "            }\n"
+        "            s.CurrentStreak = verdict switch\n"
+        "            {\n"
+        "                DayVerdict.Counted => s.CurrentStreak + 1,\n"
+        "                DayVerdict.Skipped => s.CurrentStreak,\n"
+        "                _ => 0,\n"
+        "            };\n"
+        "        }\n"
+        "        s.StreakSettledDayLocal = date;\n"
+        "        return true;\n"
+        "    }\n"
+    )
+
+    @staticmethod
+    def _settle(source: str) -> str:
+        body = source.split("public static bool Settle(AppSettings s, DateTime today)", 1)
+        assert len(body) == 2, "DailyGoal.Settle was not found; update this test"
+        return body[1].split("\n    }", 1)[0]
+
+    @staticmethod
+    def _walk_starts_at_the_settled_day(settle: str) -> bool:
+        return "var day = settled;" in settle and "settled.AddDays(1)" not in settle
+
+    def test_the_shipped_walk_is_rejected(self):
+        assert not self._walk_starts_at_the_settled_day(self._settle(self.PRE_FIX_FIXTURE))
+
+    def test_the_walk_starts_at_the_settled_day_not_the_day_after(self):
+        settle = self._settle(self.MODEL.read_text(encoding="utf-8"))
+        assert self._walk_starts_at_the_settled_day(settle), (
+            "the settled day was only ever seen while it was open; starting the walk on the "
+            "day after it means a missed day is never judged"
+        )
+
+    def test_a_day_that_already_counted_is_not_counted_again_when_it_closes(self):
+        """
+        The settled day can have joined the streak while it was open. Closing
+        it must not add it twice, nor take it back if the goal was raised since.
+        """
+        source = self.MODEL.read_text(encoding="utf-8")
+        close = source.split("private static void CloseDay(AppSettings s, DateTime day)", 1)
+        assert len(close) == 2, "DailyGoal must close a finished day in one place"
+        body = close[1].split("\n    }", 1)[0]
+        marker = body.find("if (s.GoalMetDayLocal?.Date == day) return;")
+        judged = body.find("Judge(s, day)")
+        assert marker != -1 and judged != -1 and marker < judged, (
+            "the once-per-day marker is read before the day is judged"
+        )
+        assert "_ => 0," in body, "a missed day ends the streak"
+
+    def test_the_settled_day_moves_with_each_day_closed(self):
+        """
+        "Exactly once": if the walk stops part of the way (a sprint still
+        running from that day), the days already closed must not be closed
+        again on the next call.
+        """
+        settle = self._settle(self.MODEL.read_text(encoding="utf-8"))
+        loop = settle.split("var day = settled;", 1)[1]
+        assert "CloseDay(s, day);" in loop
+        assert "s.StreakSettledDayLocal = day;" in loop, (
+            "Settle records the first day it has not closed, not always today"
+        )
+
+    def test_a_day_is_not_closed_while_a_sprint_begun_on_it_is_running(self):
+        """
+        A sprint started at 11:50pm is not in Sessions at midnight. Judging its
+        day then would end the streak in the middle of the sprint that keeps it.
+        """
+        source = self.MODEL.read_text(encoding="utf-8")
+        settle = self._settle(source)
+        assert "!SprintStillRunningFrom(s, day)" in settle
+        running = source.split("private static bool SprintStillRunningFrom(", 1)[1].split(";", 1)[0]
+        assert "s.ActiveSprint" in running and "StartedUtc.ToLocalTime().Date == day" in running
+
+    def test_the_rule_stays_pure(self):
+        """Settings and a date in, settings out: no clock, so a restart changes nothing."""
+        source = self.MODEL.read_text(encoding="utf-8")
+        for forbidden in ("DateTime.Now", "DateTime.UtcNow", "DateTime.Today", "File.",
+                          "SettingsService", "using System.Windows"):
+            assert forbidden not in source, f"DailyGoal must stay pure; it mentions {forbidden}"
 
 
 class TestStreakCountsADayItAlreadySettled:
@@ -412,7 +527,12 @@ class TestHistoryPage:
             r'<ListBox\b(?=[^>]*ItemsSource="\{Binding LegendSteps\}")'
             r'(?=[^>]*AutomationProperties\.Name="([^"]+)")[^>]*>', xaml, re.S)
         assert legend, "the heatmap legend needs an accessible description"
-        description = legend.group(1).lower()
+        # Item 26: the description is built with each step's minutes, so it is
+        # bound; the words that explain the two ends are in the model.
+        assert legend.group(1) == "{Binding LegendDescription}"
+        model = self._read(self.MODEL)
+        description = model.split("public static string LegendDescription", 1)[1] \
+                           .split("\n    }", 1)[0].lower()
         assert "no focus" in description and "busiest day" in description, (
             "the legend must explain what its low and high levels mean")
         assert re.search(r'ItemsSource="\{Binding [^}]+\}"', legend.group(0)), (
@@ -583,5 +703,287 @@ class TestHistoryPage:
         xaml = self._read(self.XAML)
         assert 'AutomationProperties.AutomationId="HistoryRowJournal"' in xaml
         assert 'AutomationProperties.AutomationId="HistoryRowIntention"' in xaml
-        vm = self.VM.read_text(encoding="utf-8")
-        assert "OrderByDescending(s => s.StartedUtc)" in vm, "newest first"
+        # Item 26 moved the ordering into the model, where tier 1 can run it.
+        model = self.MODEL.read_text(encoding="utf-8")
+        assert "OrderByDescending(s => s.StartedUtc)" in model, "newest first"
+        assert "HistoryStats.NewestFirst(S.Sessions)" in self.VM.read_text(encoding="utf-8")
+
+
+# ============================ History: the record that builds up (item 26)
+
+class TestHistoryRecord:
+    """
+    Overhaul item 26. History showed only the current week, a 30-day grid with
+    a ragged last row, hard-coded date patterns, and rebuilt one row per stored
+    sprint on every visit. These pin what replaced each of those.
+    """
+
+    DESKTOP = Path(DESKTOP_DIR)
+    XAML = DESKTOP / "Views" / "HistoryView.xaml"
+    CODE = DESKTOP / "Views" / "HistoryView.xaml.cs"
+    VM = DESKTOP / "ViewModels" / "HistoryViewModel.cs"
+    MODEL = DESKTOP / "Models" / "HistoryStats.cs"
+
+    def _read(self, path: Path) -> str:
+        return path.read_text(encoding="utf-8-sig")
+
+    # ------------------------------------------------- dates in the PC's format
+
+    def test_no_date_or_time_pattern_is_hard_coded_on_history(self):
+        """
+        The bug: "{started:ddd d MMM}, {started:HH:mm}" and three more like it,
+        so a PC set to 2:05 PM and Nov 14 read 14:05 and 14 Nov.
+        """
+        vm = self._read(self.VM)
+        for pattern in ("HH:mm", "d MMM", ":ddd", "MMM yyyy", "hh:mm"):
+            assert pattern not in vm, \
+                f"History formats a date with a fixed {pattern!r}; use HistoryDates"
+        assert "HistoryDates.DayTime(" in vm, "a sprint's heading goes through the helper"
+        assert "HistoryDates.Range(" in vm, "the week and heatmap ranges go through the helper"
+        assert "HistoryDates.Date(" in vm, "the day a milestone was earned goes through the helper"
+
+    def test_the_helper_formats_in_the_current_culture(self):
+        model = self._read(self.MODEL)
+        helper = model.split("public static class HistoryDates", 1)[1]
+        assert "CultureInfo.CurrentCulture" in helper
+        assert "InvariantCulture" not in helper, "the PC's format, not a fixed one"
+        assert 'ToString("t"' in helper, "the short time pattern follows the PC's 12 or 24 hour clock"
+        assert "HH" not in helper and "hh" not in helper
+
+    # ---------------------------------------------------------- week navigation
+
+    def test_the_week_card_keeps_its_ids_and_gains_the_navigation(self):
+        xaml = self._read(self.XAML)
+        for automation_id in ("WeekRangeText", "WeekFocusHours", "WeekSprintsValue",
+                              "WeekDistractionsValue", "WeekTitleText"):
+            assert f'AutomationProperties.AutomationId="{automation_id}"' in xaml, automation_id
+        for automation_id, name in (("WeekPreviousButton", "Previous week"),
+                                    ("WeekNextButton", "Next week"),
+                                    ("WeekThisWeekButton", "Back to this week")):
+            button = re.search(
+                r'<Button\b(?=[^>]*AutomationProperties\.AutomationId="' + automation_id + r'")[^>]*>',
+                xaml, re.S)
+            assert button, f"{automation_id} must be a real button"
+            assert f'AutomationProperties.Name="{name}"' in button.group(0), \
+                "an icon button has to say what it does"
+            assert 'IsTabStop="False"' not in button.group(0)
+
+    def test_next_week_is_disabled_on_this_week_and_previous_on_the_first(self):
+        xaml = self._read(self.XAML)
+        nxt = re.search(r'<Button\b(?=[^>]*AutomationId="WeekNextButton")[^>]*>', xaml, re.S).group(0)
+        prev = re.search(r'<Button\b(?=[^>]*AutomationId="WeekPreviousButton")[^>]*>', xaml, re.S).group(0)
+        back = re.search(r'<Button\b(?=[^>]*AutomationId="WeekThisWeekButton")[^>]*>', xaml, re.S).group(0)
+        assert 'IsEnabled="{Binding CanShowNextWeek}"' in nxt
+        assert 'IsEnabled="{Binding CanShowPreviousWeek}"' in prev
+        assert "{Binding CanShowNextWeek, Converter={StaticResource BoolVis}}" in back, \
+            "the way back shows only while an earlier week is on screen"
+        vm = self._read(self.VM)
+        assert "CanShowNextWeek = _weeksBack > 0;" in vm
+        assert "CanShowPreviousWeek = _weeksBack < _weeksBackLimit;" in vm
+        assert "Math.Clamp(weeksBack, 0, _weeksBackLimit)" in vm, \
+            "a week before the first sprint, or one not started, is never shown"
+
+    def test_a_visit_opens_on_this_week(self):
+        vm = self._read(self.VM)
+        refresh = vm.split("public void Refresh()", 1)[1]
+        assert "ShowWeek(0);" in refresh, "History always opens on the current week"
+
+    # ------------------------------------------------------------- all time
+
+    def test_the_all_time_line_is_on_the_page_and_hidden_when_empty(self):
+        xaml = self._read(self.XAML)
+        for automation_id, binding in (("AllTimeText", "AllTimeText"), ("BestWeekText", "BestWeekText")):
+            block = re.search(
+                r'<TextBlock\b(?=[^>]*AutomationProperties\.AutomationId="' + automation_id + r'")[^>]*>',
+                xaml, re.S)
+            assert block, f"{automation_id} must be a TextBlock on History"
+            assert f'Text="{{Binding {binding}}}"' in block.group(0)
+            assert f"{{Binding {binding}, Converter={{StaticResource NonEmptyVis}}}}" in block.group(0), \
+                "a new user is not shown an empty all-time line"
+            assert "AutomationProperties.Name" not in block.group(0), \
+                "a Name override would hide the figures from a screen reader (#222)"
+
+    def test_the_all_time_figures_come_from_the_stored_sprints(self):
+        vm = self._read(self.VM)
+        assert "HistoryStats.Overall(S.Sessions)" in vm
+        model = self._read(self.MODEL)
+        overall = model.split("public static AllTime Overall", 1)[1].split("\n    }", 1)[0]
+        assert "WeekStart(DayOf(s))" in overall, "the best week is a Monday-to-Sunday week in local time"
+        for forbidden in ("MomentumScore", "CurrentStreak", "BlocksToday", "DateTime.Now"):
+            assert forbidden not in overall
+
+    # ----------------------------------------------------------- the heatmap
+
+    def test_the_heatmap_is_whole_weeks_from_monday(self):
+        """
+        The bug: `start = todayLocal.Date.AddDays(-(days - 1))` with 30 days in
+        a seven-column grid, so the last row held two cells and the first
+        column was a different weekday every morning.
+        """
+        model = self._read(self.MODEL)
+        heatmap = model.split("public static IReadOnlyList<Cell> Heatmap", 1)[1].split("\n    }", 1)[0]
+        assert "WeekStart(today).AddDays(-7 * (weeks - 1))" in heatmap, \
+            "the grid starts on a Monday"
+        assert "AddDays(-(days - 1))" not in heatmap, "a rolling window moves the headings daily"
+        assert "weeks * 7" in heatmap, "always whole weeks"
+        assert "Future: true" in heatmap, "days still to come are marked, not left out"
+        assert "DayOf(s) <= today" in heatmap, "nothing after today is counted"
+
+        xaml = self._read(self.XAML)
+        assert '<UniformGrid Columns="7"/>' in xaml
+        assert 'Text="Last 5 weeks"' in xaml and "Last 30 days" not in xaml, \
+            "the title says what the grid covers"
+
+    def test_days_still_to_come_are_drawn_empty_and_say_so(self):
+        xaml = self._read(self.XAML)
+        style = xaml.split('x:Key="HeatDayItem"', 1)[1].split("</Style>", 1)[0]
+        assert 'BasedOn="{StaticResource HeatCellItem}"' in style, \
+            "the cells keep Theme.xaml's shape, focus ring and tooltip"
+        assert 'Binding="{Binding IsFuture}" Value="True"' in style
+        assert 'ItemContainerStyle="{StaticResource HeatDayItem}"' in xaml
+        assert not re.search(r"#[0-9A-Fa-f]{6}", style), "no colour is hard-coded"
+        vm = self._read(self.VM)
+        assert "still to come" in vm, "an empty future square says why it is empty"
+
+    def test_the_legend_ends_are_minutes(self):
+        xaml = self._read(self.XAML)
+        for automation_id, binding in (("HeatmapLegendLow", "LegendLowText"),
+                                       ("HeatmapLegendHigh", "LegendHighText")):
+            block = re.search(
+                r'<TextBlock\b(?=[^>]*AutomationProperties\.AutomationId="' + automation_id + r'")[^>]*>',
+                xaml, re.S)
+            assert block and f'Text="{{Binding {binding}}}"' in block.group(0), \
+                f"{automation_id} should show real minutes"
+        vm = self._read(self.VM)
+        assert "HistoryStats.LegendText(0, peak)" in vm
+        assert "HistoryStats.LegendHigh(peak)" in vm
+
+    # ------------------------------------------------- the sprint list (paged)
+
+    def _sprint_list(self) -> str:
+        xaml = self._read(self.XAML)
+        start = xaml.index('<ItemsControl x:Name="SprintList"')
+        return xaml[start:xaml.index("</ItemsControl>", start)]
+
+    def test_the_sprint_list_is_virtualised_and_stays_that_way(self):
+        """
+        The bug: a plain ItemsControl in the page's StackPanel, which is
+        measured with unlimited height, so every row of every stored sprint was
+        built on each visit. Each line below is one of the ways virtualisation
+        is silently switched off again.
+        """
+        block = self._sprint_list()
+        head = block.split(">", 1)[0]
+        assert 'VirtualizingPanel.IsVirtualizing="True"' in head
+        assert 'VirtualizingPanel.VirtualizationMode="Recycling"' in head, \
+            "rows are reused as the list scrolls, not rebuilt"
+        assert re.search(r'MaxHeight="\d+"', head), \
+            "without a height limit the list is measured at full height and builds every row"
+        assert "<VirtualizingStackPanel/>" in block, "the panel that does the virtualising"
+        template = block.split("<ItemsControl.Template>", 1)[1].split("</ItemsControl.Template>", 1)[0]
+        assert "<ScrollViewer" in template and 'CanContentScroll="True"' in template, \
+            "the list needs its own ScrollViewer scrolling by item; without one nothing virtualises"
+        assert "<ItemsPresenter/>" in template
+        assert 'CanContentScroll="False"' not in block
+        assert "IsGrouping" not in block and "GroupStyle" not in block, "grouping turns it off"
+        assert "AlternationCount" not in block, \
+            "the first row is marked by the row itself; a recycled container has no stable index"
+        assert 'Binding="{Binding IsFirst}" Value="True"' in block
+
+    def test_the_inner_list_can_be_scrolled_from_the_keyboard_and_hands_the_wheel_on(self):
+        block = self._sprint_list()
+        scroll = re.search(r"<ScrollViewer\b[^>]*>", block, re.S).group(0)
+        assert 'Focusable="False"' not in scroll and 'IsTabStop="False"' not in scroll, \
+            "the rows are text, so the list itself must take the keyboard"
+        assert 'FocusVisualStyle="{StaticResource FocusVisual}"' in scroll
+        assert "AutomationProperties.Name=" in scroll
+        assert 'PreviewMouseWheel="OnSprintListWheel"' in block
+        code = self._read(self.CODE)
+        handler = code.split("private void OnSprintListWheel", 1)[1].split("\n    }", 1)[0]
+        assert "PageScroll.RaiseEvent" in handler, \
+            "at the end of the list the wheel has to scroll the page, not stop dead"
+
+    def test_a_visit_builds_one_page_of_rows_not_one_per_stored_sprint(self):
+        vm = self._read(self.VM)
+        assert "foreach (var session in S.Sessions" not in vm, \
+            "a row for every stored sprint on every visit is what this replaced"
+        refresh = vm.split("public void Refresh()", 1)[1]
+        assert "_newestFirst = HistoryStats.NewestFirst(S.Sessions);" in refresh
+        assert "Rows.Clear();\n        ShowEarlierRows();" in refresh, "a visit starts again from one page"
+        more = vm.split("private void ShowEarlierRows()", 1)[1].split("\n    }", 1)[0]
+        assert "HistoryStats.NextShown(Rows.Count, _newestFirst.Count)" in more
+        assert "Rows.Clear" not in more, "showing more adds under the rows already there"
+        model = self._read(self.MODEL)
+        assert re.search(r"PageSize = \d{2};", model), "a page is tens of rows, not hundreds"
+
+    def test_paging_never_deletes_a_stored_sprint(self):
+        for path in (self.VM, self.MODEL):
+            source = self._read(path)
+            for forbidden in ("Sessions.Remove", "Sessions.Clear", "Sessions.RemoveAt",
+                              "Sessions.RemoveAll", "Sessions.RemoveRange", "Sessions ="):
+                assert forbidden not in source, f"{path.name} must never drop a stored sprint"
+        model = self._read(self.MODEL)
+        newest = model.split("NewestFirst(IEnumerable<FocusSession> sessions)", 1)[1].split(";", 1)[0]
+        assert ".ToList()" in newest and ".Sort(" not in newest, "a new list; the stored one is not reordered"
+
+    def test_show_earlier_is_a_button_with_a_count_beside_it(self):
+        xaml = self._read(self.XAML)
+        button = re.search(
+            r'<Button\b(?=[^>]*AutomationProperties\.AutomationId="HistoryShowEarlierButton")[^>]*>',
+            xaml, re.S)
+        assert button and 'Content="Show earlier sprints"' in button.group(0)
+        assert 'Command="{Binding ShowEarlierCommand}"' in button.group(0)
+        assert "BtnPrimary" not in button.group(0), "History has no Primary action"
+        assert 'AutomationProperties.AutomationId="HistoryShownText"' in xaml
+        assert "{Binding HasEarlierRows, Converter={StaticResource BoolVis}}" in xaml, \
+            "the button goes once every sprint is showing"
+
+    # --------------------------------------------------------- the empty state
+
+    def test_the_empty_page_points_to_the_next_action(self):
+        """A new user with no sprints is told what will be here and given the way to Today."""
+        xaml = self._read(self.XAML)
+        text = re.search(
+            r'<TextBlock\b(?=[^>]*AutomationProperties\.AutomationId="HistoryEmptyText")[^>]*>',
+            xaml, re.S).group(0)
+        assert "No sprints yet" in text and "Today" in text
+        assert "{Binding HasNoRows, Converter={StaticResource BoolVis}}" in text
+        button = re.search(
+            r'<Button\b(?=[^>]*AutomationProperties\.AutomationId="HistoryEmptyTodayButton")[^>]*>',
+            xaml, re.S)
+        assert button, "the empty state needs a control that goes to Today"
+        assert 'Command="{Binding GoToTodayCommand}"' in button.group(0)
+        assert "{Binding HasNoRows, Converter={StaticResource BoolVis}}" in button.group(0), \
+            "it shows only while there is nothing to list"
+        assert "BtnPrimary" not in button.group(0) and 'IsTabStop="False"' not in button.group(0)
+        vm = self._read(self.VM)
+        assert "GoToTodayCommand = new RelayCommand(() => _main.CurrentPage = AppPage.Today);" in vm
+
+    def test_an_empty_history_shows_no_row_of_zeros_or_dead_controls(self):
+        xaml = self._read(self.XAML)
+        assert "{Binding HasEarlierRows, Converter={StaticResource BoolVis}}" in xaml
+        assert "{Binding AllTimeText, Converter={StaticResource NonEmptyVis}}" in xaml
+        model = self._read(self.MODEL)
+        assert 'if (all.FirstDay is not { } first) return "";' in model
+        limit = model.split("public static int WeeksBackToFirst", 1)[1].split("\n    }", 1)[0]
+        assert "if (first is null) return 0;" in limit, \
+            "with no sprints Previous week is disabled rather than leading to empty weeks"
+
+    def test_the_new_copy_is_calm_and_uses_the_word_list(self):
+        strings = []
+        for path in (self.XAML, self.MODEL, self.VM):
+            source = self._read(path)
+            lines = [line for line in source.splitlines()
+                     if not line.lstrip().startswith(("//", "///", "*", "<!--"))]
+            strings += re.findall(r'(?:Text|Content|Name|ToolTip)="([^"{][^"]*)"', "\n".join(lines))
+        model = self._read(self.MODEL)
+        for name in ("WeekTitle", "AllTimeText", "BestWeekText", "ShownText", "LegendHigh",
+                     "LegendDescription"):
+            body = model.split(f"public static string {name}(", 1)[1].split("\n    }", 1)[0]
+            strings += re.findall(r'"([^"\n]{3,})"', re.sub(r"\{[^}]*\}", " ", body))
+        copy = " ".join(strings).lower()
+        for forbidden in ("!", "session", "pomodoro", "blacklist", "streak broken", "failed"):
+            assert forbidden not in copy, f"{forbidden!r} is not in Basalt's voice"
+        for expected in ("previous week", "next week", "back to this week", "show earlier sprints",
+                         "go to today", "all time", "best week so far"):
+            assert expected in copy, f"{expected!r} is missing from History"
