@@ -230,7 +230,8 @@ class TestBreakCopyTracksScheduledSleepWindow:
             # EndsAtUtc since overhaul item 8: the end by the PC's clock as it
             # reads now, which is what a sleep window is compared against.
             r"EndsAtUtc\.ToLocalTime\(\)\s*\)\s*,\s*"
-            r"SleepBlockingViewModel\.Format\(\s*S\.SleepBlockEndTime\s*\)\s*\)",
+            # The end is written as the PC writes a time (overhaul item 20).
+            r"TimeText\.Time\(\s*S\.SleepBlockEndTime\s*\)\s*\)",
             call,
         ), f"#304: the notification's words must come from BreakCopy.EndingSoon; got {call!r}"
         assert "comes down" not in call, "#304: no hand-typed copy of the line beside it"
