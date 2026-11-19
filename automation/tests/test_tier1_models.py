@@ -1602,8 +1602,11 @@ class TestWebsiteNoticeWiring:
 
     def test_websites_are_looked_for_at_every_shield_but_only_in_a_sprint(self):
         source = " ".join(self.BLOCKER.read_text(encoding="utf-8").split())
-        assert "if (!terminate || (enforcing && sites.Count > 0)) ReportForeground(targets, sites, reportApps: !terminate);" in source
-        assert "if (enforcing && sites.Count > 0) ReportForeground(targets, sites, reportApps: false);" in source, (
+        # Folder entries (games by library, overhaul item 25) ride along as a
+        # third argument; the rule being pinned is unchanged.
+        assert ("if (!terminate || (enforcing && sites.Count > 0)) "
+                "ReportForeground(targets, folderTargets, sites, reportApps: !terminate);") in source
+        assert "if (enforcing && sites.Count > 0) ReportForeground(targets, folderTargets, sites, reportApps: false);" in source, (
             "a profile with websites and no apps still gets its notice"
         )
 
