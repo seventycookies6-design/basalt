@@ -351,7 +351,7 @@ public class SettingsViewModel : ViewModelBase
                 (string.IsNullOrWhiteSpace(settings.LicenseEmail)
                     ? "Basalt is yours — every feature, for good."
                     : $"Bought by {settings.LicenseEmail}. Every feature, for good.")
-                + (checkedAt is null ? "" : $" Last verified {checkedAt:d MMM, HH:mm}.");
+                + (checkedAt is null ? "" : $" Last verified {TimeText.DateAndTime(checkedAt.Value)}.");
 
             // Shown while things are fine, not only once someone is locked out —
             // a seat limit discovered at the moment it blocks you feels arbitrary.

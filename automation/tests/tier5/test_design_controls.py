@@ -1492,3 +1492,66 @@ class TestFieldPaddingIsAppliedOnce:
                 if "StaticResource Field" in box and height and int(height.group(1)) < 40:
                     offenders.append(f"{path.name}: Height={height.group(1)}")
         assert not offenders, "fields shorter than 40 px clip their text:\n" + "\n".join(offenders)
+
+
+
+class TestShownTimesGoThroughOneHelper:
+    """
+    Overhaul item 20: Today wrote "ends 10:10 AM" while Plans, the sleep
+    window and Settings wrote "18:00" and "d MMM, HH:mm". Every time or date
+    shown to a person now goes through Models/TimeText.cs. Log lines, file
+    names, ids and exported data keep fixed formats, and are listed here.
+    """
+
+    DESKTOP = Path(DESKTOP_DIR)
+
+    # Fixed on purpose: not text a person reads on screen.
+    FIXED = {
+        "Services/Log.cs",                  # log lines
+        "Services/SettingsService.cs",      # the kept unreadable file's name
+        "Models/SchedulePlanner.cs",        # a heads-up's id, and a log line
+        "Models/JournalExport.cs",          # the exported journal: data, sortable
+        "Models/SleepWindowEdit.cs",        # Format(), which only the log uses
+        "Models/TimeText.cs",               # the helper itself
+        "Models/LogFiles.cs",
+        "Models/TrialStart.cs",
+        # Being restructured elsewhere; its "Use HH:mm" error is to become
+        # TimeText.NotATime(EditorTime, ...). Remove this entry once it has.
+        "ViewModels/ScheduleViewModel.cs",
+    }
+
+    def _sources(self):
+        for path in sorted(self.DESKTOP.rglob("*.cs")):
+            rel = path.relative_to(self.DESKTOP).as_posix()
+            if rel.startswith(("obj/", "bin/")) or rel in self.FIXED:
+                continue
+            yield rel, path.read_text(encoding="utf-8-sig")
+
+    def test_no_shown_time_is_formatted_by_hand(self):
+        patterns = [r'ToString\("(t|d|HH:mm|H:mm|hh:mm|h:mm tt|d MMM[^"]*)"', r":HH:mm", r":d MMM", r":h:mm",
+                    r"\{[^{}\"]*:[td]\}"]
+        for rel, text in self._sources():
+            code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("//"))
+            for pattern in patterns:
+                found = re.search(pattern, code)
+                assert not found, f"{rel} formats a time or date itself ({found.group(0)}); use TimeText"
+
+    def test_the_places_that_wrote_twenty_four_hour_times_use_the_helper(self):
+        read = lambda rel: (self.DESKTOP / rel).read_text(encoding="utf-8-sig")
+        sleep = read("ViewModels/SleepBlockingViewModel.cs")
+        refresh = sleep.split("public void RefreshStatus()")[1].split("\n    }")[0]
+        assert "TimeText.Time(_main.Settings.SleepBlockStartTime)" in refresh
+        assert "Format(" not in refresh, "the 24-hour form is for the log, not for Plans or the status line"
+        assert "TimeText.Time(" in read("Models/ScheduleText.cs")
+        assert "TimeText.DateAndTime(" in read("ViewModels/SettingsViewModel.cs"), "Last verified"
+        assert "TimeText.Time(local)" in read("Models/TodayCopy.cs")
+        today = read("ViewModels/TodayViewModel.cs")
+        assert "SleepBlockingViewModel.Format(" not in today, "Up next named the sleep window's end in 24-hour"
+
+    def test_the_sleep_editor_asks_in_the_pcs_format(self):
+        xaml = (self.DESKTOP / "Views" / "SleepBlockingView.xaml").read_text(encoding="utf-8-sig")
+        assert "24-hour time" not in xaml and "HH:mm" not in xaml
+        assert 'Text="{Binding TimeHintText}"' in xaml
+        edit = (self.DESKTOP / "Models" / "SleepWindowEdit.cs").read_text(encoding="utf-8-sig")
+        assert "Use HH:mm" not in edit
+        assert "TimeText.NotATime(" in edit and "TimeText.TryParseTime(" in edit

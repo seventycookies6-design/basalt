@@ -14,7 +14,7 @@ namespace FlowShield.Models;
 public static class TodayCopy
 {
     /// <summary>"10:49 PM", or "22:49", as the customer's Windows writes a time.</summary>
-    public static string Time(DateTime local) => local.ToString("t", CultureInfo.CurrentCulture);
+    public static string Time(DateTime local) => TimeText.Time(local);
 
     /// <summary>Under the countdown before a sprint: "ends 10:49 PM", then <see cref="IfYouStartNow"/>.</summary>
     public static string EndsAt(DateTime local) => $"ends {Time(local)}";

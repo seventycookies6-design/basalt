@@ -83,17 +83,17 @@ public static class SettingsRecoveryCopy
             ? ""
             : "The unreadable file was kept in Basalt's data folder.";
 
-    /// <summary>"today at 14:02", "yesterday at 09:30", "on 17 November at 14:02", in the PC's own time format.</summary>
+    /// <summary>"today at 14:02", "yesterday at 09:30", "on 17 November at 14:02" (or "on November 17 at 2:02 PM"), as the PC writes them.</summary>
     public static string When(DateTime local, DateTime nowLocal, CultureInfo? culture = null)
     {
         culture ??= CultureInfo.CurrentCulture;
-        var time = local.ToString("t", culture);
+        var time = TimeText.Time(local, culture);
         var days = (nowLocal.Date - local.Date).Days;
         return days switch
         {
             0 => $"today at {time}",
             1 => $"yesterday at {time}",
-            _ => $"on {local.ToString("d MMMM", culture)} at {time}",
+            _ => $"on {TimeText.DayAndMonth(local, culture)} at {time}",
         };
     }
 

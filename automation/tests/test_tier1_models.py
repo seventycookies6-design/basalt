@@ -450,8 +450,11 @@ class TestScheduleText:
         ("2026-09-27T17:00:00", "2026-09-28T09:00:00", "Next: tonight 17:00, Homework evening"),
     ])
     def test_next_up(self, start, now, expected):
-        out = probe({"cmd": "text-next-up", "name": "Homework evening", "start": start, "now": now})
-        assert out["text"] == expected
+        # The time is written as the PC writes one (overhaul item 20); en-GB is
+        # a 24-hour PC. TestOneTimeFormat in tier1/test_desktop.py has the rest.
+        out = probe({"cmd": "schedule-text-in", "culture": "en-GB", "name": "Homework evening",
+                     "start": start, "now": now})
+        assert out["next_up"] == expected
 
     def test_the_copy_keeps_to_the_house_voice(self):
         """DESIGN_SYSTEM.md §9: no exclamation marks; ASCII only in C# literals (escape the rest)."""

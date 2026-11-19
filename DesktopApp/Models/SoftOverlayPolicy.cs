@@ -313,7 +313,7 @@ public static class SoftOverlayCopy
     public static string Until(DateTime endsAtLocal) =>
         // A no-break space (and Windows' narrow one) keeps "10:29 AM" on one
         // line: the 52 px headline broke it as "10:29 / AM" on a real PC.
-        endsAtLocal.ToString("t", CultureInfo.CurrentCulture)
+        TimeText.Time(endsAtLocal)
             .Replace(' ', '\u00A0')
             .Replace('\u202F', '\u00A0');
 

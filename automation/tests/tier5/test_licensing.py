@@ -1009,7 +1009,7 @@ class TestDeviceCapRescue:
     def test_last_seen_uses_the_pcs_own_time_format(self):
         row = (Path(DESKTOP_DIR) / "ViewModels" / "DeviceRowViewModel.cs").read_text(encoding="utf-8")
         assert "HH:mm" not in row, "a hard-coded 24-hour pattern ignores the PC's format"
-        assert "{utc.ToLocalTime():t}" in row
+        assert "TimeText.DateAndTime(utc.ToLocalTime())" in row, "the one helper every shown time goes through"
 
 
 # ============ Overhaul item 10c — activation by email no longer leaks a seat

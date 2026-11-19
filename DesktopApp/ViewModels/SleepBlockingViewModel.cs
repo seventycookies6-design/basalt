@@ -11,8 +11,8 @@ public class SleepBlockingViewModel : ViewModelBase
     public SleepBlockingViewModel(MainViewModel main)
     {
         _main = main;
-        _startText = Format(main.Settings.SleepBlockStartTime);
-        _endText = Format(main.Settings.SleepBlockEndTime);
+        _startText = SleepWindowEdit.Shown(main.Settings.SleepBlockStartTime);
+        _endText = SleepWindowEdit.Shown(main.Settings.SleepBlockEndTime);
 
         SaveCommand = new RelayCommand(Save);
         GetProCommand = new RelayCommand(() => _main.OpenUpgradePage());
@@ -78,7 +78,8 @@ public class SleepBlockingViewModel : ViewModelBase
 
     private string _rowDetail = "";
     /// <summary>
-    /// Plans' sleep-blocking row (#433): "22:00 to 06:00, every night", from the
+    /// Plans' sleep-blocking row (#433): "22:00 to 06:00, every night" (or
+    /// "10:00 PM to 6:00 AM" on a 12-hour PC), from the
     /// saved window rather than what is being typed in its editor.
     /// </summary>
     public string RowDetail { get => _rowDetail; private set => Set(ref _rowDetail, value); }
@@ -142,8 +143,8 @@ public class SleepBlockingViewModel : ViewModelBase
     /// <summary>Puts the saved window back in the boxes and clears any complaint about them.</summary>
     private void ShowSaved()
     {
-        StartText = Format(_main.Settings.SleepBlockStartTime);
-        EndText = Format(_main.Settings.SleepBlockEndTime);
+        StartText = SleepWindowEdit.Shown(_main.Settings.SleepBlockStartTime);
+        EndText = SleepWindowEdit.Shown(_main.Settings.SleepBlockEndTime);
         EditProblemText = "";
         RefreshStatus();
     }
@@ -176,8 +177,9 @@ public class SleepBlockingViewModel : ViewModelBase
 
         // Everything here is the saved window, never the boxes: a time being
         // typed is not in force until Save window or Done stores it (item 18).
-        var savedStart = Format(_main.Settings.SleepBlockStartTime);
-        var savedEnd = Format(_main.Settings.SleepBlockEndTime);
+        // Written as the PC writes a time (item 20), like every other time shown.
+        var savedStart = TimeText.Time(_main.Settings.SleepBlockStartTime);
+        var savedEnd = TimeText.Time(_main.Settings.SleepBlockEndTime);
         WindowText = $"{savedStart} → {savedEnd}";
         RowDetail = $"{savedStart} to {savedEnd}, every night";
 
@@ -208,8 +210,12 @@ public class SleepBlockingViewModel : ViewModelBase
         RefreshStatus();
     }
 
-    /// <summary>Accepts 22:00, 2200, 10pm, 10:30 PM. The rule lives in <see cref="SleepWindowEdit"/>.</summary>
+    /// <summary>Accepts the PC's format and 24-hour: 22:00, 2200, 10pm, 10:30 PM. The rule lives in <see cref="SleepWindowEdit"/>.</summary>
     public static bool TryParse(string? input, out TimeSpan value) => SleepWindowEdit.TryParse(input, out value);
 
+    /// <summary>"22:00", always 24-hour: for the log. The screen uses <see cref="TimeText"/>.</summary>
     public static string Format(TimeSpan t) => SleepWindowEdit.Format(t);
+
+    /// <summary>The caption under the boxes, with an example in the PC's own format.</summary>
+    public string TimeHintText => SleepWindowEdit.Hint();
 }

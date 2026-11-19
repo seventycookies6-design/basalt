@@ -57,7 +57,7 @@ public static class ScheduleRefusal
     public static string Sentence(string templateName, DateTime startLocal, ScheduleRefusalReason reason,
                                   CultureInfo? culture = null)
     {
-        var at = startLocal.ToString("t", culture ?? CultureInfo.CurrentCulture);
+        var at = TimeText.Time(startLocal, culture);
         var because = reason switch
         {
             ScheduleRefusalReason.OnBreak => "a break was running",
