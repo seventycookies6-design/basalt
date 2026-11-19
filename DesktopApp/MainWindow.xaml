@@ -246,26 +246,36 @@
 
                         <Border Height="1" Background="{DynamicResource Divider}" Margin="0,24,0,20"/>
 
-                        <TextBlock Text="Already bought it? Enter your license key." Style="{StaticResource FieldLabel}"/>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBox Style="{StaticResource Field}"
-                                     Text="{Binding SettingsPage.LicenseKeyInput, UpdateSourceTrigger=PropertyChanged}"
-                                     FontFamily="Cascadia Mono, Consolas, monospace"
-                                     AutomationProperties.AutomationId="LockLicenseKeyInput"
-                                     AutomationProperties.Name="License key"
-                                     AutomationProperties.HelpText="FS-XXXX-XXXX-XXXX-XXXX"/>
-                            <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Content="Activate license"
-                                    Margin="12,0,0,0"
-                                    Command="{Binding SettingsPage.ActivateCommand}"
-                                    AutomationProperties.AutomationId="LockActivateButton"
-                                    AutomationProperties.Name="Activate license"/>
-                        </Grid>
-                        <TextBlock Text="Checking…" Style="{StaticResource Caption}" Margin="0,8,0,0"
-                                   Visibility="{Binding SettingsPage.IsBusy, Converter={StaticResource BoolVis}}"/>
+                        <!-- The same two ways in as Settings: the key, or the email
+                             paid with. Both fields are the Settings fields. -->
+                        <TextBlock Text="Already bought it? Enter your license key or the email you paid with."
+                                   Style="{StaticResource FieldLabel}" TextWrapping="Wrap"/>
+                        <TextBox Style="{StaticResource Field}"
+                                 Text="{Binding SettingsPage.LicenseKeyInput, UpdateSourceTrigger=PropertyChanged}"
+                                 FontFamily="Cascadia Mono, Consolas, monospace"
+                                 AutomationProperties.AutomationId="LockLicenseKeyInput"
+                                 AutomationProperties.Name="License key"
+                                 AutomationProperties.HelpText="FS-XXXX-XXXX-XXXX-XXXX"/>
+                        <TextBlock Text="Email used at checkout" Style="{StaticResource FieldLabel}"
+                                   Margin="0,12,0,8"/>
+                        <TextBox Style="{StaticResource Field}"
+                                 Text="{Binding SettingsPage.LicenseEmailInput, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.AutomationId="LockLicenseEmailInput"
+                                 AutomationProperties.Name="License email"
+                                 AutomationProperties.HelpText="The email you paid with"/>
+                        <Button Style="{StaticResource BtnGhost}" Content="Activate license"
+                                Margin="0,12,0,0" HorizontalAlignment="Left"
+                                Command="{Binding SettingsPage.ActivateCommand}"
+                                AutomationProperties.AutomationId="LockActivateButton"
+                                AutomationProperties.Name="Activate license"/>
+                        <!-- While it waits this is the staged line from
+                             LicenseWaitCopy ("Contacting…", then "The server is
+                             waking up…"), announced as it changes. -->
+                        <TextBlock Text="{Binding SettingsPage.LicenseStatusText}" Style="{StaticResource Caption}"
+                                   TextWrapping="Wrap" Margin="0,8,0,0"
+                                   Visibility="{Binding SettingsPage.IsBusy, Converter={StaticResource BoolVis}}"
+                                   AutomationProperties.LiveSetting="Polite"
+                                   AutomationProperties.AutomationId="LockLicenseBusyText"/>
                         <!-- Empty until an activation answers, so the lock screen
                              never repeats its own paragraph (#434). -->
                         <TextBlock Text="{Binding SettingsPage.LicenseDetailText}" Style="{StaticResource Caption}"
@@ -285,7 +295,7 @@
                                        Foreground="{DynamicResource Rose}" TextWrapping="Wrap"
                                        Visibility="{Binding DevicesStatusText, Converter={StaticResource NonEmptyVis}}"
                                        AutomationProperties.AutomationId="LockDevicesStatusText"/>
-                            <ItemsControl ItemsSource="{Binding Devices}" Focusable="False"
+                            <ItemsControl ItemsSource="{Binding Devices}"
                                           AutomationProperties.AutomationId="LockDevicesList">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>

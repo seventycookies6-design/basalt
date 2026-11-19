@@ -140,6 +140,9 @@ class TestHonestWaitingNeverClaimsInvalidKey:
         )
         # The rejection headline must stay reachable, but only from the
         # non-transport branch.
+        # Only what follows the server call: "nothing typed" is answered
+        # before it, with the same headline, and never reaches the server.
+        activate = activate.split("_license.ValidateAsync(")[1]
         not_activated_index = activate.index('"Not activated"')  # no emoji in product copy since #434
         transport_index = activate.index("IsTransportFailure")
         assert transport_index < not_activated_index, (
@@ -930,7 +933,7 @@ class TestDeviceCapRescue:
     MAIN_XAML = (Path(DESKTOP_DIR) / "MainWindow.xaml").read_text(encoding="utf-8")
 
     def cap_branch(self) -> str:
-        activate = self.VM.split("private async Task ActivateAsync(string keyInput")[1].split(
+        activate = self.VM.split("private async Task ActivateAsync()")[1].split(
             "\n    private async Task DeactivateAsync")[0]
         return activate.split('result.Status == "device_limit_reached"')[1].split(
             "\n            else\n")[0]
@@ -967,7 +970,7 @@ class TestDeviceCapRescue:
     def test_releasing_a_device_finishes_the_activation_without_retyping(self):
         release = self.VM.split("private async Task ReleaseDeviceAsync")[1].split("\n    }")[0]
         rescued = release.split("if (ok && rescueKey is not null)")[1].split("else if (ok)")[0]
-        assert "await ActivateAsync(rescueKey, LicenseEmailInput);" in rescued
+        assert "LicenseKeyInput = rescueKey;" in rescued and "await ActivateAsync();" in rescued
 
     def test_an_email_alone_is_asked_for_the_key_instead_of_shown_devices(self):
         branch = self.cap_branch()
@@ -976,7 +979,7 @@ class TestDeviceCapRescue:
         assert "LoadDevicesAsync" not in no_key and "IsDeviceRescue = true" not in no_key
 
     def test_the_rescue_ends_on_success_and_when_the_key_field_changes(self):
-        activate = self.VM.split("private async Task ActivateAsync(string keyInput")[1].split(
+        activate = self.VM.split("private async Task ActivateAsync()")[1].split(
             "\n    private async Task DeactivateAsync")[0]
         success = activate.split("if (result.IsPro)")[1].split("else if")[0]
         assert "EndDeviceRescue();" in success
@@ -1074,3 +1077,83 @@ class TestEmailActivationCanReleaseItsSeat:
     def test_the_data_export_does_not_carry_the_seat_token(self):
         export = (Path(DESKTOP_DIR) / "Services" / "DataPrivacyService.cs").read_text(encoding="utf-8")
         assert "LicenseSeatToken" not in export
+
+
+# ============ Overhaul item 10d — the trial-ended screen activates like Settings
+
+class TestLockScreenActivation:
+    """
+    The trial-ended screen took a key only, showed a static "Checking…" for a
+    wait that can last a minute, and a failure named the server's URL and said
+    "check it's running". It now takes the key or the checkout email, shows the
+    staged wait copy, and customers get a plain sentence.
+    """
+
+    SERVICE = (Path(DESKTOP_DIR) / "Services" / "LicenseService.cs").read_text(encoding="utf-8")
+    COPY = (Path(DESKTOP_DIR) / "Services" / "LicenseWaitCopy.cs").read_text(encoding="utf-8")
+    VM = (Path(DESKTOP_DIR) / "ViewModels" / "SettingsViewModel.cs").read_text(encoding="utf-8")
+    MAIN_XAML = (Path(DESKTOP_DIR) / "MainWindow.xaml").read_text(encoding="utf-8")
+
+    def lock_panel(self) -> str:
+        return self.MAIN_XAML.split('AutomationId="TrialEndedPanel"')[1].split(
+            "first run (F18)")[0]
+
+    def test_it_takes_a_key_or_the_checkout_email(self):
+        panel = self.lock_panel()
+        assert 'AutomationId="LockLicenseKeyInput"' in panel
+        email = panel.split('AutomationId="LockLicenseEmailInput"')[0][-300:]
+        assert "SettingsPage.LicenseEmailInput" in email
+        activate = panel.split('AutomationId="LockActivateButton"')[0][-300:]
+        assert 'Command="{Binding SettingsPage.ActivateCommand}"' in activate
+        assert 'Style="{StaticResource BtnGhost}"' in activate, "Buy is the one Primary on this screen"
+
+    def test_the_wait_shows_the_staged_copy_not_a_static_word(self):
+        panel = self.lock_panel()
+        assert 'Text="Checking…"' not in panel
+        busy = panel.split('AutomationId="LockLicenseBusyText"')[0][-500:]
+        assert 'Text="{Binding SettingsPage.LicenseStatusText}"' in busy
+        assert 'Visibility="{Binding SettingsPage.IsBusy, Converter={StaticResource BoolVis}}"' in busy
+        activate = self.VM.split("private async Task ActivateAsync()")[1].split(
+            "\n    private async Task DeactivateAsync")[0]
+        assert "LicenseStatusText = LicenseWaitCopy.MessageFor(0);" in activate
+        assert "if (!answered) LicenseStatusText = message;" in activate
+
+    def test_customers_are_not_shown_the_server_address_or_an_exception(self):
+        validate = self.SERVICE.split("public async Task<LicenseResult> ValidateAsync")[1].split(
+            "\n    /// <summary>Silent re-check")[0]
+        for line in validate.splitlines():
+            if "LicenseResult.Failure(" in line or line.strip().startswith('"') or line.strip().startswith('$"'):
+                assert "LicenseServerUrl" not in line.split("FailureMessage(")[0], line
+        assert "check it's running" not in self.SERVICE
+        assert '$"Validation failed' not in self.SERVICE
+        assert validate.count("LicenseWaitCopy.FailureMessage(") >= 5, \
+            "every transport failure goes through the one function that hides developer detail"
+
+    def test_developer_detail_needs_the_dev_flag(self):
+        helper = self.COPY.split("public static string FailureMessage(")[1].split(";")[0]
+        assert "devMode &&" in helper and ": customerMessage" in helper
+        assert "private static bool DevMode => (System.Windows.Application.Current as App)?.DevMode == true;" \
+            in self.SERVICE
+
+    def test_the_customer_sentences_are_plain_and_calm(self):
+        for name in ("UnreachableMessage", "NoVerdictMessage"):
+            text = self.COPY.split(f"public const string {name} =")[1].split(";")[0]
+            assert "!" not in text and "http" not in text.lower() and "running" not in text
+            assert "ry again" in text
+        unreachable = self.COPY.split("public const string UnreachableMessage =")[1].split(";")[0]
+        assert "Your license is not affected" in unreachable
+
+    def test_an_answer_that_is_not_a_verdict_cannot_reject_or_revoke(self):
+        """A 429 or a proxy error page parsed as 'not Pro' would read as a
+        rejected key, and at startup would take a paid license away."""
+        validate = self.SERVICE.split("public async Task<LicenseResult> ValidateAsync")[1].split(
+            "\n    /// <summary>Silent re-check")[0]
+        guard = validate.index("if (!response.IsSuccessStatusCode)")
+        assert guard < validate.index("ReadFromJsonAsync<ValidateResponse>()")
+        assert "LicenseResult.Failure(" in validate[guard:guard + 400]
+
+    def test_nothing_typed_is_not_blamed_on_the_server(self):
+        activate = self.VM.split("private async Task ActivateAsync()")[1].split(
+            "\n    private async Task DeactivateAsync")[0]
+        empty = activate.split("string.IsNullOrWhiteSpace(keyInput) && string.IsNullOrWhiteSpace(emailInput)")[1]
+        assert empty.index("Enter your license key, or the email you paid with.") < empty.index("IsBusy = true;")

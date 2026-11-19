@@ -37,6 +37,27 @@ public static class LicenseWaitCopy
     public const string DeactivatedMessage =
         "Deactivated on this PC. Its seat is free for another device.";
 
+    /// <summary>
+    /// The server never answered. Said to customers as it is: no server
+    /// address and nothing they are asked to run, and the one thing they may
+    /// fear (that the license is gone) answered.
+    /// </summary>
+    public const string UnreachableMessage =
+        "Basalt couldn't reach the license server. Check your internet connection and try again "
+        + "in a minute. Your license is not affected.";
+
+    /// <summary>The server answered with something that was not a verdict.</summary>
+    public const string NoVerdictMessage =
+        "The license server couldn't check that just now. Try again in a minute.";
+
+    /// <summary>
+    /// What to say after a transport failure. Only a developer launch
+    /// (<c>--dev</c>) is also told which server and what went wrong: a
+    /// customer can do nothing with a URL or an exception message.
+    /// </summary>
+    public static string FailureMessage(string customerMessage, bool devMode, string detail) =>
+        devMode && !string.IsNullOrWhiteSpace(detail) ? $"{customerMessage} [{detail}]" : customerMessage;
+
     /// <summary>Seconds after which the copy switches from "contacting" to "waking up".</summary>
     public const double WakingUpAfterSeconds = 8.0;
 

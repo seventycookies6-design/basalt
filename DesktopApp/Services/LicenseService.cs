@@ -100,6 +100,9 @@ public class LicenseService
         }
     }
 
+    /// <summary>A developer launch (<c>--dev</c>): failures may name the server and the error.</summary>
+    private static bool DevMode => (System.Windows.Application.Current as App)?.DevMode == true;
+
     private sealed class ValidateResponse
     {
         [JsonPropertyName("valid")] public bool Valid { get; set; }
@@ -209,15 +212,27 @@ public class LicenseService
                 // never be worded like a rejected key.
                 Log.Error("license server unreachable after retries",
                     transportError ?? new Exception("unknown transport failure"));
-                return LicenseResult.Failure(
-                    $"Couldn't reach the license server at {settings.LicenseServerUrl}. " +
-                    "It may still be waking up — check it's running, then try again.");
+                return LicenseResult.Failure(LicenseWaitCopy.FailureMessage(
+                    LicenseWaitCopy.UnreachableMessage, DevMode, settings.LicenseServerUrl));
             }
 
             using var _ = response;
+
+            // /validate answers every verdict, including a rejected key, with
+            // HTTP 200. Anything else (too many requests, a proxy's error
+            // page) is not a verdict on the license, so it must neither read
+            // as a rejected key nor let RefreshAsync take a paid license away.
+            if (!response.IsSuccessStatusCode)
+            {
+                Log.Warn($"license check got HTTP {(int)response.StatusCode}, which is not a verdict");
+                return LicenseResult.Failure(LicenseWaitCopy.FailureMessage(
+                    LicenseWaitCopy.NoVerdictMessage, DevMode, $"HTTP {(int)response.StatusCode}"));
+            }
+
             var body = await response.Content.ReadFromJsonAsync<ValidateResponse>();
             if (body is null)
-                return LicenseResult.Failure("The license server returned an unreadable response.");
+                return LicenseResult.Failure(LicenseWaitCopy.FailureMessage(
+                    LicenseWaitCopy.NoVerdictMessage, DevMode, "empty response body"));
 
             // Anything from here on is the server's verdict, and is definitive.
 
@@ -278,14 +293,15 @@ public class LicenseService
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             Log.Error("license server unreachable", ex);
-            return LicenseResult.Failure(
-                $"Couldn't reach the license server at {settings.LicenseServerUrl}. " +
-                "Check it's running, then try again.");
+            return LicenseResult.Failure(LicenseWaitCopy.FailureMessage(
+                LicenseWaitCopy.UnreachableMessage, DevMode, settings.LicenseServerUrl));
         }
         catch (Exception ex)
         {
+            // The log has the exception; the customer gets a sentence.
             Log.Error("license validation failed", ex);
-            return LicenseResult.Failure($"Validation failed: {ex.Message}");
+            return LicenseResult.Failure(LicenseWaitCopy.FailureMessage(
+                LicenseWaitCopy.NoVerdictMessage, DevMode, ex.Message));
         }
         finally
         {

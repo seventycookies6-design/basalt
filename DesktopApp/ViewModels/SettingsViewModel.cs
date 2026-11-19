@@ -192,11 +192,21 @@ public class SettingsViewModel : ViewModelBase
     private bool _isBusy;
     public bool IsBusy { get => _isBusy; private set => Set(ref _isBusy, value); }
 
-    private Task ActivateAsync() => ActivateAsync(LicenseKeyInput, LicenseEmailInput);
-
-    private async Task ActivateAsync(string keyInput, string emailInput)
+    private async Task ActivateAsync()
     {
         if (IsBusy) return;
+        var keyInput = LicenseKeyInput;
+        var emailInput = LicenseEmailInput;
+
+        // Nothing typed is not a server problem, so it never reaches the
+        // "couldn't reach the server" wording below.
+        if (string.IsNullOrWhiteSpace(keyInput) && string.IsNullOrWhiteSpace(emailInput))
+        {
+            LicenseStatusText = "Not activated";
+            LicenseDetailText = "Enter your license key, or the email you paid with.";
+            return;
+        }
+
         IsBusy = true;
         // The licence server may be a sleeping Render free instance — the
         // first request after idle can take up to a minute. Roadmap 5.2:
@@ -520,9 +530,11 @@ public class SettingsViewModel : ViewModelBase
             {
                 // The seat this PC was refused is free now: finish the
                 // activation with the key from that attempt, so nothing has
-                // to be typed again.
+                // to be typed again. (The field still holds that key: editing
+                // it to anything else ends the rescue.)
                 Devices.Remove(device);
-                await ActivateAsync(rescueKey, LicenseEmailInput);
+                LicenseKeyInput = rescueKey;
+                await ActivateAsync();
             }
             else if (ok)
             {
