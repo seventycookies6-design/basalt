@@ -595,10 +595,15 @@ class TestSmallWindowsOverOtherApps:
     the screen names it, whatever Windows does with the notification.
     The suite runs with --short-timers, so the grace period is 2 s; the band's
     words and timing rules are tier 1's (TestTheOnScreenBand).
+
+    Overhaul item 23: while a sprint runs and the main window is minimised, a
+    small always-on-top window shows the countdown. When it is open, where and
+    what it says are tier 1's (TestTheMiniTimer).
     """
 
     TARGET = "flowshield-test-target"
     BAND = "NoticeBandWindow"
+    MINI = "MiniTimerWindow"
 
     def _decoy(self, tmp_path):
         import os
@@ -681,3 +686,60 @@ class TestSmallWindowsOverOtherApps:
         finally:
             if process.poll() is None:
                 process.kill()
+
+    def test_the_mini_timer_shows_the_countdown_while_the_main_window_is_minimised(self, fresh_app):
+        import ctypes
+        import re
+
+        fresh_app.navigate_to_tab("Today")
+        fresh_app.click("SprintLength_15")
+        fresh_app.start_sprint()
+        time.sleep(1.0)
+        assert fresh_app.exists("MiniTimerButton", timeout=3), "Today's running state offers the mini timer"
+        assert self._top_window(self.MINI, timeout=1.5) is None, \
+            "with the main window in front there is one countdown on screen, not two"
+
+        try:
+            fresh_app.window.minimize()
+            mini = self._top_window(self.MINI, timeout=10)
+            assert mini is not None, "Basalt was minimised during a sprint and no mini timer opened"
+            assert ctypes.windll.user32.GetForegroundWindow() != mini.handle, "the mini timer took the foreground"
+
+            countdown = mini.child_window(auto_id="MiniTimerCountdown")
+            first = countdown.window_text()
+            assert re.fullmatch(r"\d{1,3}:\d{2}", first), first
+            assert mini.child_window(auto_id="MiniTimerShield").window_text() in ("Soft", "Firm", "Sealed")
+            assert mini.child_window(auto_id="MiniTimerCloseButton").exists()
+
+            # It is the live countdown, not a picture of one.
+            deadline = time.time() + 6
+            later = first
+            while time.time() < deadline and later == first:
+                time.sleep(0.5)
+                later = countdown.window_text()
+            assert later != first, f"the mini timer's countdown did not move from {first}"
+
+            # Its one button brings the main window back, and then the mini timer goes.
+            mini.child_window(auto_id="MiniTimerOpenButton").invoke()
+            deadline = time.time() + 8
+            while time.time() < deadline and fresh_app.window.is_minimized():
+                time.sleep(0.3)
+            assert not fresh_app.window.is_minimized(), "the mini timer's button did not bring Basalt back"
+            assert fresh_app.exists("StopSprintButton", timeout=5), "the sprint carries on; the mini timer ends nothing"
+
+            deadline = time.time() + 6
+            gone = False
+            while time.time() < deadline and not gone:
+                try:
+                    gone = not mini.is_visible()
+                except Exception:
+                    gone = True
+                if not gone:
+                    time.sleep(0.4)
+            assert gone, "the mini timer stayed up after the main window came back"
+        finally:
+            try:
+                if fresh_app.window.is_minimized():
+                    fresh_app.window.restore()
+            except Exception:
+                pass
