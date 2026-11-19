@@ -47,36 +47,33 @@ Verified in the VM after item 4: build clean, fast tests **1929 passed**, the th
 
 ## In progress
 
-**Build round 2 finished and is merged (2026-11-18, about 19:00 CST).** All five agents completed every item on their lists; the five branches merged into `overhaul/competitive-pass` with no textual conflicts (merge commits f555043 history, 97918f3 shell, a29b3f9 blocking, c476521 sprint, 7dadb1a licence). After the merge: Linux compile clean, VM build clean, VM fast tests **2501 passed** (one pinned-text test updated, c09f493).
+**Round 3 finished and is merged (2026-11-19, about 13:45 CST), merge commits up to c713a02; Linux compile clean; NOT yet run in the VM** (the UI tier was still running there against the pre-round-3 tree, so the VM checkout must not be synced until `ui-run.out` ends with `EXIT`).
 
-Items now in the branch (implemented, fast-tested, NOT yet reviewed or clicked through): 5, 6, 7a, 7b, 8, 10a-e, 11a, 11b, 12, 13a, 13b, 14, 15, 16, 17, 18, 19, 22, 25, 26, 28, 31.
+What round 3 added:
+- **Review fixes, licence** (5064301, ce24505, 4185ac5): a seat token could release another device's seat on the same licence through `nextDeviceId`; a mistyped key plus the right email stored the wrong key; `Website/legal.html`, the site's privacy section and `WhatLeavesText` now disclose the second device identifier and the seat token (legal page "last updated" moved to 19 November 2026; terms version unchanged; `LEGAL_CHECKLIST.md` 5.2 follows).
+- **Review fixes, blocking** (4cda64e, 9e02683, 39261fa, c7d6e76, 45d07af): game libraries are re-read when enforcement begins and every 5 minutes; "battle.net" is a program name; switching the blocklist on Today refreshes the page's list; a reopened could-not-close app is not announced as closing. No safety hole found.
+- **Review fix, sprint** (93db914): "Not now" on the open-apps question keeps the break or its offer.
+- **Item 9, price** (b33e4cd): `$14.99` from `Models/Pricing.cs` in the app, the Mac app, the site, `tools/setup_stripe_store.js` and the docs; cherry-picked from PR #443 (3bb7215) and resolved to the redesigned markup. No "Early-adopter price" badge (the redesign removed that element); the promise paragraph and FAQ sentence are there.
+- **Items 24 and 23** (10 commits): the on-screen notice band (`Views/NoticeBandWindow`, `Models/NoticeBand.cs`, switch in Settings > Notifications) and the mini timer (`Views/MiniTimerWindow`, `Models/MiniTimer.cs`, button on Today's running state, two tray items, switch in Settings > App). Neither has been seen on a screen yet.
 
-**The first review round (`wf_28773ddd-d1a`) died after 90 seconds on 2026-11-18 at about 19:10 CST: "You've reached your Fable limit".** That is a separate cap from the 5-hour window; this thread was resumed at 13:00 CST on 2026-11-19. Nothing was committed by those reviewers. The UI tier run was killed with the session.
+Left by the reviewers as low severity (candidates for `04-summary.md` known issues): email-activated PC cannot deactivate against a server without `DEVICE_TOKEN_SECRET`; Delete everything's dialog still says the seat is freed first; "Last verified" uses a fixed date format; `TickCount64` may stop counting sleep on .NET 11; a screen reader does not hear the Sealed sentence from the input box; break countdown, "Allow 5 minutes" and the 7-day Sealed window still read the PC clock; a hostile Steam manifest could widen one game's entry to the whole library; folder normalisation cost per sweep.
 
-**Running now (launched 2026-11-19 13:05 CST):**
-1. Round 3 (workflow `wf_3f82b830-527`, task `wh5o05qig`), five agents, each committing in a sub-worktree:
-   - reviewers that fix what they confirm: licence in `flowshield-ov-licence`, blocking in `flowshield-ov-blocking`, sprint in `flowshield-ov-sprint` (history and shell areas get no dedicated reviewer: lower risk, covered by tests and the click-through);
-   - plan item 9 (price $14.99 from one constant, port of PR #443) in `flowshield-ov-shell`;
-   - plan items 24 then 23 (on-screen notice band, mini timer) in `flowshield-ov-history`.
-   Collect: `git -C <worktree> log --oneline overhaul/competitive-pass..HEAD`, then `git merge --no-ff overhaul/wip-<slug>` here and `OVERHAUL/tools/vm-check.sh`.
-2. The full UI tier in the VM, as a detached systemd user unit so a session pause cannot kill it. Result file: `/tmp/claude-1000/-home-miles-flowshield/60589cf2-f17d-4da6-94c9-01e5fa82f704/scratchpad/ui-run.out` (ends with an `EXIT` line). The build agents rewrote several tier 3 tests, so failures need reading.
+**Running now:** the detached UI tier (see below) and a background wait for it (bash task). When it ends: read `ui-run.out`, then `OVERHAUL/tools/vm-check.sh` on the merged tree, then fix what is real.
 
-**Things the agents flagged for the lead (not done yet):**
-- Privacy text: the app now also sends `nextDeviceId` and stores a server-issued seat token; `Website/legal.html` line 207 and the in-app "what leaves this PC" text must match (the licence reviewer was asked to fix this).
-- Deploy order at go-live: the licence server must be deployed before a build with the new seat flows ships.
-- `ConfirmDeleteDialog` says the seat "is freed for another device first"; offline it is not. `DeactivateAsync` now returns `SeatReleased` for Delete everything to use.
+UI tier result file: `/tmp/claude-1000/-home-miles-flowshield/60589cf2-f17d-4da6-94c9-01e5fa82f704/scratchpad/ui-run.out` (ends with an `EXIT` line). It ran against c09f493 (build round 2 merged, before round 3).
+
+**Still flagged for the lead:**
+- Deploy order at go-live: licence server before a build with the new seat flows; set `DEVICE_TOKEN_SECRET`.
 - `Models/AppAddresses.cs` earlier-default lists are empty on purpose; add the current two addresses at the host move (#166).
 - Sealed wait grows with early ends at any shield (30, 60, 120, 240, 300 s). Owner may prefer Sealed-only.
-- Docs still describing the old Sealed exit: `LAUNCH_FEATURE_CHECKLIST.md:243`, `Website/changelog.html:188`.
-- Break countdown still follows the PC clock (only sprint time is monotonic).
-- `$4.99` still in `Views/SleepBlockingView.xaml:23` and the trial-ending notification (item 9 will fix).
-- Cannot be checked on the VM: Steam/Epic discovery and a launcher-started game; an elevated blocked app (can be done: start charmap elevated).
+- Docs describing the old Sealed exit: `LAUNCH_FEATURE_CHECKLIST.md:243`, `Website/changelog.html:188`.
+- Cannot be checked on the VM: Steam/Epic discovery and a launcher-started game.
 
 ## Next 3 items
 
-1. Collect the review round's fixes (merge the five wip branches again), VM fast tests, read the UI tier result and fix what is real, then the click-through (`OVERHAUL/tools/walkthrough.py`, extend it for the new flows).
-2. Item 9 (price $14.99 from one constant: cherry-pick PR #443 from `origin/feat/442-early-adopter-price`, resolve against the redesign), then items 20 and 21 (one time format, copy pass) across the merged tree, then 24 and 23 (on-screen band, mini timer).
-3. Batch 5 polish (29, 30, 32, 34), item 27 if safe, then Phase 5: clean build, all tests, click-through, `04-summary.md`.
+1. Read the UI tier result; `vm-check.sh` on the merged tree (c713a02 or later); fix real failures; look at the band and the mini timer on screen (extend `OVERHAUL/tools/walkthrough.py`).
+2. Round 4 (at most 3 agents, medium effort): items 20 and 21 (one time format, copy pass, changelog "Unreleased" entries, `tools/doc_steward/config.json` entries for `OVERHAUL/*.md`, Part B notes for the band and mini timer); item 29 (Plans editors); UI test fixes if needed.
+3. Phase 5: clean build, fast + UI tiers, full click-through, `04-summary.md`. Not doing in this pass (say why in the summary): 27 self-restart, 32 dead-code removal, 33 high contrast, 34 site captures.
 
 ## Gotchas
 
