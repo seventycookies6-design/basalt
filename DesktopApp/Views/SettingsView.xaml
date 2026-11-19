@@ -635,6 +635,48 @@
                                        Visibility="{Binding DataStatusVisible, Converter={StaticResource BoolVis}}"
                                        AutomationProperties.AutomationId="DataStatusText"/>
 
+                            <!-- Backups (overhaul item 4). Basalt keeps a copy from each
+                                 of the last 7 days it ran; if the settings file is ever
+                                 unreadable the newest is restored without asking, and any
+                                 of them can be chosen here. -->
+                            <Border Height="1" Background="{DynamicResource Divider}" Margin="0,16,0,16"/>
+                            <TextBlock Text="Backups" Style="{StaticResource Body}" FontWeight="SemiBold"/>
+                            <TextBlock Text="Basalt keeps a copy of this data from each of the last 7 days you used it, on this PC only. If the file is ever damaged, the newest copy is restored and Basalt tells you."
+                                       Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,12"
+                                       AutomationProperties.AutomationId="BackupsExplainerText"/>
+                            <ToggleButton Style="{StaticResource Disclosure}" Content="Restore a backup"
+                                          HorizontalAlignment="Left"
+                                          IsChecked="{Binding BackupsOpen, Mode=TwoWay}"
+                                          AutomationProperties.AutomationId="BackupsToggle"/>
+                            <StackPanel Margin="0,12,0,0"
+                                        Visibility="{Binding BackupsOpen, Converter={StaticResource BoolVis}}">
+                                <TextBlock Text="No backups yet. One is made on each day you use Basalt."
+                                           Style="{StaticResource Caption}" TextWrapping="Wrap"
+                                           Visibility="{Binding NoBackups, Converter={StaticResource BoolVis}}"
+                                           AutomationProperties.AutomationId="BackupsEmptyText"/>
+                                <ItemsControl ItemsSource="{Binding Backups}" IsTabStop="False"
+                                              AutomationProperties.AutomationId="BackupsList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Label}" Style="{StaticResource Body}"
+                                                           VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                                <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Content="Restore"
+                                                        Command="{Binding DataContext.RestoreBackupCommand,
+                                                                  RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.AutomationId="{Binding AutomationId}"
+                                                        AutomationProperties.Name="{Binding Label, StringFormat=Restore the copy from {0}}"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+
                             <!-- Same guard as RestartForUpdate: relaunching mid-sprint would
                                  drop a Sealed shield, so Delete everything waits too. -->
                             <TextBlock Text="Finish your sprint first — deleting everything restarts the app, which would end it."

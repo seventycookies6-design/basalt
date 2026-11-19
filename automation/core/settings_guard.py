@@ -144,6 +144,51 @@ def back_up() -> None:
 
     _back_up_startup_registration()
     _back_up_trial_record()
+    try:
+        _set_copies_aside()
+    except OSError:
+        # The owner's safety copies stay where they are; the run goes on.
+        pass
+
+
+# The app keeps copies beside settings.json: the save before the latest, a
+# backups folder with one file per day, and any unreadable file it moved aside.
+# A guarded run writes test data into all three. They are the owner's safety
+# net, so the owner's are set aside for the run and the run's own are removed
+# after it. Otherwise a settings.json that later went unreadable on this PC
+# would be "restored" from a test's sample data.
+def _copies_aside_path() -> Path:
+    return SETTINGS_PATH.with_name("copies.pre-tests")
+
+
+def _copies() -> list[Path]:
+    parent = SETTINGS_PATH.parent
+    found = [parent / (SETTINGS_PATH.name + ".bak"), parent / "backups"]
+    found += sorted(parent.glob(SETTINGS_PATH.name + ".corrupt-*"))
+    return [path for path in found if path.exists()]
+
+
+def _set_copies_aside() -> None:
+    aside = _copies_aside_path()
+    if aside.exists():
+        return  # An interrupted run's: the owner's originals are already in it.
+    aside.mkdir(parents=True)
+    for path in _copies():
+        shutil.move(str(path), str(aside / path.name))
+
+
+def _put_copies_back() -> None:
+    aside = _copies_aside_path()
+    if not aside.exists():
+        return
+    for path in _copies():
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)
+    for path in list(aside.iterdir()):
+        shutil.move(str(path), str(SETTINGS_PATH.parent / path.name))
+    aside.rmdir()
 
 
 def _back_up_registry_value(subkey: str, name: str, backup_path: Path) -> None:
@@ -328,6 +373,10 @@ def restore() -> None:
             if file_matches and registry_matches:
                 for path in pending:
                     path.unlink()
+                try:
+                    _put_copies_back()
+                except OSError:
+                    pass  # Retained in copies.pre-tests; the next guarded run finishes the job.
                 return
         except OSError as exc:
             last_error = exc

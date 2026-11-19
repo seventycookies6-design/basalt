@@ -7,7 +7,7 @@ Read this first when resuming. Then `git log --oneline origin/main..HEAD`.
 
 ## Current phase
 
-**Phase 1 (audit) re-running lean; Phase 2 research 6 of 7 files in; Phase 3 next.**
+**Phase 4 (build).** Phases 1 to 3 are written and committed: `01-current-features.md`, `02-competitors.md`, `03-plan.md`. Work down `03-plan.md` in its order.
 
 ## Accounts (from `orchestrator_capabilities`, 2026-11-18)
 
@@ -32,37 +32,35 @@ No usage data (windows / leftPercent / resetsAt) came back from the capabilities
 
 | Item | Commit |
 | --- | --- |
-| Worktree + branch | — |
-| Adopt redesign as base | 857f9b3 |
+| Worktree + branch; adopt redesign as base | 857f9b3 |
+| Phase 2 research files (8) | bcaf90d, c55afbd, d12daa1 |
+| Phase 1 audit: `01-current-features.md` + `audit/*.md` | 0214e37 |
+| Phase 3 plan: `03-plan.md` | 658593d |
+| Phase 2 doc: `02-competitors.md` | a64f24a |
+| Plan item 1: text fields (Field style) | 8c3b3b7 |
+| Plan items 2, 3: first-run Enter; Windows names the app Basalt | 5440afd |
+| Tools: `vm-check.sh`, walkthrough keyboard step | cc58bac |
+
+Verified in the VM after items 1 to 3: build clean, fast tests **1901 passed**, click-through of first run (keyboard), setup panel, Plans editors and lock screen all pass; custom length reads "37".
 
 ## In progress
 
-- Baseline verified on main + redesign (857f9b3): VM `dotnet build -c Release` 0 warnings / 0 errors; Linux compile check clean; fast tests in the VM **1892 passed, 15 skipped, 223 deselected** (68 s). Layout captures (52 images) and a 9-step click-through (`OVERHAUL/tools/walkthrough.py`) ran: every flow worked; runtime defects seen are listed below.
-- **Keenan hit its 5-hour limit at about 10:22 CST on 2026-11-18** (reset 13:00 CST). The first audit workflow (`wf_4942189d-d16`, 7 readers at xhigh) died with nothing written: 2.07M tokens lost. Three research children died with it.
-- **Audit, second attempt (Keenan):** workflow `wf_cd664da4-c24` (task `whk4fp54w`), 6 readers at medium effort that create `OVERHAUL/audit/<slug>.md` first and append as they go (sprint-core, blocking, plans-history, settings-licensing-lifecycle, shell-design-system, server-site-release), then one synthesis agent that confirms high-severity claims and writes `OVERHAUL/01-current-features.md`. If it dies again, the audit files on disk are the recovery point: re-run only the missing slugs.
-- **Research:** `cold-turkey.md`, `focusme.md`, `freedom.md`, `focus-to-do.md`, `windows-focus-sessions.md`, `user-voice.md` complete and committed (bcaf90d). `forest.md` still being written by its child thread (suffix `e15e440c-...`, auto-resumed after the reset).
+- **Lead (this worktree): plan item 4, settings can never silently reset.** Design: `settings.json.bak` (last good, via File.Replace, only when the current file is known good), one verified backup per day in `%APPDATA%\FlowShield\backups\` (7 kept), Load() falls back to .bak then backups newest first and records `LastLoad` for a notice card on Today, Reset() also clears .bak and backups, Delete everything also removes `.corrupt-*` and the startup registry value, Settings > Your data gets "Restore a backup". Tests through ModelProbe (add `Services/SettingsService.cs` to the probe). UI test `test_tier4_adversarial.py::test_a_corrupt_settings_file_does_not_brick_the_app` may need its expectation checked.
+- **Three sub-agents (Keenan, workflow) in their own worktrees, to be reviewed and cherry-picked in:**
 
-### Runtime defects seen in the VM (baseline, before any change)
+| Worktree | Branch | Plan items | Files it owns |
+| --- | --- | --- | --- |
+| `/home/miles/flowshield-ov-blocking` | `overhaul/wip-blocking` | 5, 15, 16, 19, 25 | `Services/AppBlockerService.cs`, `Services/AppCatalog.cs`, `Models/AppPicker.cs`, `Models/WebsiteTitleMatch.cs`, `Models/StoppedApps.cs`, `ViewModels/BlockedAppsViewModel.cs`, `Views/BlockedAppsView.xaml`, new game-library models |
+| `/home/miles/flowshield-ov-history` | `overhaul/wip-history` | 6, 26 | `Models/DailyGoal.cs`, `Models/HistoryStats.cs`, `ViewModels/HistoryViewModel.cs`, `Views/HistoryView.xaml(.cs)` |
+| `/home/miles/flowshield-ov-licence` | `overhaul/wip-licence` | 10, 11 | `Services/LicenseService.cs`, licence parts of `SettingsViewModel.cs` / `SettingsView.xaml`, lock screen in `MainWindow.xaml` / `MainViewModel.cs`, `Server/*.js`, `Website/checkout.js` |
 
-1. Text fields (Style `Field`, `Styles/Theme.xaml:769`) render taller than their padding implies; the placeholder sits higher than typed text. The 40 px custom-minutes field in `Views/SetupPanel.xaml:119` clips typed digits to a sliver.
-2. Windows attributes Basalt's notifications to "FlowShield" (old name).
-3. 12-hour times on Today, 24-hour on Plans and History.
-4. Copy: terms gate says "block list"; template editor says "Active profile".
-5. Blocklist editor: empty Name box beside Rename/Duplicate/Delete; opens scrolled with its header clipped.
-6. Price strings say $4.99 (decision #442 is $14.99).
-7. To check: whether Enter on first-run step 1 skips setup (Skip setup showed the focus ring in the offscreen capture); `settings.json.corrupt-*` files in the VM's AppData.
-
-## Active child tasks
-
-| Thread suffix | Scope | State |
-| --- | --- | --- |
-| `e15e440c-4d6c-4021-b11a-5926b064f428` (thread id prefix `thread:delegated-task:command%3Amcp%3A70e859c3-bc48-4b3d-9594-260203e09de1%3Adelegate-task%3A`) | `OVERHAUL/research/forest.md` | running on `claudeAgent` |
+Merge each back with `git cherry-pick` (or `git merge --no-ff`) into `overhaul/competitive-pass`, run `OVERHAUL/tools/vm-check.sh`, then `git worktree remove` the sub-worktree and delete its branch.
 
 ## Next 3 items
 
-1. `OVERHAUL/01-current-features.md` from the audit + VM run.
-2. `OVERHAUL/02-competitors.md` from the research files in `OVERHAUL/research/`.
-3. `OVERHAUL/03-plan.md`.
+1. Finish item 4; review and merge the three sub-agent branches; VM fast tests and click-through.
+2. Items 7, 8 (open-apps question and cycles; monotonic sprint time), then 9 (price: cherry-pick PR #443's commits from `origin/feat/442-early-adopter-price` and resolve against the redesign), 12, 13, 14, 17, 18.
+3. Items 22, 24, 23 (Sealed exit, on-screen band, mini timer), then 20, 21 (time format, copy pass) once the other branches are merged.
 
 ## Gotchas
 
@@ -70,5 +68,6 @@ No usage data (windows / leftPercent / resetsAt) came back from the capabilities
 - The fast tests cannot run on Linux as-is (`conftest.py` imports pywinauto). Run them in the VM.
 - **Usage:** one Keenan 5-hour window does not cover 7 xhigh readers plus 7 research children plus this thread. Run sub-agents at medium/high effort, cap parallel fan-out near 6, and make every agent write its file early and append, so a limit hit loses minutes, not the run.
 - **The VM dies when this thread is paused** (qemu was a child of the session). Start it detached: `setsid -f bash -c 'basalt-vm start'`. Check `basalt-vm status` after any resume.
+- Local test runner on Linux: `~/.venv-basalt-overhaul/bin/python -m pytest <files> --noconftest -q -p no:cacheprovider` from `automation/` (static tests only; probe and UI tests need the VM).
 - UI and Stripe tiers are one at a time per machine; the VM is the machine for UI.
 - Children share this worktree. Never give two children overlapping files; research children write one file each and do not commit.

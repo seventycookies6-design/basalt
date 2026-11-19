@@ -24,6 +24,8 @@ internal static class Commands
         return cmd switch
         {
             "ping" => new JsonObject { ["ok"] = true },
+            "settings-store" => SettingsStore(request),
+            "settings-recovery-copy" => SettingsRecoveryText(request),
             "adaptive-columns" => AdaptiveColumnsLayout(request),
             "ring-size" => RingSize(request),
             "update-policy" => UpdateRules(request),
@@ -816,5 +818,166 @@ internal static class Commands
             TimeSpan.Parse((string?)request["sleep_start"] ?? "22:30", CultureInfo.InvariantCulture),
             TimeSpan.Parse((string?)request["sleep_end"] ?? "06:30", CultureInfo.InvariantCulture));
         return line is { } l ? new JsonObject { ["when"] = l.When, ["what"] = l.What } : new JsonObject { ["none"] = true };
+    }
+
+    // ---- the settings store (overhaul item 4) ----
+
+    /// <summary>
+    /// Runs a list of steps against a real SettingsService in a temp folder
+    /// and reports what each one saw. MomentumScore is the marker: a test
+    /// saves 1, 2, 3 and asks which one came back.
+    /// </summary>
+    private static JsonNode SettingsStore(JsonObject request)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "basalt-probe-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var seen = new JsonArray();
+        try
+        {
+            var service = new SettingsService(dir);
+            var settings = new AppSettings();
+            foreach (var node in request["steps"]!.AsArray())
+            {
+                var step = node!.AsObject();
+                var what = (string)step["do"]!;
+                var result = new JsonObject { ["do"] = what };
+                switch (what)
+                {
+                    case "save":
+                        settings.MomentumScore = (double)step["momentum"]!;
+                        service.Save(settings);
+                        break;
+                    case "reopen":
+                        // A new process: a new service over the same folder.
+                        service = new SettingsService(dir);
+                        settings = service.Load();
+                        result["outcome"] = service.LastLoad.Outcome.ToString();
+                        result["momentum"] = settings.MomentumScore;
+                        result["kept"] = service.LastLoad.KeptUnreadableFile is { } kept && File.Exists(kept);
+                        result["restoredWritten"] = service.LastLoad.RestoredCopyWrittenUtc is not null;
+                        result["needsNotice"] = service.LastLoad.NeedsNotice;
+                        break;
+                    case "damage":
+                    {
+                        var target = (string?)step["file"] switch
+                        {
+                            "bak" => service.LastSavePath,
+                            _ => service.SettingsPath,
+                        };
+                        Damage(target, (string)step["how"]!);
+                        break;
+                    }
+                    case "damage-backups":
+                        foreach (var file in Directory.GetFiles(service.BackupDirectory))
+                            Damage(file, (string)step["how"]!);
+                        break;
+                    case "delete":
+                        File.Delete(service.SettingsPath);
+                        break;
+                    case "age-backups":
+                    {
+                        // Pretend every daily backup was made `days` earlier, so
+                        // the next save makes a new one for "today".
+                        var days = (int)step["days"]!;
+                        foreach (var file in Directory.GetFiles(service.BackupDirectory, "settings-*.json")
+                                     .OrderBy(f => f, StringComparer.Ordinal).ToList())
+                        {
+                            var stamp = Path.GetFileNameWithoutExtension(file)["settings-".Length..];
+                            var date = DateTime.ParseExact(stamp, "yyyy-MM-dd", CultureInfo.InvariantCulture).AddDays(-days);
+                            File.Move(file, Path.Combine(service.BackupDirectory, $"settings-{date:yyyy-MM-dd}.json"), overwrite: true);
+                        }
+                        // The service only looks once per day; a new one looks again.
+                        service = new SettingsService(dir);
+                        settings = service.Load();
+                        break;
+                    }
+                    case "reset":
+                        service.Reset();
+                        break;
+                    case "purge":
+                        service.PurgeEverything();
+                        break;
+                    case "restore":
+                    {
+                        var backups = service.ListBackups();
+                        var pick = (string)step["which"]! == "last-save"
+                            ? backups.FirstOrDefault(b => b.IsLastSave)
+                            : backups.Where(b => !b.IsLastSave).OrderBy(b => b.WrittenUtc).FirstOrDefault();
+                        result["found"] = pick is not null;
+                        if (pick is not null)
+                        {
+                            result["ok"] = service.TryRestore(pick.Path, out var error);
+                            result["error"] = error;
+                        }
+                        break;
+                    }
+                    case "restore-path":
+                        result["ok"] = service.TryRestore(Path.Combine(dir, (string)step["name"]!), out var why);
+                        result["error"] = why;
+                        break;
+                    default:
+                        throw new ArgumentException($"unknown settings-store step '{what}'");
+                }
+
+                result["files"] = new JsonArray(Directory.GetFiles(dir).Select(Path.GetFileName)
+                    .OrderBy(n => n, StringComparer.Ordinal).Select(n => (JsonNode?)JsonValue.Create(n)).ToArray());
+                result["dailyBackups"] = Directory.Exists(service.BackupDirectory)
+                    ? Directory.GetFiles(service.BackupDirectory).Length
+                    : 0;
+                result["listed"] = service.ListBackups().Count;
+                seen.Add(result);
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* a temp folder; best effort */ }
+        }
+        return new JsonObject { ["steps"] = seen };
+    }
+
+    private static void Damage(string path, string how)
+    {
+        switch (how)
+        {
+            case "garbage": File.WriteAllText(path, "this is not a settings file"); break;
+            case "empty": File.WriteAllBytes(path, Array.Empty<byte>()); break;
+            case "truncate":
+            {
+                var bytes = File.ReadAllBytes(path);
+                File.WriteAllBytes(path, bytes[..(bytes.Length / 2)]);
+                break;
+            }
+            case "no-data":
+                File.WriteAllText(path, "{\"Version\":1,\"Protected\":true,\"Entropy\":\"FlowShield.v1\",\"WrittenUtc\":\"\",\"Data\":\"\"}");
+                break;
+            case "foreign":
+                // Valid envelope, bytes DPAPI cannot decrypt: another user's file.
+                File.WriteAllText(path, "{\"Version\":1,\"Protected\":true,\"Entropy\":\"FlowShield.v1\",\"WrittenUtc\":\"\",\"Data\":\""
+                    + Convert.ToBase64String(new byte[64]) + "\"}");
+                break;
+            default: throw new ArgumentException($"unknown damage '{how}'");
+        }
+    }
+
+    private static JsonNode SettingsRecoveryText(JsonObject request)
+    {
+        var now = DateTime.Parse((string)request["now"]!, CultureInfo.InvariantCulture);
+        var written = request["writtenLocal"] is { } w
+            ? DateTime.SpecifyKind(DateTime.Parse((string)w!, CultureInfo.InvariantCulture), DateTimeKind.Local).ToUniversalTime()
+            : (DateTime?)null;
+        var report = new SettingsLoadReport(
+            Enum.Parse<SettingsLoadOutcome>((string)request["outcome"]!),
+            written,
+            (bool?)request["kept"] == true ? "settings.json.corrupt-1" : null);
+        var culture = CultureInfo.GetCultureInfo((string?)request["culture"] ?? "en-US");
+        var backup = new SettingsBackup("x", written ?? now.ToUniversalTime(), (bool?)request["lastSave"] == true);
+        return new JsonObject
+        {
+            ["needsNotice"] = report.NeedsNotice,
+            ["title"] = SettingsRecoveryCopy.Title(report),
+            ["body"] = SettingsRecoveryCopy.Body(report, now, culture),
+            ["label"] = SettingsRecoveryCopy.BackupLabel(backup, now, culture),
+            ["question"] = SettingsRecoveryCopy.RestoreQuestion(backup, now, culture),
+        };
     }
 }

@@ -32,6 +32,27 @@
 
             <!-- ============================================ notices, above Now -->
             <StackPanel Grid.Row="0" Grid.ColumnSpan="3">
+                <!-- The settings file could not be read. Says what Basalt did
+                     about it and what is missing, and stays until OK. -->
+                <ContentControl Style="{StaticResource CardTinted}" Padding="20" Margin="0,0,0,24"
+                                Visibility="{Binding RecoveryNoticeVisible, Converter={StaticResource BoolVis}}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding RecoveryNoticeTitle}" Style="{StaticResource H2}" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="RecoveryNoticeTitle"/>
+                        <TextBlock Text="{Binding RecoveryNoticeText}" Style="{StaticResource Body}" TextWrapping="Wrap"
+                                   Margin="0,8,0,0"
+                                   AutomationProperties.AutomationId="RecoveryNoticeText"/>
+                        <StackPanel Orientation="Horizontal" Margin="-12,12,0,0">
+                            <Button Content="OK" Style="{StaticResource BtnQuiet}"
+                                    Command="{Binding DismissRecoveryNoticeCommand}"
+                                    AutomationProperties.AutomationId="RecoveryNoticeDismiss"/>
+                            <Button Content="Open the data folder" Style="{StaticResource BtnQuiet}"
+                                    Command="{Binding ShowDataFolderCommand}"
+                                    AutomationProperties.AutomationId="RecoveryNoticeFolder"/>
+                        </StackPanel>
+                    </StackPanel>
+                </ContentControl>
+
                 <ContentControl Style="{StaticResource CardTinted}" Padding="20" Margin="0,0,0,24"
                                 Visibility="{Binding WhatsNewVisible, Converter={StaticResource BoolVis}}">
                     <StackPanel>

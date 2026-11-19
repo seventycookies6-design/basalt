@@ -889,6 +889,14 @@ public class AppSettings
     public bool HasAccessAt(DateTime nowUtc) => IsPro || IsTrialActiveAt(nowUtc);
 
     /// <summary>Deep-copy used by the settings service to snapshot before writes.</summary>
+    /// <summary>
+    /// A settings recovery the customer has not acknowledged yet: set at
+    /// startup when the settings file could not be read, cleared by OK on
+    /// Today's notice. Kept in the file so a launch straight to the tray
+    /// cannot swallow it.
+    /// </summary>
+    public SettingsLoadReport? RecoveryNotice { get; set; }
+
     public AppSettings Clone()
     {
         var json = System.Text.Json.JsonSerializer.Serialize(this);

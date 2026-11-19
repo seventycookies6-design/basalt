@@ -156,7 +156,7 @@ class TestSettingsReadRacesTheAtomicWrite:
     def test_the_writer_still_replaces_atomically(self):
         service = (Path(DESKTOP_DIR) / "Services" / "SettingsService.cs").read_text(
             encoding="utf-8")
-        assert "File.Replace(temp, SettingsPath, null)" in service, (
+        assert "File.Replace(temp, SettingsPath, " in service and "File.WriteAllText(SettingsPath" not in service, (
             "settings must still be written atomically; the reader's retry is "
             "not a licence to write in place"
         )
@@ -345,3 +345,58 @@ class TestTheSuiteLeavesTheOwnersTrialAlone:
         guard.back_up()
         guard.restore()
         assert fake.values[self.key(guard)] == ("owner's", fake.REG_SZ)
+
+
+# ============ a bad read reset the whole app in silence (overhaul item 4)
+
+class TestABadReadIsNeverSilent:
+    """
+    The behaviour is proved in tier 1 against the real SettingsService. These
+    pin the wiring around it, each of which failed or did not exist before:
+    the notice on Today, the restart that must not save or lose the app, and
+    Delete everything taking the copies with it.
+    """
+
+    @staticmethod
+    def read(*parts) -> str:
+        return (Path(DESKTOP_DIR).joinpath(*parts)).read_text(encoding="utf-8")
+
+    def test_the_load_report_reaches_the_customer(self):
+        main = self.read("ViewModels", "MainViewModel.cs")
+        assert "if (settingsService.LastLoad.NeedsNotice) Settings.RecoveryNotice = settingsService.LastLoad;" in main
+        today = self.read("Views", "TodayView.xaml")
+        for automation_id in ("RecoveryNoticeTitle", "RecoveryNoticeText", "RecoveryNoticeDismiss"):
+            assert f'AutomationProperties.AutomationId="{automation_id}"' in today
+        vm = self.read("ViewModels", "TodayViewModel.cs")
+        dismiss = vm.split("DismissRecoveryNoticeCommand = new RelayCommand(")[1].split("});")[0]
+        assert "S.RecoveryNotice = null;" in dismiss and "_main.SaveSettings();" in dismiss, \
+            "the notice stays, across launches, until it is acknowledged"
+
+    def test_the_file_is_flushed_and_a_bad_file_never_displaces_a_good_copy(self):
+        service = self.read("Services", "SettingsService.cs")
+        save = service.split("public void Save(AppSettings settings)")[1].split("\n    }")[0]
+        assert "Flush(flushToDisk: true)" in save
+        assert "File.Replace(temp, SettingsPath, _diskFileKnownGood ? LastSavePath : null);" in save
+        assert "if (_frozenUntilRestart) return;" in save, "a restore must not be overwritten by stale memory"
+
+    def test_restoring_restarts_without_saving_and_the_new_copy_waits_its_turn(self):
+        main = self.read("ViewModels", "MainViewModel.cs")
+        restart = main.split("public void RestartAfterRestore()")[1].split("\n    }")[0]
+        assert "SkipSaveOnExit = true;" in restart and "Program.RestartedFlag" in restart
+        program = self.read("Program.cs")
+        waited = program.split("var instance = SingleInstance.TryAcquire();")[1].split("using var instanceLease")[0]
+        assert "RestartedFlag" in waited, "without the wait the new copy defers to the closing one and Basalt is gone"
+
+    def test_a_restore_waits_for_a_running_sprint_and_asks_first(self):
+        settings = self.read("ViewModels", "SettingsViewModel.cs")
+        restore = settings.split("private void RestoreBackup(object? parameter)")[1].split("\n    }")[0]
+        assert restore.index("_main.IsSprintRunning") < restore.index("TryRestore"), \
+            "restarting mid-sprint would drop a shield, a Sealed one included"
+        assert restore.index("ConfirmDeleteDialog.Ask") < restore.index("TryRestore")
+
+    def test_delete_everything_takes_backups_bad_files_and_the_startup_entry(self):
+        privacy = self.read("Services", "DataPrivacyService.cs")
+        delete = privacy.split("public static async Task DeleteEverythingAsync(")[1]
+        assert "settingsService.PurgeEverything();" in delete
+        assert "StartupEntry.Set(false);" in delete
+        assert "settingsService.Reset();" not in delete, "Reset alone leaves the quarantined copies behind"
