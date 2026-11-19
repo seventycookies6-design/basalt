@@ -12,8 +12,57 @@ internal static partial class Commands
         "blocklist-edited" => BlocklistEdited(request),
         "picker-typed-name" => PickerTypedName(request),
         "picker-notice" => PickerNotice(request),
+        "close-attempt" => CloseAttemptRule(request),
+        "stopped-apps-honest" => StoppedAppsHonest(request),
         _ => null,
     };
+
+    /// <summary>
+    /// {"tries": [{"denied", "running"}...]} -> the verdict of each try at closing one app, in order,
+    /// carrying "already reported" and the count of unconfirmed tries forward as the blocker does.
+    /// </summary>
+    private static JsonNode CloseAttemptRule(JsonObject request)
+    {
+        var verdicts = new JsonArray();
+        var reported = false;
+        var attempts = 0;
+        foreach (var step in request["tries"]!.AsArray())
+        {
+            attempts++;
+            var verdict = CloseAttempt.Decide((bool)step!["denied"]!, (bool)step["running"]!, attempts, reported);
+            if (verdict == CloseVerdict.CouldNotClose) reported = true;
+            if (verdict != CloseVerdict.Wait) attempts = 0;
+            verdicts.Add(verdict.ToString());
+        }
+        return new JsonObject
+        {
+            ["verdicts"] = verdicts,
+            ["message"] = CloseAttempt.Message((string?)request["app"] ?? "Steam"),
+        };
+    }
+
+    /// <summary>
+    /// {"steps": [{"app", "closed": bool} | {"app", "couldNotClose": true}]} -> the summary card's list,
+    /// and how many closed counts were taken back.
+    /// </summary>
+    private static JsonNode StoppedAppsHonest(JsonObject request)
+    {
+        var stopped = new StoppedApps();
+        var takenBack = 0;
+        foreach (var step in request["steps"]!.AsArray())
+        {
+            var app = (string?)step!["app"];
+            if (step["couldNotClose"] is { } failed && (bool)failed)
+            {
+                if (stopped.RecordCouldNotClose(app)) takenBack++;
+            }
+            else stopped.Record(app, (bool)step["closed"]!);
+        }
+        return new JsonObject
+        {
+            ["any"] = stopped.Any, ["title"] = stopped.Title, ["text"] = stopped.Text, ["takenBack"] = takenBack,
+        };
+    }
 
     /// <summary>The blocker's never-close names the probe knows, standing in for AppBlockerService.CriticalProcesses.</summary>
     private static bool ProbeIsProtected(JsonObject request, string name) =>

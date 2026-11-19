@@ -13,10 +13,23 @@ public enum BlockOutcome
     /// <summary>Firm and above: asked to close, with a grace period before the kill.</summary>
     Closing,
 
-    /// <summary>Gone — it closed itself, or the grace period ran out, or hard kill.</summary>
+    /// <summary>Gone: its processes were closed and are no longer running.</summary>
     Closed,
+
+    /// <summary>
+    /// Still running after Basalt tried to close it (overhaul item 5), which
+    /// is what happens to an app running as administrator: Basalt never asks
+    /// for the rights that closing it would take. Reported once per app per
+    /// sprint; the shield keeps trying without saying so again.
+    /// </summary>
+    CouldNotClose,
 }
 
+/// <param name="Terminated">
+/// The shield moved to close the app rather than only noting it. Whether it
+/// went is <paramref name="Outcome"/>: <see cref="BlockOutcome.CouldNotClose"/>
+/// follows a close that did not work.
+/// </param>
 public record BlockEvent(
     BlockedApp App,
     string ProcessName,
@@ -125,6 +138,24 @@ public class AppBlockerService : IDisposable
     /// </summary>
     private readonly Dictionary<string, DateTime> _closingAt =
         new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Apps already reported as "could not be closed" since enforcement
+    /// began (overhaul item 5). An app running as administrator survives
+    /// every close, and Basalt used to announce "closed by the shield" about
+    /// it every twelve seconds; now it is said once, and the retries are
+    /// silent. Not forgotten when the app goes away: once per sprint.
+    /// </summary>
+    private readonly HashSet<string> _couldNotClose = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Apps whose close went through without an error but which were still
+    /// running a moment later. They are looked at again next sweep, and only
+    /// reported as closed once they are gone.
+    /// </summary>
+    private readonly Dictionary<string, PendingExit> _awaitingExit = new(StringComparer.OrdinalIgnoreCase);
+
+    private sealed record PendingExit(BlockedApp App, ShieldLevel Shield, bool Counts, int Attempts);
 
     public event EventHandler<BlockEvent>? Blocked;
 
@@ -280,6 +311,8 @@ public class AppBlockerService : IDisposable
             ActiveShield = shield;
             _present.Clear();
             _closingAt.Clear();
+            _couldNotClose.Clear();
+            _awaitingExit.Clear();
         }
         Log.Info($"blocker enforcing at shield {shield}");
     }
@@ -291,6 +324,8 @@ public class AppBlockerService : IDisposable
             IsEnforcing = false;
             _present.Clear();
             _closingAt.Clear();
+            _couldNotClose.Clear();
+            _awaitingExit.Clear();
         }
         Log.Info("blocker stood down");
     }
@@ -356,6 +391,8 @@ public class AppBlockerService : IDisposable
             {
                 _present.Clear();
                 _closingAt.Clear();
+                _couldNotClose.Clear();
+                _awaitingExit.Clear();
             }
             return;
         }
@@ -381,6 +418,7 @@ public class AppBlockerService : IDisposable
             {
                 _present.Clear();
                 _closingAt.Clear();
+                _awaitingExit.Clear();
             }
             // A profile of websites only still gets its notice during a sprint.
             if (enforcing && sites.Count > 0) ReportForeground(targets, sites, reportApps: false);
@@ -453,9 +491,14 @@ public class AppBlockerService : IDisposable
 
                 if (!terminate)
                 {
-                    // Soft notes it and leaves it alone.
-                    Log.Info($"nudged blocked app {key} at shield {shield}");
-                    if (firstSighting) Report(app, processes, shield, BlockOutcome.Noted, counts: true);
+                    // Soft notes it and leaves it alone. Logged when it appears,
+                    // not on every sweep it is still there: that was a line
+                    // every two seconds per open app (overhaul item 5).
+                    if (firstSighting)
+                    {
+                        Log.Info($"nudged blocked app {key} at shield {shield}");
+                        Report(app, processes, shield, BlockOutcome.Noted, counts: true);
+                    }
                     continue;
                 }
 
@@ -464,14 +507,18 @@ public class AppBlockerService : IDisposable
                     // Hard kill is instant by design: someone who turned it on
                     // asked for no way round it, and ten seconds is a way round it.
                     if (!StillEnforcing()) break;
-                    KillAll(processes, shield);
-                    if (firstSighting) Report(app, processes, shield, BlockOutcome.Closed, counts: true);
+                    CloseNow(key, app, processes, shield, counts: firstSighting, alwaysReportClosed: false);
                     continue;
                 }
 
                 DateTime deadline;
                 bool alreadyClosing;
-                lock (_gate) alreadyClosing = _closingAt.TryGetValue(key, out deadline);
+                bool quiet;     // already said it cannot be closed; retry without repeating it
+                lock (_gate)
+                {
+                    alreadyClosing = _closingAt.TryGetValue(key, out deadline);
+                    quiet = _couldNotClose.Contains(key);
+                }
 
                 if (!alreadyClosing)
                 {
@@ -486,17 +533,18 @@ public class AppBlockerService : IDisposable
                     {
                         try
                         {
-                            if (process.CloseMainWindow() || PackagedWindows.CloseFramesOf(process.Id))
+                            if ((process.CloseMainWindow() || PackagedWindows.CloseFramesOf(process.Id)) && !quiet)
                                 Log.Info($"asked {process.ProcessName} (pid {process.Id}) to close");
                         }
                         catch (Exception ex)
                         {
-                            Log.Warn($"could not ask pid {Safe(() => process.Id)} to close: {ex.Message}");
+                            if (!quiet) Log.Warn($"could not ask pid {Safe(() => process.Id)} to close: {ex.Message}");
                         }
                     }
 
                     lock (_gate) _closingAt[key] = now + GracefulClose.Grace;
-                    Log.Info($"{key} blocked at shield {shield}; closing in {GracefulClose.Grace.TotalSeconds:0} s");
+                    if (!quiet)
+                        Log.Info($"{key} blocked at shield {shield}; closing in {GracefulClose.Grace.TotalSeconds:0} s");
 
                     // Counted here rather than at the kill: the distraction
                     // happened when the app appeared, and an app that takes the
@@ -508,10 +556,11 @@ public class AppBlockerService : IDisposable
                 if (now < deadline) continue;   // still saving; leave it alone
 
                 if (!StillEnforcing()) break;
-                KillAll(processes, shield);
-                lock (_gate) _closingAt.Remove(key);
                 // Not counted again: the sighting was counted when it was warned.
-                Report(app, processes, shield, BlockOutcome.Closed, counts: false);
+                // The deadline is dropped only once the close is settled; an
+                // app that is slow to go is looked at again next sweep.
+                if (CloseNow(key, app, processes, shield, counts: false, alwaysReportClosed: true))
+                    lock (_gate) _closingAt.Remove(key);
             }
 
             // Entries with nothing running any more are forgotten, so reopening
@@ -523,6 +572,18 @@ public class AppBlockerService : IDisposable
                 foreach (var gone in _closingAt.Keys.Where(k => !running.ContainsKey(k)).ToList())
                     _closingAt.Remove(gone);
             }
+
+            // An app that was slow to go after its close and has gone now.
+            List<PendingExit> gonePending;
+            lock (_gate)
+            {
+                gonePending = _awaitingExit.Where(p => !running.ContainsKey(p.Key)).Select(p => p.Value).ToList();
+                foreach (var gone in _awaitingExit.Keys.Where(k => !running.ContainsKey(k)).ToList())
+                    _awaitingExit.Remove(gone);
+            }
+            foreach (var pending in gonePending)
+                if (StillEnforcing())
+                    Report(pending.App, new List<Process>(), pending.Shield, BlockOutcome.Closed, pending.Counts);
         }
         finally
         {
@@ -623,22 +684,110 @@ public class AppBlockerService : IDisposable
         }
     }
 
-    private void KillAll(List<Process> processes, ShieldLevel shield)
+    /// <summary>
+    /// Closes an app's processes and reports what happened, truthfully
+    /// (overhaul item 5): "closed" only once they are gone, "could not be
+    /// closed" once per sprint when they are not, and nothing at all on the
+    /// quiet retries after that. Returns false while the answer is still open,
+    /// which is an app whose close went through but which has not gone yet.
+    /// <paramref name="alwaysReportClosed"/> is the follow-up to a warning,
+    /// which says "closed" even though the sighting is not counted again.
+    /// </summary>
+    private bool CloseNow(string key, BlockedApp app, List<Process> processes, ShieldLevel shield,
+                          bool counts, bool alwaysReportClosed)
     {
+        bool alreadyReported;
+        PendingExit? pending;
+        lock (_gate)
+        {
+            alreadyReported = _couldNotClose.Contains(key);
+            _awaitingExit.TryGetValue(key, out pending);
+        }
+        counts |= pending?.Counts ?? false;
+        var attempts = (pending?.Attempts ?? 0) + 1;
+
+        var (denied, stillRunning) = KillAll(processes, shield, quiet: alreadyReported);
+
+        switch (CloseAttempt.Decide(denied, stillRunning, attempts, alreadyReported))
+        {
+            case CloseVerdict.Closed:
+                lock (_gate) _awaitingExit.Remove(key);
+                if (counts || alwaysReportClosed || pending is not null)
+                    Report(app, processes, shield, BlockOutcome.Closed, counts);
+                return true;
+
+            case CloseVerdict.Wait:
+                lock (_gate) _awaitingExit[key] = new PendingExit(app, shield, counts, attempts);
+                return false;
+
+            case CloseVerdict.CouldNotClose:
+                lock (_gate)
+                {
+                    _awaitingExit.Remove(key);
+                    _couldNotClose.Add(key);
+                }
+                Log.Warn($"could not close {key} at shield {shield}; it may be running as administrator. "
+                         + "Said once; retrying quietly.");
+                Report(app, processes, shield, BlockOutcome.CouldNotClose, counts);
+                return true;
+
+            default:    // KeepTrying: already said, so say nothing
+                lock (_gate) _awaitingExit.Remove(key);
+                return true;
+        }
+    }
+
+    /// <summary>How long a sweep waits for processes it has just closed to be gone.</summary>
+    private static readonly TimeSpan ExitWait = TimeSpan.FromMilliseconds(400);
+
+    /// <summary>
+    /// Ends each process. Denied is true when Windows refused one that is
+    /// still running (access denied on an elevated process is the routine
+    /// case); StillRunning when any is left after a short wait.
+    /// </summary>
+    private static (bool Denied, bool StillRunning) KillAll(List<Process> processes, ShieldLevel shield, bool quiet)
+    {
+        var denied = false;
+        var refused = new HashSet<Process>();
         foreach (var process in processes)
         {
             try
             {
                 if (process.HasExited) continue;
                 process.Kill(entireProcessTree: false);
-                Log.Info($"terminated blocked process {process.ProcessName} (pid {process.Id}) at shield {shield}");
+                if (!quiet)
+                    Log.Info($"terminated blocked process {process.ProcessName} (pid {process.Id}) at shield {shield}");
             }
             catch (Exception ex)
             {
-                // Access denied on an elevated process is routine — log and move on.
-                Log.Warn($"could not close pid {Safe(() => process.Id)}: {ex.Message}");
+                refused.Add(process);
+                if (!quiet) Log.Warn($"could not close pid {Safe(() => process.Id)}: {ex.Message}");
             }
         }
+
+        var stillRunning = false;
+        var until = DateTime.UtcNow + ExitWait;
+        foreach (var process in processes)
+        {
+            var gone = false;
+            try
+            {
+                if (!refused.Contains(process))
+                {
+                    var left = until - DateTime.UtcNow;
+                    if (left > TimeSpan.Zero) process.WaitForExit((int)left.TotalMilliseconds);
+                }
+                gone = process.HasExited;
+            }
+            catch
+            {
+                // Not allowed to ask whether it has gone: then it has not been closed by us.
+            }
+            if (gone) continue;
+            stillRunning = true;
+            if (refused.Contains(process)) denied = true;
+        }
+        return (denied, stillRunning);
     }
 
     private void Report(BlockedApp app, List<Process> processes, ShieldLevel shield,
@@ -651,7 +800,7 @@ public class AppBlockerService : IDisposable
         // on the dispatcher rather than from this thread.
         Blocked?.Invoke(this, new BlockEvent(
             app, name, app.DisplayName, shield,
-            Terminated: outcome != BlockOutcome.Noted,
+            Terminated: outcome != BlockOutcome.Noted,   // moved to close it; Outcome says whether it went
             AtUtc: DateTime.UtcNow,
             Outcome: outcome,
             CountsAsDistraction: counts));

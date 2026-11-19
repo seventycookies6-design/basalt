@@ -2512,6 +2512,16 @@ public class TodayViewModel : ViewModelBase
         Raise(nameof(SprintBlocksText));
     }
 
+    /// <summary>
+    /// A blocked app that is still running after the shield tried to close it
+    /// (overhaul item 5): takes back the "closed" it was counted as.
+    /// </summary>
+    public void RecordCouldNotClose(string name)
+    {
+        if (!IsRunning) return;
+        if (_stoppedThisSprint.RecordCouldNotClose(name) && _closedThisSprint > 0) _closedThisSprint--;
+    }
+
     /// <summary>The local day the stats on Today were last worked out for.</summary>
     private DateTime _statsDay;
 

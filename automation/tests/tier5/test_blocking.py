@@ -758,3 +758,71 @@ class TestThePickerNeverGivesAFalseReason:
         assert terminals <= critical, terminals - critical
         assert {"code", "python"} <= tools
 
+
+class TestTheShieldOnlySaysClosedWhenItIs:
+    """
+    Overhaul item 5. KillAll swallowed "access denied" on an app running as
+    administrator and the sweep went on to Report(... Closed ...), so every
+    twelve seconds Basalt said "closed by the shield" about an app that was
+    still open, and the summary listed it as closed. The verdict is the pure
+    rule tier 1 runs; this pins that the blocker asks it and obeys it.
+    """
+
+    BLOCKER = (Path(DESKTOP_DIR) / "Services" / "AppBlockerService.cs").read_text(encoding="utf-8")
+    MAIN_VM = (Path(DESKTOP_DIR) / "ViewModels" / "MainViewModel.cs").read_text(encoding="utf-8")
+    TODAY_VM = (Path(DESKTOP_DIR) / "ViewModels" / "TodayViewModel.cs").read_text(encoding="utf-8")
+
+    def tick(self) -> str:
+        return self.BLOCKER.split("private void Tick()", 1)[1].split("\n    [DllImport", 1)[0]
+
+    def close_now(self) -> str:
+        return self.BLOCKER.split("private bool CloseNow(", 1)[1].split("\n    }", 1)[0]
+
+    def test_the_sweep_never_reports_closed_straight_after_a_kill(self):
+        tick = self.tick()
+        assert "KillAll(" not in tick, "every close goes through CloseNow, which checks what happened"
+        assert tick.count("CloseNow(") == 2, "hard kill, and the end of the grace period"
+        closed_reports = [line.strip() for line in tick.splitlines() if "BlockOutcome.Closed" in line]
+        assert closed_reports == [
+            "Report(pending.App, new List<Process>(), pending.Shield, BlockOutcome.Closed, pending.Counts);"
+        ], "the only closed report in the sweep is for an app that has gone"
+
+    def test_the_verdict_comes_from_whether_the_processes_are_gone(self):
+        body = self.close_now()
+        assert "CloseAttempt.Decide(denied, stillRunning, attempts, alreadyReported)" in body
+        closed = body.split("case CloseVerdict.Closed:", 1)[1].split("case CloseVerdict.Wait:", 1)[0]
+        assert "BlockOutcome.Closed" in closed
+        assert body.count("BlockOutcome.Closed") == 1, "closed is reported under the Closed verdict only"
+        kill = self.BLOCKER.split("KillAll(List<Process> processes, ShieldLevel shield, bool quiet)", 1)[1].split(
+            "\n    }", 1)[0]
+        assert "gone = process.HasExited;" in kill
+        assert "refused.Add(process);" in kill, "a refused kill is remembered, not swallowed"
+
+    def test_could_not_close_is_said_once_per_sprint_and_retried_quietly(self):
+        body = self.close_now()
+        failed = body.split("case CloseVerdict.CouldNotClose:", 1)[1].split("default:", 1)[0]
+        assert "_couldNotClose.Add(key);" in failed
+        assert "BlockOutcome.CouldNotClose" in failed
+        quiet = body.split("default:", 1)[1]
+        assert "Report(" not in quiet and "Log." not in quiet
+        assert "KillAll(processes, shield, quiet: alreadyReported)" in body
+        for method in ("public void BeginEnforcing(ShieldLevel shield)", "public void StopEnforcing()"):
+            assert "_couldNotClose.Clear();" in self.BLOCKER.split(method, 1)[1].split("\n    }", 1)[0]
+        cleanup = self.tick().split("_present.IntersectWith(running.Keys);", 1)[1]
+        assert "_couldNotClose" not in cleanup, "once per sprint: not forgotten when the app goes away"
+
+    def test_the_customer_is_told_and_the_summary_is_corrected(self):
+        handler = self.MAIN_VM.split("private void OnBlocked(object? sender, BlockEvent e)", 1)[1].split(
+            "\n    }", 1)[0]
+        assert "BlockOutcome.CouldNotClose => CloseAttempt.Message(e.DisplayName)," in handler
+        assert "Today.RecordCouldNotClose(" in handler
+        record = self.TODAY_VM.split("public void RecordCouldNotClose(string name)", 1)[1].split("\n    }", 1)[0]
+        assert "_stoppedThisSprint.RecordCouldNotClose(name)" in record
+        assert "_closedThisSprint--" in record, "the saved session's apps-closed count is not inflated either"
+
+    def test_soft_logs_a_blocked_app_when_it_appears_not_every_sweep(self):
+        tick = self.tick()
+        soft = tick.split("if (!terminate)\n", 1)[1].split("continue;", 1)[0]
+        assert soft.index("if (firstSighting)") < soft.index('Log.Info($"nudged blocked app'), \
+            "the Soft line was written every two seconds for every open blocked app"
+

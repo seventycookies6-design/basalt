@@ -977,10 +977,15 @@ public class MainViewModel : ViewModelBase
                 SaveSettings();
             }
 
+            // Still running after the close (overhaul item 5): the summary must not call it closed.
+            if (e.Outcome == BlockOutcome.CouldNotClose)
+                Today.RecordCouldNotClose(string.IsNullOrWhiteSpace(e.DisplayName) ? e.ProcessName : e.DisplayName);
+
             Toast(e.Outcome switch
             {
                 BlockOutcome.Closing => GracefulClose.Warning(e.DisplayName),
                 BlockOutcome.Closed => GracefulClose.Closed(e.DisplayName),
+                BlockOutcome.CouldNotClose => CloseAttempt.Message(e.DisplayName),
                 _ => GracefulClose.Noted(e.DisplayName),
             });
 

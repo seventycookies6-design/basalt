@@ -769,7 +769,8 @@ class TestStoreAppsAreBlockedTimidly:
         source = self.BLOCKER.read_text(encoding="utf-8")
         ask = "process.CloseMainWindow() || PackagedWindows.CloseFramesOf(process.Id)"
         sweep = source.split("private void Tick", 1)[1].split("if (!graceful)", 1)[1]
-        assert sweep.index(ask) < sweep.index("KillAll(processes, shield);", sweep.index(ask))
+        # The kill is CloseNow, which also checks the app went (overhaul item 5).
+        assert sweep.index(ask) < sweep.index("CloseNow(key, app, processes, shield, counts: false", sweep.index(ask))
         soft = source.split("public int AskToClose(", 1)[1].split("\n    }", 1)[0]
         assert ask in soft
 
@@ -1036,4 +1037,81 @@ class TestThePickerTellsTheTruth:
         assert out["problem"] == problem
         assert says.lower() in out["message"].lower()
         assert "!" not in out["message"]
+
+
+class TestClosedMeansGone:
+    """
+    Overhaul item 5, on the real rule (CloseAttempt in Models/StoppedApps.cs).
+    A blocked app running as administrator refuses the close; the refusal was
+    swallowed and Basalt said "closed by the shield" about it every twelve
+    seconds, and listed it as closed in the summary.
+    """
+
+    @staticmethod
+    def verdicts(tries):
+        from core.model_probe import probe
+        return probe({"cmd": "close-attempt",
+                      "tries": [{"denied": d, "running": r} for d, r in tries]})["verdicts"]
+
+    @staticmethod
+    def summary(steps):
+        from core.model_probe import probe
+        return probe({"cmd": "stopped-apps-honest", "steps": steps})
+
+    def test_gone_is_closed(self):
+        assert self.verdicts([(False, False)]) == ["Closed"]
+
+    def test_a_refused_close_is_reported_once_and_then_retried_quietly(self):
+        tries = [(True, True)] * 6
+        assert self.verdicts(tries) == ["CouldNotClose"] + ["KeepTrying"] * 5
+
+    def test_it_is_never_called_closed_while_it_is_still_running(self):
+        for denied in (False, True):
+            assert "Closed" not in self.verdicts([(denied, True)] * 8)
+
+    def test_an_app_that_is_slow_to_go_is_waited_for_not_reported(self):
+        assert self.verdicts([(False, True), (False, False)]) == ["Wait", "Closed"]
+
+    def test_an_app_that_never_goes_is_reported_once_even_without_a_refusal(self):
+        assert self.verdicts([(False, True)] * 7) == \
+            ["Wait", "Wait", "CouldNotClose", "Wait", "Wait", "KeepTrying", "Wait"]
+
+    def test_a_later_close_that_works_is_closed(self):
+        assert self.verdicts([(True, True), (True, True), (False, False)]) == \
+            ["CouldNotClose", "KeepTrying", "Closed"]
+
+    def test_the_message_gives_the_likely_reason_and_basalts_limit(self):
+        from core.model_probe import probe
+        message = probe({"cmd": "close-attempt", "tries": [], "app": "Steam"})["message"]
+        assert message == ("Basalt could not close Steam. It may be running as administrator, "
+                           "which Basalt never does.")
+        assert "!" not in message
+
+    # ---------------------------------------------------- the summary card
+
+    def test_the_summary_lists_it_as_could_not_be_closed(self):
+        out = self.summary([{"app": "Steam", "closed": True}, {"app": "Steam", "couldNotClose": True}])
+        assert out["text"] == "Steam \u00b7 could not be closed"
+        assert out["takenBack"] == 1, "the sprint's apps-closed count follows"
+        assert out["title"] == "What Basalt caught this sprint", "nothing was stopped, so it does not say so"
+
+    def test_apps_that_did_close_keep_their_count(self):
+        out = self.summary([
+            {"app": "Discord", "closed": True},
+            {"app": "Steam", "closed": True}, {"app": "Steam", "couldNotClose": True},
+            {"app": "Discord", "closed": True},
+        ])
+        assert out["text"].splitlines() == ["Discord \u00b7 closed 2 times", "Steam \u00b7 could not be closed"]
+        assert out["title"] == "What Basalt stopped this sprint"
+
+    def test_an_app_closed_once_and_refused_once_says_both(self):
+        out = self.summary([
+            {"app": "Steam", "closed": True},
+            {"app": "Steam", "closed": True}, {"app": "Steam", "couldNotClose": True},
+        ])
+        assert out["text"] == "Steam \u00b7 closed once, could not be closed"
+
+    def test_a_refusal_with_nothing_counted_takes_nothing_back(self):
+        out = self.summary([{"app": "Steam", "couldNotClose": True}])
+        assert out["takenBack"] == 0 and out["text"] == "Steam \u00b7 could not be closed"
 
