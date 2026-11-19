@@ -551,11 +551,14 @@
                     Visibility="{Binding ActivationPromptVisible, Converter={StaticResource BoolVis}}"
                     KeyboardNavigation.TabNavigation="Cycle"
                     IsVisibleChanged="OnOverlayVisibleChanged">
-                <Border Style="{StaticResource Card}" Padding="32" MaxWidth="460"
+                <!-- Raised (E2) with first run's padding and type (overhaul
+                     item 29): it is the one thing to act on while it is up.
+                     Sentence case, no capital eyebrow. -->
+                <Border Style="{StaticResource CardRaised}" Padding="32,24" MaxWidth="460" Margin="24"
                         HorizontalAlignment="Center" VerticalAlignment="Center">
                     <StackPanel>
-                        <TextBlock Text="FROM YOUR PURCHASE" Style="{StaticResource Eyebrow}"/>
-                        <TextBlock Text="Activate this license?" Style="{StaticResource H2}" Margin="0,8,0,0"/>
+                        <TextBlock Text="From your purchase" Style="{StaticResource Caption}"/>
+                        <TextBlock Text="Activate this license?" Style="{StaticResource H1}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                         <TextBlock Text="{Binding PendingActivationKey}" FontFamily="Cascadia Mono, Consolas, monospace"
                                    Foreground="{DynamicResource Ink}" FontSize="14" Margin="0,12,0,0"
                                    AutomationProperties.AutomationId="ActivationLinkKey"/>
@@ -583,11 +586,14 @@
                     KeyboardNavigation.TabNavigation="Cycle"
                     IsVisibleChanged="OnOverlayVisibleChanged"
                     AutomationProperties.AutomationId="TermsGatePanel">
-                <Border Style="{StaticResource Card}" Padding="32,24" Width="560" MaxWidth="560" Margin="24"
+                <!-- Raised (E2), as first run and the trial-ended screen are
+                     (overhaul item 29). Sentence case, no capital eyebrow. No
+                     default button: agreeing takes a deliberate click or Tab. -->
+                <Border Style="{StaticResource CardRaised}" Padding="32,24" Width="560" MaxWidth="560" Margin="24"
                         HorizontalAlignment="Center" VerticalAlignment="Center">
                     <StackPanel>
-                        <TextBlock Text="BEFORE YOU START" Style="{StaticResource Eyebrow}"/>
-                        <TextBlock Text="Basalt closes programs" Style="{StaticResource H1}" Margin="0,8,0,0"/>
+                        <TextBlock Text="Before you start" Style="{StaticResource Caption}"/>
+                        <TextBlock Text="Basalt closes programs" Style="{StaticResource H1}" TextWrapping="Wrap" Margin="0,8,0,0"/>
 
                         <TextBlock Text="{Binding TermsDataLossWarning}" Style="{StaticResource Body}"
                                    TextWrapping="Wrap" Margin="0,16,0,0"
@@ -631,14 +637,13 @@
                  Sealed. IsHitTestVisible lets the mouse look straight through
                  it. (UI Automation's from_point still reports the toast while
                  it is up; only real input passes.) -->
-            <Border Grid.Row="1" VerticalAlignment="Bottom" HorizontalAlignment="Center"
-                    Margin="0,0,0,24" CornerRadius="{StaticResource RadiusCard}" Padding="16,12"
-                    Background="{DynamicResource Surface}" BorderBrush="{DynamicResource EdgeBright}" BorderThickness="1"
+            <!-- The E3 surface every flyout uses (Flyout: elev-3, hairline,
+                 ShadowE3). It kept the pre-redesign surface, border-strong
+                 edge and a shadow of its own until overhaul item 29. -->
+            <Border Grid.Row="1" Style="{StaticResource Flyout}" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                    Margin="0,0,0,24" Padding="16,12"
                     IsHitTestVisible="False"
                     Visibility="{Binding ToastVisible, Converter={StaticResource BoolVis}}">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="20" ShadowDepth="4" Direction="270" Opacity="0.55"/>
-                </Border.Effect>
                 <TextBlock Text="{Binding ToastText}" Style="{StaticResource Caption}" Foreground="{DynamicResource Ink}"
                            AutomationProperties.AutomationId="ToastText"/>
             </Border>

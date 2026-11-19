@@ -1545,3 +1545,55 @@ class TestPlansButtonsComeFromNamedStyles:
         xaml = (self.VIEWS / "HistoryView.xaml").read_text(encoding="utf-8")
         assert 'Height="36" Padding="14,0"' not in xaml
         assert xaml.count('Style="{StaticResource BtnCompact}"') == 3
+
+
+class TestEveryOverlayIsOnTheRedesignsSurfaces:
+    """
+    Overhaul item 29: first run and the trial-ended screen were raised cards in
+    sentence case, while the terms gate and the activation prompt kept the
+    plain card with a capital eyebrow, and the toast kept pre-redesign tokens
+    and a shadow of its own.
+    """
+
+    WINDOW = (Path(DESKTOP_DIR) / "MainWindow.xaml").read_text(encoding="utf-8-sig")
+
+    def block(self, start: str, end: str) -> str:
+        return self.WINDOW.split(start, 1)[1].split(end, 1)[0]
+
+    def overlays(self) -> dict[str, str]:
+        return {
+            "activation prompt": self.block("activation link (1.4) -->", "terms gate (legal 2.3) -->"),
+            "terms gate": self.block("terms gate (legal 2.3) -->", "<!-- toast -->"),
+        }
+
+    def test_the_gate_and_the_prompt_are_raised_cards_like_first_run(self):
+        first_run = self.block("first run (F18) -->", "activation link (1.4) -->")
+        assert 'Style="{StaticResource CardRaised}" Padding="32,24"' in first_run, "the pattern these follow"
+        for name, xaml in self.overlays().items():
+            assert 'Style="{StaticResource CardRaised}" Padding="32,24"' in xaml, name
+            assert 'Style="{StaticResource Card}"' not in xaml, name
+
+    def test_no_overlay_shouts_in_capitals(self):
+        for name, xaml in self.overlays().items():
+            assert 'Style="{StaticResource Eyebrow}"' not in xaml, name
+            for text in re.findall(r'\bText="([^"{]+)"', xaml):
+                assert text != text.upper(), (name, text)
+                assert "!" not in text, (name, text)
+
+    def test_the_terms_gate_still_has_no_default_button(self):
+        """Enter must never agree to the terms: it takes a deliberate click, or Tab and Space."""
+        gate = self.overlays()["terms gate"]
+        assert "IsDefault" not in gate
+        for auto_id in ("TermsGatePanel", "TermsDataLossText", "TermsAgreementText", "OpenTermsButton",
+                        "OpenPrivacyButton", "TermsVersionText", "AcceptTermsButton"):
+            assert f'AutomationProperties.AutomationId="{auto_id}"' in self.WINDOW, auto_id
+        for auto_id in ("ActivationLinkKey", "ConfirmActivationButton", "DismissActivationButton"):
+            assert f'AutomationProperties.AutomationId="{auto_id}"' in self.WINDOW, auto_id
+
+    def test_the_toast_is_the_e3_surface_with_no_colours_of_its_own(self):
+        toast = self.WINDOW.split("<!-- toast -->", 1)[1]
+        tag = toast.split("<Border", 1)[1].split(">", 1)[0]
+        assert 'Style="{StaticResource Flyout}"' in tag
+        assert "Background=" not in tag and "BorderBrush=" not in tag
+        assert "DropShadowEffect" not in toast, "the shadow is the style's ShadowE3"
+        assert 'AutomationProperties.AutomationId="ToastText"' in toast
