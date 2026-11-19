@@ -36,6 +36,9 @@ from core.settings_guard import clear_trial_record, launch_app_process
 # A running sprint puts the countdown in the title ("Basalt — 14:32", F19),
 # so windows are matched on the prefix rather than the exact title.
 WINDOW_TITLE_RE = rf"^{APP_WINDOW_TITLE}( .*)?$"
+# The main window's AutomationId (MainWindow.xaml). Other top-level windows of
+# the app, such as the notice band and the mini timer, have their own.
+MAIN_WINDOW_ID = "FlowShieldMainWindow"
 
 TAB_IDS = {
     "today": "Tab_Today",
@@ -265,7 +268,12 @@ class DesktopController:
                     self.app = Application(backend="uia").connect(
                         title_re=WINDOW_TITLE_RE, timeout=2
                     )
-                window = self.app.window(title_re=WINDOW_TITLE_RE, top_level_only=True)
+                # By id as well as title: the on-screen notice band and the
+                # mini timer are top-level windows of the same process whose
+                # accessible names also begin "Basalt", and a spec that matches
+                # two windows fails every later lookup while one is showing.
+                window = self.app.window(title_re=WINDOW_TITLE_RE, auto_id=MAIN_WINDOW_ID,
+                                         top_level_only=True)
                 window.wait("exists visible ready", timeout=5)
                 self.window = window
                 self._say(f"connected to window (hwnd {window.handle}, pid {self.pid})")
@@ -285,7 +293,7 @@ class DesktopController:
             return False
         try:
             for window in Desktop(backend="uia").windows(
-                title_re=WINDOW_TITLE_RE, visible_only=True
+                title_re=WINDOW_TITLE_RE, auto_id=MAIN_WINDOW_ID, visible_only=True
             ):
                 try:
                     if window.process_id() == self.pid:

@@ -622,3 +622,27 @@ class TestTheMiniTimerIsBoringlyReliable:
         title = re.search(r'\bTitle="([^"]+)"', xaml).group(1)
         assert not re.match(rf"^{APP_WINDOW_TITLE}( .*)?$", title), \
             "the UI suite finds the main window by its title, and tests hide it to the tray during a sprint"
+
+
+# ============ the driver took the notice band for the main window (overhaul, found in the click-through)
+
+class TestTheDriverFindsTheMainWindowById:
+    """
+    The on-screen notice band and the mini timer are top-level windows of the
+    same process, and their accessible names begin "Basalt". The driver's
+    window spec matched on title alone, so while a band was up every lookup
+    failed with "2 elements match". Seen in the click-through after a Firm
+    close.
+    """
+
+    def test_the_window_spec_names_the_main_window(self):
+        driver = (Path(DESKTOP_DIR).parent / "automation" / "desktop" / "app_controller.py").read_text(encoding="utf-8")
+        assert 'MAIN_WINDOW_ID = "FlowShieldMainWindow"' in driver
+        assert "title_re=WINDOW_TITLE_RE, auto_id=MAIN_WINDOW_ID," in driver
+        main = (Path(DESKTOP_DIR) / "MainWindow.xaml").read_text(encoding="utf-8")
+        assert 'AutomationProperties.AutomationId="FlowShieldMainWindow"' in main
+
+    def test_the_small_windows_have_ids_of_their_own(self):
+        for name, automation_id in (("NoticeBandWindow.xaml", "NoticeBandWindow"), ("MiniTimerWindow.xaml", "MiniTimerWindow")):
+            xaml = (Path(DESKTOP_DIR) / "Views" / name).read_text(encoding="utf-8")
+            assert f'AutomationProperties.AutomationId="{automation_id}"' in xaml, name
