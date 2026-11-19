@@ -166,6 +166,9 @@ public class FirstRunViewModel : ViewModelBase
         StartWithWindows = _main.Settings.StartWithWindows;
         Query = "";
         Step = 1;
+        // What is ticked here goes on the blocklist sprints use, and "already
+        // blocked" is read from it: not from another blocklist left open on Plans.
+        _main.BlockedApps.ShowBlocklistInUse();
         _rows.Clear();
         LoadApps(new()); // filled below once we know what's installed
         Raise(nameof(TrialLine));

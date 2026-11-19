@@ -996,3 +996,43 @@ class TestAProgramWithADottedNameIsNotCalledAWebsite:
         website = check.split("WebsiteEndings.Any(", 1)[1].split("return (TypedNameProblem.Website", 1)[0]
         assert "!(isKnownProgram?.Invoke(name) ?? false)" in website
 
+
+class TestThePageFollowsTheBlocklistInUseWhenNoneIsOpen:
+    """
+    Review of overhaul item 16. With no blocklist open the page stands for
+    the one sprints use, but choosing another on Today or by a row's radio
+    refreshed the names and left the page's apps as the old list's. The
+    welcome, opened again from Settings, then read "already blocked" off the
+    old list and added beside it; and with another blocklist left open in the
+    editor it added there, so the sprint it started blocked none of it.
+    """
+
+    VM = (Path(DESKTOP_DIR) / "ViewModels" / "BlockedAppsViewModel.cs").read_text(encoding="utf-8")
+    FIRST_RUN = (Path(DESKTOP_DIR) / "ViewModels" / "FirstRunViewModel.cs").read_text(encoding="utf-8")
+
+    def body(self, source: str, signature: str) -> str:
+        return source.split(signature, 1)[1].split("\n    }", 1)[0]
+
+    def test_choosing_a_blocklist_reloads_the_apps_unless_one_is_open(self):
+        select = self.body(self.VM, "private void SelectProfile(BlocklistProfile? profile)")
+        assert select.index("var shown = EditedProfile;") < select.index("SetActiveProfile(profile.Id)")
+        after = select.split("_main.SaveSettings();", 1)[1]
+        assert "if (ReferenceEquals(shown, EditedProfile))" in after
+        kept, changed = after.split("else", 1)
+        assert "ReloadEditedProfile();" not in kept, "the open blocklist stays the open one"
+        assert "ReloadEditedProfile();" in changed, "the page's apps follow the blocklist in use"
+
+    def test_the_reload_rebuilds_the_apps_from_the_edited_list(self):
+        reload = self.body(self.VM, "private void ReloadEditedProfile()")
+        assert "Apps.Clear();" in reload and "foreach (var app in EditedApps) Apps.Add(app);" in reload
+
+    def test_the_welcome_reads_and_adds_to_the_blocklist_in_use(self):
+        assert "public void ShowBlocklistInUse() => DoneEditing();" in self.VM
+        done = self.body(self.VM, "private void DoneEditing()")
+        assert "_editedProfile = null;" in done and "ReloadEditedProfile();" in done
+        show = self.body(self.FIRST_RUN, "public void Show()")
+        assert show.index("_main.BlockedApps.ShowBlocklistInUse();") < show.index("LoadApps(new());"), \
+            "before any row asks whether its app is already blocked"
+        assert "_main.BlockedApps.IsBlocked(entry)" in self.FIRST_RUN
+        assert "_main.BlockedApps.AddEntry(row.Entry);" in self.FIRST_RUN
+
