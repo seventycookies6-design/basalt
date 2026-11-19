@@ -1333,7 +1333,9 @@ class TestRemainingScreens434:
     def test_the_license_card_states_the_trial_once_with_one_buy(self):
         xaml = self.read("Views", "SettingsView.xaml")
         assert "TrialDaysLeft" not in xaml, "the big days-left number repeated the status line"
-        assert xaml.count('Content="Buy Basalt') == 1
+        # The label comes from Pricing.BuyLabel since #442, so the price is typed once.
+        assert xaml.count('Content="{x:Static models:Pricing.BuyLabel}"') == 1
+        assert 'Content="Buy Basalt' not in xaml
         assert xaml.count('Style="{StaticResource BtnPrimary}"') == 1, "Buy is Settings' one Primary"
         main_vm = self.read("ViewModels", "MainViewModel.cs")
         assert "private bool PageHasItsOwnBuy => IsSettingsPage || ShowLockScreen;" in main_vm
@@ -1366,7 +1368,8 @@ class TestRemainingScreens434:
 
         shown = lock + paragraph + records
         assert shown.count("Already bought it?") == 1
-        assert shown.count("$4.99") == 1, "the price once, in the paragraph"
+        assert shown.count("{Pricing.Price}") == 1, "the price once, in the paragraph"
+        assert "Pricing." not in lock and not re.search(r"\$\d", lock), "and not again in the markup"
         assert lock.count('Content="Buy Basalt') == 1
         assert 'LicenseDetailText = "";' in ended, \
             "the detail line under the key field stays empty until an activation answers"

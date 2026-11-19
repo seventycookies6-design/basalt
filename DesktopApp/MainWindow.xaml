@@ -72,7 +72,7 @@
                      one Primary), and hidden while a sprint runs. -->
                 <StackPanel x:Name="NavBottomPanel" DockPanel.Dock="Bottom">
                     <Button Style="{StaticResource BtnGhost}"
-                            Content="Buy Basalt — $4.99"
+                            Content="{x:Static models:Pricing.BuyLabel}"
                             Command="{Binding GetProCommand}"
                             AutomationProperties.AutomationId="GetProNavButton"
                             AutomationProperties.Name="Buy Basalt"
