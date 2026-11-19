@@ -1018,3 +1018,67 @@ class TestSprintClock:
         assert barely["resume_decision"] == "RecordInterrupted"
         mostly = self._reads(60, [(9000, 20)], resume={"wall": 9000, "mono": 20, "watched": 2400})
         assert mostly["resume_decision"] == "RecordCompleted"
+
+
+# ========== Sealed's wait grows with early ends (overhaul item 22b), real C#
+
+class TestSealedWaitGrows:
+    """
+    Sealed's exit was a fixed thirty seconds. It doubles with each sprint
+    ended early in the last seven days, up to five minutes, and goes back to
+    thirty seconds after a week without one.
+    """
+
+    DAY = 86400
+
+    @staticmethod
+    def _probe(request):
+        from core.model_probe import probe
+        return probe(request)
+
+    @pytest.mark.parametrize("ended_early,seconds", [
+        (0, 30), (1, 60), (2, 120), (3, 240), (4, 300), (5, 300), (50, 300), (-1, 30),
+    ])
+    def test_the_wait_doubles_and_is_capped_at_five_minutes(self, ended_early, seconds):
+        out = self._probe({"cmd": "sealed-wait", "ended_early": ended_early})
+        assert out["seconds"] == seconds
+        assert out["sealed_delay"] == seconds, "the end flow's delay is the same number"
+        assert out["cap_seconds"] == 300 and out["window_days"] == 7
+
+    @pytest.mark.parametrize("ended_early", [0, 3, 9])
+    def test_firms_wait_does_not_grow(self, ended_early):
+        assert self._probe({"cmd": "sealed-wait", "ended_early": ended_early})["firm_delay"] == 5
+
+    @pytest.mark.parametrize("ended_early", [0, 1, 4])
+    def test_short_timers_keep_the_ui_suites_wait_short(self, ended_early):
+        out = self._probe({"cmd": "sealed-wait", "ended_early": ended_early, "short": True})
+        assert out["seconds"] == 8, "--short-timers shortens the wait and stops it growing"
+
+    def test_what_counts_as_ended_early_in_the_last_week(self):
+        now = 30 * self.DAY
+        sessions = [
+            {"ended": now - 3600, "shield": "Sealed"},                        # counts
+            {"ended": now - 6 * self.DAY, "shield": "Soft"},                  # counts: any shield
+            {"ended": now - 7 * self.DAY + 60, "shield": "Firm"},             # counts: just inside
+            {"ended": now - 7 * self.DAY, "shield": "Firm"},                  # exactly a week: out
+            {"ended": now - 8 * self.DAY, "shield": "Sealed"},                # too old
+            {"ended": now - 3600, "completed": True},                         # finished
+            {"ended": now - 3600, "interrupted": True},                       # nobody chose that
+            {"ended": None},                                                  # never ended
+        ]
+        assert self._probe({"cmd": "ended-early-recently", "now": now, "sessions": sessions})["count"] == 3
+
+    def test_a_week_without_an_early_end_resets_it(self):
+        now = 30 * self.DAY
+        old = [{"ended": now - 8 * self.DAY}] * 4
+        count = self._probe({"cmd": "ended-early-recently", "now": now, "sessions": old})["count"]
+        assert count == 0
+        assert self._probe({"cmd": "sealed-wait", "ended_early": count})["seconds"] == 30
+
+    @pytest.mark.parametrize("left,text", [
+        (29.2, "You can end it in 30 s."), (1, "You can end it in 1 s."),
+        (59.5, "You can end it in 1:00."), (192, "You can end it in 3:12."),
+        (300, "You can end it in 5:00."),
+    ])
+    def test_a_long_wait_counts_down_in_minutes_and_seconds(self, left, text):
+        assert self._probe({"cmd": "sealed-wait", "ended_early": 0, "left": left})["wait_text"] == text

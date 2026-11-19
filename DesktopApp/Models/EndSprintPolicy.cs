@@ -89,6 +89,64 @@ public static class EndSprintPolicy
     };
 
     /// <summary>
+    /// The same, with Sealed's wait as it stands for this person today: it
+    /// grows with <paramref name="endedEarlyRecently"/> (<see cref="SealedWait"/>).
+    /// Firm's wait does not grow.
+    /// </summary>
+    public static TimeSpan DelayFor(EndFlow flow, int endedEarlyRecently) =>
+        flow == EndFlow.Sealed ? SealedWait(endedEarlyRecently) : DelayFor(flow);
+
+    /// <summary>How far back an early end still lengthens Sealed's wait.</summary>
+    public static readonly TimeSpan SealedWaitWindow = TimeSpan.FromDays(7);
+
+    /// <summary>The longest Sealed ever makes anyone wait.</summary>
+    public static readonly TimeSpan SealedWaitCap = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// Sprints ended early in the last seven days, at any shield (overhaul
+    /// item 22). A sprint cancelled inside the grace period leaves no record
+    /// and is not one of them; neither is an interrupted sprint, which nobody
+    /// chose to end.
+    /// </summary>
+    public static int EndedEarlyRecently(IEnumerable<FocusSession> sessions, DateTime nowUtc) =>
+        sessions.Count(s => s.EndedEarly && s.EndedUtc!.Value > nowUtc - SealedWaitWindow);
+
+    /// <summary>
+    /// Sealed's wait before its sentence can confirm (overhaul item 22). A
+    /// fixed thirty seconds was a speed bump the same size on the tenth early
+    /// end as on the first. It now doubles with each sprint ended early in
+    /// the last seven days: 30 s, 60 s, 120 s, 240 s, then the five-minute
+    /// cap. A week without ending early brings it back to thirty seconds.
+    /// Today states the current wait before Start (ShieldCopy.SealedCost), so
+    /// the cost is known before the sprint is chosen.
+    ///
+    /// Under --short-timers it stays at the short <see cref="SealedCountdown"/>,
+    /// so the UI suite's waits do not depend on what it did earlier.
+    /// </summary>
+    public static TimeSpan SealedWait(int endedEarlyRecently)
+    {
+        if (UseShortTimers) return SealedCountdown;
+
+        // Five minutes is reached at the fourth early end; the clamp only
+        // keeps the shift small for a damaged or enormous history.
+        var doublings = Math.Clamp(endedEarlyRecently, 0, 8);
+        var wait = TimeSpan.FromTicks(SealedCountdown.Ticks << doublings);
+        return wait > SealedWaitCap ? SealedWaitCap : wait;
+    }
+
+    /// <summary>
+    /// The line under the end panel while its wait runs: "You can end it in
+    /// 12 s.", or "in 3:12." once the wait is a minute or more.
+    /// </summary>
+    public static string WaitText(TimeSpan left)
+    {
+        var seconds = (int)Math.Ceiling(Math.Max(left.TotalSeconds, 0));
+        return seconds >= 60
+            ? $"You can end it in {seconds / 60}:{seconds % 60:00}."
+            : $"You can end it in {seconds} s.";
+    }
+
+    /// <summary>
     /// Momentum after ending a sprint early. Abandoning decays it rather than
     /// resetting it; giving up on a Sealed sprint, which you chose because you
     /// wanted it to hold, costs more.

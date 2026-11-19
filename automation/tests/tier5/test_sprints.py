@@ -1063,7 +1063,7 @@ class TestThePcClockCannotMoveASprint:
 
         request = self._member("public bool RequestEnd()")
         assert "DateTime.UtcNow" not in request
-        assert "_endUnlocksUtc = SprintNow + EndSprintPolicy.DelayFor(_endFlow);" in request
+        assert "_endUnlocksUtc = SprintNow + EndSprintPolicy.DelayFor(_endFlow, EndedEarlyRecently);" in request
 
         panel = self._member("private void UpdateEndPanel()")
         assert "DateTime.UtcNow" not in panel, (

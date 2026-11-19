@@ -211,6 +211,9 @@ public class TodayViewModel : ViewModelBase
     /// </summary>
     private TimeSpan Elapsed => _current is null || _clock is null ? TimeSpan.Zero : _clock.Elapsed(MonotonicMs);
 
+    /// <summary>Sprints ended early in the last seven days: what Sealed's wait grows with.</summary>
+    private int EndedEarlyRecently => EndSprintPolicy.EndedEarlyRecently(S.Sessions, DateTime.UtcNow);
+
     /// <summary>The end button's label, which changes as the grace period runs out.</summary>
     public string EndButtonLabel => !IsRunning || _current is null
         ? "End sprint"
@@ -244,7 +247,9 @@ public class TodayViewModel : ViewModelBase
                 return true;
 
             default:
-                _endUnlocksUtc = SprintNow + EndSprintPolicy.DelayFor(_endFlow);
+                // Sealed's wait grows with each sprint ended early this week;
+                // the one being ended is not in the list yet.
+                _endUnlocksUtc = SprintNow + EndSprintPolicy.DelayFor(_endFlow, EndedEarlyRecently);
                 _phraseText = "";
                 Raise(nameof(PhraseText));
                 Raise(nameof(PhraseRequired));
@@ -275,7 +280,7 @@ public class TodayViewModel : ViewModelBase
         var waited = wait <= TimeSpan.Zero;
         EndCountdownText = waited
             ? (PhraseRequired && !EndSprintPolicy.PhraseMatches(PhraseText) ? "Type the phrase to confirm." : "")
-            : $"You can end it in {(int)Math.Ceiling(wait.TotalSeconds)} s.";
+            : EndSprintPolicy.WaitText(wait);
         EndAnywayEnabled = waited && (!PhraseRequired || EndSprintPolicy.PhraseMatches(PhraseText));
     }
 

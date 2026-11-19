@@ -39,6 +39,16 @@ internal static partial class Commands
             ["status"] = RingCaption.Status(RingCaption.CyclePaused, inSleepWindow: false),
         },
         "sprint-clock" => SprintClockReads(request),
+        // {"ended_early": n, "short"?: bool} -> Sealed's wait, and the countdown line at "left" seconds.
+        "sealed-wait" => SealedWaitFor(request),
+        // {"now": seconds, "sessions": [{"ended": seconds, "completed", "interrupted", "shield"}]}
+        // -> how many count as ended early in the last seven days.
+        "ended-early-recently" => new JsonObject
+        {
+            ["count"] = EndSprintPolicy.EndedEarlyRecently(
+                request["sessions"]!.AsArray().Select(SessionOf).ToList(),
+                Epoch.AddSeconds((double)request["now"]!)),
+        },
         _ => null,
     };
 
@@ -103,6 +113,44 @@ internal static partial class Commands
     }
 
     private static long Ms(JsonNode? seconds) => (long)Math.Round((double)seconds! * 1000);
+
+    private static JsonNode SealedWaitFor(JsonObject request)
+    {
+        // The flag is static: reset it even when the request is malformed.
+        EndSprintPolicy.UseShortTimers = (bool?)request["short"] ?? false;
+        try
+        {
+            var n = (int)request["ended_early"]!;
+            return new JsonObject
+            {
+                ["seconds"] = EndSprintPolicy.SealedWait(n).TotalSeconds,
+                ["sealed_delay"] = EndSprintPolicy.DelayFor(EndFlow.Sealed, n).TotalSeconds,
+                ["firm_delay"] = EndSprintPolicy.DelayFor(EndFlow.Confirm, n).TotalSeconds,
+                ["cap_seconds"] = EndSprintPolicy.SealedWaitCap.TotalSeconds,
+                ["window_days"] = EndSprintPolicy.SealedWaitWindow.TotalDays,
+                ["wait_text"] = EndSprintPolicy.WaitText(TimeSpan.FromSeconds((double?)request["left"] ?? 0)),
+            };
+        }
+        finally
+        {
+            EndSprintPolicy.UseShortTimers = false;
+        }
+    }
+
+    /// <summary>{"ended": seconds|null, "completed", "interrupted", "shield"}: a recorded sprint.</summary>
+    private static FocusSession SessionOf(JsonNode? node)
+    {
+        var ended = node!["ended"] is { } e ? Epoch.AddSeconds((double)e) : (DateTime?)null;
+        return new FocusSession
+        {
+            StartedUtc = (ended ?? Epoch).AddMinutes(-10),
+            EndedUtc = ended,
+            PlannedMinutes = 25,
+            Shield = Enum.Parse<ShieldLevel>((string?)node["shield"] ?? "Firm"),
+            Completed = (bool?)node["completed"] ?? false,
+            Interrupted = (bool?)node["interrupted"] ?? false,
+        };
+    }
 
     /// <summary>{"planned", "done", "phase"?}: a cycle part-way through, between sprints unless a phase is given.</summary>
     private static CycleState CycleOf(JsonObject request) => new(
