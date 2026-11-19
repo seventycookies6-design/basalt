@@ -19,11 +19,15 @@ internal static partial class Commands
         "history-all-time" => HistoryAllTime(request),
         "history-heatmap" => HistoryHeatmap(request),
         "history-legend" => HistoryLegend(request),
+        "history-page" => HistoryPage(request),
         _ => null,
     };
 
     private static DateTime HistoryLocal(JsonObject request, string name) =>
         DateTime.Parse((string)request[name]!, CultureInfo.InvariantCulture);
+
+    private static string HistoryUtcText(DateTime utc) =>
+        utc.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
     private static List<FocusSession> HistorySessions(JsonObject request) =>
         request["sessions"].Deserialize<List<FocusSession>>() ?? new List<FocusSession>();
@@ -133,6 +137,32 @@ internal static partial class Commands
             ["description"] = HistoryStats.LegendDescription(peak),
             ["step_of"] = new JsonArray(minutes
                 .Select(m => (JsonNode?)JsonValue.Create(HistoryStats.Step(m, peak))).ToArray()),
+        };
+    }
+
+    /// <summary>
+    /// {"sessions", "pages"} -> what the sprint list holds after "Show earlier
+    /// sprints" has been pressed pages - 1 times: {"total", "shown", "text",
+    /// "more", "started": [UTC ISO of each row, in order], "stored": the
+    /// sessions' own order afterwards, to show nothing was moved or dropped}.
+    /// </summary>
+    private static JsonNode HistoryPage(JsonObject request)
+    {
+        var sessions = HistorySessions(request);
+        var newest = HistoryStats.NewestFirst(sessions);
+        var shown = 0;
+        for (var i = 0; i < ((int?)request["pages"] ?? 1); i++)
+            shown = HistoryStats.NextShown(shown, newest.Count);
+        return new JsonObject
+        {
+            ["total"] = newest.Count,
+            ["shown"] = shown,
+            ["more"] = shown < newest.Count,
+            ["text"] = HistoryStats.ShownText(shown, newest.Count, CultureInfo.GetCultureInfo("en-GB")),
+            ["started"] = new JsonArray(newest.Take(shown)
+                .Select(s => (JsonNode?)JsonValue.Create(HistoryUtcText(s.StartedUtc))).ToArray()),
+            ["stored"] = new JsonArray(sessions
+                .Select(s => (JsonNode?)JsonValue.Create(HistoryUtcText(s.StartedUtc))).ToArray()),
         };
     }
 }

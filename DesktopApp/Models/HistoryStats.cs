@@ -347,6 +347,36 @@ public static class HistoryStats
     public static IReadOnlyList<string> WeekdayLabels(IReadOnlyList<Cell> cells) =>
         cells.Take(7).Select(c => HistoryDates.Weekday(c.Day)).ToList();
 
+    // -------------------------------------------------------- the sprint list
+
+    /// <summary>
+    /// Sprints the list shows at first, and how many more "Show earlier
+    /// sprints" adds (item 26). A year of daily use is 1,500 to 2,000 sprints;
+    /// building a row for each on every visit is what made History slow to
+    /// open. Nothing is ever dropped from the settings to keep the list short:
+    /// the older sprints are simply not drawn until they are asked for.
+    /// </summary>
+    public const int PageSize = 50;
+
+    /// <summary>Every stored sprint, newest first. A new list; the stored one is not reordered.</summary>
+    public static IReadOnlyList<FocusSession> NewestFirst(IEnumerable<FocusSession> sessions) =>
+        sessions.OrderByDescending(s => s.StartedUtc).ToList();
+
+    /// <summary>How many rows are showing after one more page: never more than there are.</summary>
+    public static int NextShown(int shown, int total) =>
+        Math.Clamp(Math.Max(0, shown) + PageSize, 0, Math.Max(0, total));
+
+    /// <summary>
+    /// "Showing the newest 50 of 1,480 sprints." beside the button, or empty
+    /// once every sprint is showing, which hides both.
+    /// </summary>
+    public static string ShownText(int shown, int total, CultureInfo? culture = null)
+    {
+        if (shown >= total) return "";
+        var c = culture ?? CultureInfo.CurrentCulture;
+        return $"Showing the newest {shown.ToString("N0", c)} of {total.ToString("N0", c)} sprints.";
+    }
+
     // ---------------------------------------------------- momentum this week
 
     /// <summary>

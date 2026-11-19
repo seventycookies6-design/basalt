@@ -30,7 +30,7 @@
             </Style.Triggers>
         </Style>
     </UserControl.Resources>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="0,0,8,8">
 
             <!-- ================================================= the summary -->
@@ -309,9 +309,43 @@
                                Text="No sprints yet. Start one on Today and it will show up here, with whatever you write down afterwards."/>
 
                     <!-- Rows divided by a hairline, never above the first, as on
-                         Plans (#433). -->
-                    <ItemsControl ItemsSource="{Binding Rows}" AlternationCount="100000" IsTabStop="False"
+                         Plans (#433).
+
+                         Item 26: the list is virtualised. It has its own height
+                         limit and its own ScrollViewer, because a list that is
+                         allowed to grow inside the page's StackPanel is measured
+                         with no limit and builds every row. Inside the limit a
+                         VirtualizingStackPanel builds only the rows in view and
+                         reuses them (Recycling) as it scrolls. The view model
+                         also hands it a page of sprints at a time. Scrolling by
+                         pixel, since rows differ in height. The wheel carries on
+                         to the page at either end of the list (code-behind). -->
+                    <ItemsControl x:Name="SprintList" ItemsSource="{Binding Rows}" IsTabStop="False"
+                                  MaxHeight="560"
+                                  VirtualizingPanel.IsVirtualizing="True"
+                                  VirtualizingPanel.VirtualizationMode="Recycling"
+                                  VirtualizingPanel.ScrollUnit="Pixel"
+                                  ScrollViewer.CanContentScroll="True"
+                                  PreviewMouseWheel="OnSprintListWheel"
                                   Visibility="{Binding HasRows, Converter={StaticResource BoolVis}}">
+                        <ItemsControl.Template>
+                            <ControlTemplate TargetType="ItemsControl">
+                                <!-- A tab stop on purpose: the rows are text, so this
+                                     is what the arrow and Page keys scroll. -->
+                                <ScrollViewer x:Name="SprintScroll" CanContentScroll="True"
+                                              VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled"
+                                              FocusVisualStyle="{StaticResource FocusVisual}"
+                                              AutomationProperties.Name="Sprints, newest first">
+                                    <ItemsPresenter/>
+                                </ScrollViewer>
+                            </ControlTemplate>
+                        </ItemsControl.Template>
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Grid>
@@ -349,14 +383,30 @@
                                     </Grid>
                                 </Grid>
                                 <DataTemplate.Triggers>
-                                    <DataTrigger Binding="{Binding (ItemsControl.AlternationIndex),
-                                                           RelativeSource={RelativeSource AncestorType=ContentPresenter}}" Value="0">
+                                    <!-- The row says whether it is the first: a
+                                         recycled container keeps no index of its own. -->
+                                    <DataTrigger Binding="{Binding IsFirst}" Value="True">
                                         <Setter TargetName="Divider" Property="Visibility" Value="Collapsed"/>
                                     </DataTrigger>
                                 </DataTemplate.Triggers>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+
+                    <!-- Older sprints, a page at a time. Hidden once every stored
+                         sprint is showing. -->
+                    <WrapPanel Margin="0,8,0,8"
+                               Visibility="{Binding HasEarlierRows, Converter={StaticResource BoolVis}}">
+                        <Button Style="{StaticResource BtnGhost}" Content="Show earlier sprints"
+                                Height="36" Padding="14,0" Margin="0,0,12,0"
+                                Command="{Binding ShowEarlierCommand}"
+                                AutomationProperties.AutomationId="HistoryShowEarlierButton"
+                                AutomationProperties.Name="Show earlier sprints"/>
+                        <TextBlock Text="{Binding ShownRowsText}" Style="{StaticResource Caption}"
+                                   VerticalAlignment="Center"
+                                   Typography.NumeralAlignment="Tabular"
+                                   AutomationProperties.AutomationId="HistoryShownText"/>
+                    </WrapPanel>
                 </StackPanel>
             </Border>
 

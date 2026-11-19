@@ -916,3 +916,66 @@ class TestHistoryLegendMinutes:
         description = self._legend(120)["description"]
         assert description.startswith("Five steps, from no focus to the busiest day: ")
         assert "91–120 min" in description
+
+
+# ============================================ History: the sprint list, paged
+
+class TestHistorySprintListPages:
+    """
+    Item 26: the list drew a row for every stored sprint on every visit. It
+    now draws the newest 50 and adds 50 more each time it is asked. Paging
+    only decides what is drawn: no stored sprint is moved or dropped.
+    """
+
+    @staticmethod
+    def _sessions(count):
+        """One sprint a day at noon UTC, stored oldest first as the app appends them."""
+        first = date(2025, 1, 1)
+        return [_sprint(f"{(first + timedelta(days=i)).isoformat()}T12:00:00Z") for i in range(count)]
+
+    def _page(self, sessions, pages=1):
+        return probe({"cmd": "history-page", "sessions": sessions, "pages": pages})
+
+    def test_the_first_visit_draws_fifty(self):
+        page = self._page(self._sessions(365))
+        assert (page["total"], page["shown"], page["more"]) == (365, 50, True)
+        assert page["text"] == "Showing the newest 50 of 365 sprints."
+
+    def test_they_are_the_newest_fifty_newest_first(self):
+        page = self._page(self._sessions(365))
+        started = page["started"]
+        assert started == sorted(started, reverse=True)
+        assert started[0].startswith("2025-12-31") and started[-1].startswith("2025-11-12")
+
+    def test_show_earlier_adds_the_next_fifty_under_them(self):
+        one = self._page(self._sessions(365))["started"]
+        two = self._page(self._sessions(365), pages=2)
+        assert two["shown"] == 100
+        assert two["started"][:50] == one, "the rows already showing do not move"
+        assert two["started"][50].startswith("2025-11-11")
+
+    def test_the_last_page_is_whatever_is_left_and_then_there_is_no_more(self):
+        page = self._page(self._sessions(120), pages=3)
+        assert (page["shown"], page["more"], page["text"]) == (120, False, "")
+        assert self._page(self._sessions(120), pages=9)["shown"] == 120, "asking again adds nothing"
+
+    def test_a_short_history_shows_everything_with_no_button(self):
+        page = self._page(self._sessions(7))
+        assert (page["shown"], page["more"], page["text"]) == (7, False, "")
+
+    def test_exactly_one_page_has_no_button(self):
+        page = self._page(self._sessions(50))
+        assert (page["shown"], page["more"]) == (50, False)
+
+    def test_an_empty_history_shows_nothing(self):
+        page = self._page([])
+        assert (page["total"], page["shown"], page["more"], page["text"]) == (0, 0, False, "")
+
+    def test_no_stored_sprint_is_moved_or_dropped(self):
+        sessions = self._sessions(365)
+        page = self._page(sessions, pages=2)
+        assert len(page["stored"]) == 365
+        assert page["stored"] == sorted(page["stored"]), "the settings keep their own order"
+
+    def test_a_year_and_a_half_is_counted_with_a_thousands_separator(self):
+        assert self._page(self._sessions(1480))["text"] == "Showing the newest 50 of 1,480 sprints."

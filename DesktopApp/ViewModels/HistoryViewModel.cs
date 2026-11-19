@@ -34,8 +34,10 @@ public class HeatCell
 /// <summary>One sprint in the History list (F16, and F17's journal read-back).</summary>
 public class HistoryRow
 {
-    public HistoryRow(FocusSession session)
+    /// <param name="isFirst">The newest sprint: the one row with no hairline above it.</param>
+    public HistoryRow(FocusSession session, bool isFirst = false)
     {
+        IsFirst = isFirst;
         var started = session.StartedUtc.ToLocalTime();
         Shield = session.Shield;
 
@@ -65,6 +67,7 @@ public class HistoryRow
         AccessibleName = $"{WhenText}, {SummaryText}";
     }
 
+    public bool IsFirst { get; }
     public ShieldLevel Shield { get; }
     public string WhenText { get; }
     public string LengthText { get; }
@@ -121,6 +124,7 @@ public class HistoryViewModel : ViewModelBase
         PreviousWeekCommand = new RelayCommand(() => ShowWeek(_weeksBack + 1));
         NextWeekCommand = new RelayCommand(() => ShowWeek(_weeksBack - 1));
         ThisWeekCommand = new RelayCommand(() => ShowWeek(0));
+        ShowEarlierCommand = new RelayCommand(ShowEarlierRows);
         Refresh();
     }
 
@@ -342,7 +346,35 @@ public class HistoryViewModel : ViewModelBase
 
     // ---------------------------------------------------------- sprint list
 
+    // Item 26: a page of rows at a time. Refresh draws the newest
+    // HistoryStats.PageSize sprints and "Show earlier sprints" adds the next
+    // page under them, so opening History costs the same after a year as on
+    // day one. The sprints themselves stay in the settings, all of them.
+
     public ObservableCollection<HistoryRow> Rows { get; } = new();
+
+    private IReadOnlyList<FocusSession> _newestFirst = Array.Empty<FocusSession>();
+
+    /// <summary>Adds the next page of older sprints under the ones showing.</summary>
+    public RelayCommand ShowEarlierCommand { get; }
+
+    private bool _hasEarlierRows;
+    /// <summary>True while stored sprints older than the last row are not yet drawn.</summary>
+    public bool HasEarlierRows { get => _hasEarlierRows; private set => Set(ref _hasEarlierRows, value); }
+
+    private string _shownRowsText = "";
+    /// <summary>"Showing the newest 50 of 1,480 sprints."</summary>
+    public string ShownRowsText { get => _shownRowsText; private set => Set(ref _shownRowsText, value); }
+
+    private void ShowEarlierRows()
+    {
+        var next = HistoryStats.NextShown(Rows.Count, _newestFirst.Count);
+        for (var i = Rows.Count; i < next; i++)
+            Rows.Add(new HistoryRow(_newestFirst[i], isFirst: i == 0));
+
+        HasEarlierRows = Rows.Count < _newestFirst.Count;
+        ShownRowsText = HistoryStats.ShownText(Rows.Count, _newestFirst.Count);
+    }
 
     private bool _hasRows;
     public bool HasRows { get => _hasRows; private set => Set(ref _hasRows, value); }
@@ -404,9 +436,9 @@ public class HistoryViewModel : ViewModelBase
             + $"{HeatmapRangeText}. The busiest day was {peak} minutes. "
             + "Each square gives its own day and minutes.";
 
+        _newestFirst = HistoryStats.NewestFirst(S.Sessions);
         Rows.Clear();
-        foreach (var session in S.Sessions.OrderByDescending(s => s.StartedUtc))
-            Rows.Add(new HistoryRow(session));
+        ShowEarlierRows();
 
         HasRows = Rows.Count > 0;
         Raise(nameof(HasNoRows));

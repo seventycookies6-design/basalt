@@ -703,8 +703,10 @@ class TestHistoryPage:
         xaml = self._read(self.XAML)
         assert 'AutomationProperties.AutomationId="HistoryRowJournal"' in xaml
         assert 'AutomationProperties.AutomationId="HistoryRowIntention"' in xaml
-        vm = self.VM.read_text(encoding="utf-8")
-        assert "OrderByDescending(s => s.StartedUtc)" in vm, "newest first"
+        # Item 26 moved the ordering into the model, where tier 1 can run it.
+        model = self.MODEL.read_text(encoding="utf-8")
+        assert "OrderByDescending(s => s.StartedUtc)" in model, "newest first"
+        assert "HistoryStats.NewestFirst(S.Sessions)" in self.VM.read_text(encoding="utf-8")
 
 
 # ============================ History: the record that builds up (item 26)
@@ -855,3 +857,83 @@ class TestHistoryRecord:
         vm = self._read(self.VM)
         assert "HistoryStats.LegendText(0, peak)" in vm
         assert "HistoryStats.LegendHigh(peak)" in vm
+
+    # ------------------------------------------------- the sprint list (paged)
+
+    def _sprint_list(self) -> str:
+        xaml = self._read(self.XAML)
+        start = xaml.index('<ItemsControl x:Name="SprintList"')
+        return xaml[start:xaml.index("</ItemsControl>", start)]
+
+    def test_the_sprint_list_is_virtualised_and_stays_that_way(self):
+        """
+        The bug: a plain ItemsControl in the page's StackPanel, which is
+        measured with unlimited height, so every row of every stored sprint was
+        built on each visit. Each line below is one of the ways virtualisation
+        is silently switched off again.
+        """
+        block = self._sprint_list()
+        head = block.split(">", 1)[0]
+        assert 'VirtualizingPanel.IsVirtualizing="True"' in head
+        assert 'VirtualizingPanel.VirtualizationMode="Recycling"' in head, \
+            "rows are reused as the list scrolls, not rebuilt"
+        assert re.search(r'MaxHeight="\d+"', head), \
+            "without a height limit the list is measured at full height and builds every row"
+        assert "<VirtualizingStackPanel/>" in block, "the panel that does the virtualising"
+        template = block.split("<ItemsControl.Template>", 1)[1].split("</ItemsControl.Template>", 1)[0]
+        assert "<ScrollViewer" in template and 'CanContentScroll="True"' in template, \
+            "the list needs its own ScrollViewer scrolling by item; without one nothing virtualises"
+        assert "<ItemsPresenter/>" in template
+        assert 'CanContentScroll="False"' not in block
+        assert "IsGrouping" not in block and "GroupStyle" not in block, "grouping turns it off"
+        assert "AlternationCount" not in block, \
+            "the first row is marked by the row itself; a recycled container has no stable index"
+        assert 'Binding="{Binding IsFirst}" Value="True"' in block
+
+    def test_the_inner_list_can_be_scrolled_from_the_keyboard_and_hands_the_wheel_on(self):
+        block = self._sprint_list()
+        scroll = re.search(r"<ScrollViewer\b[^>]*>", block, re.S).group(0)
+        assert 'Focusable="False"' not in scroll and 'IsTabStop="False"' not in scroll, \
+            "the rows are text, so the list itself must take the keyboard"
+        assert 'FocusVisualStyle="{StaticResource FocusVisual}"' in scroll
+        assert "AutomationProperties.Name=" in scroll
+        assert 'PreviewMouseWheel="OnSprintListWheel"' in block
+        code = self._read(self.CODE)
+        handler = code.split("private void OnSprintListWheel", 1)[1].split("\n    }", 1)[0]
+        assert "PageScroll.RaiseEvent" in handler, \
+            "at the end of the list the wheel has to scroll the page, not stop dead"
+
+    def test_a_visit_builds_one_page_of_rows_not_one_per_stored_sprint(self):
+        vm = self._read(self.VM)
+        assert "foreach (var session in S.Sessions" not in vm, \
+            "a row for every stored sprint on every visit is what this replaced"
+        refresh = vm.split("public void Refresh()", 1)[1]
+        assert "_newestFirst = HistoryStats.NewestFirst(S.Sessions);" in refresh
+        assert "Rows.Clear();\n        ShowEarlierRows();" in refresh, "a visit starts again from one page"
+        more = vm.split("private void ShowEarlierRows()", 1)[1].split("\n    }", 1)[0]
+        assert "HistoryStats.NextShown(Rows.Count, _newestFirst.Count)" in more
+        assert "Rows.Clear" not in more, "showing more adds under the rows already there"
+        model = self._read(self.MODEL)
+        assert re.search(r"PageSize = \d{2};", model), "a page is tens of rows, not hundreds"
+
+    def test_paging_never_deletes_a_stored_sprint(self):
+        for path in (self.VM, self.MODEL):
+            source = self._read(path)
+            for forbidden in ("Sessions.Remove", "Sessions.Clear", "Sessions.RemoveAt",
+                              "Sessions.RemoveAll", "Sessions.RemoveRange", "Sessions ="):
+                assert forbidden not in source, f"{path.name} must never drop a stored sprint"
+        model = self._read(self.MODEL)
+        newest = model.split("NewestFirst(IEnumerable<FocusSession> sessions)", 1)[1].split(";", 1)[0]
+        assert ".ToList()" in newest and ".Sort(" not in newest, "a new list; the stored one is not reordered"
+
+    def test_show_earlier_is_a_button_with_a_count_beside_it(self):
+        xaml = self._read(self.XAML)
+        button = re.search(
+            r'<Button\b(?=[^>]*AutomationProperties\.AutomationId="HistoryShowEarlierButton")[^>]*>',
+            xaml, re.S)
+        assert button and 'Content="Show earlier sprints"' in button.group(0)
+        assert 'Command="{Binding ShowEarlierCommand}"' in button.group(0)
+        assert "BtnPrimary" not in button.group(0), "History has no Primary action"
+        assert 'AutomationProperties.AutomationId="HistoryShownText"' in xaml
+        assert "{Binding HasEarlierRows, Converter={StaticResource BoolVis}}" in xaml, \
+            "the button goes once every sprint is showing"
