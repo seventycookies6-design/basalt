@@ -495,7 +495,7 @@ public class MainViewModel : ViewModelBase
 
     /// <summary>
     /// The lock screen's paragraph (#434). The round-one audit found "Buy
-    /// Basalt once for $4.99 to keep using it" twice and "Already bought it?"
+    /// Basalt once for [the price] to keep using it" twice and "Already bought it?"
     /// twice on that screen, and nothing about records or the refund. Each is
     /// said once now: the price, that it is one purchase, and the 14-day
     /// refund here (legal.html, Refund Policy: "email us within 14 days of
@@ -503,7 +503,7 @@ public class MainViewModel : ViewModelBase
     /// only as the key field's label; the headline says the trial ended.
     /// </summary>
     public string TrialEndedText =>
-        "Buy Basalt once for $4.99 to keep using it. It is a one-time purchase, not a "
+        $"Buy Basalt once for {Pricing.Price} to keep using it. It is a one-time purchase, not a "
         + "subscription, and if it isn't what you wanted you can ask for a full refund "
         + "within 14 days.";
 
@@ -687,7 +687,7 @@ public class MainViewModel : ViewModelBase
         var today = DateTime.Now.Date;
         if (Settings.TrialEndingNotifiedLocal?.Date == today) return;
         if (!Notify(NotificationKind.TrialEnding, "Your free trial ends tomorrow",
-                    "Buy Basalt once for $4.99 to keep it — no subscription.",
+                    $"Buy Basalt once for {Pricing.Price} to keep it — no subscription.",
                     NotificationAction.OpenSettingsLicense)) return;
 
         Settings.TrialEndingNotifiedLocal = today;

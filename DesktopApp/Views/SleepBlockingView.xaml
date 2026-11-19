@@ -1,6 +1,7 @@
 ﻿<UserControl x:Class="FlowShield.Views.SleepBlockingView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:models="clr-namespace:FlowShield.Models">
     <!-- The sleep window's settings, opened by Edit on Plans' sleep-blocking
          row (#433). The on/off switch is the row's own (SleepBlockToggle in
          ScheduleView); this is the window and its status. No ScrollViewer: the
@@ -20,7 +21,7 @@
                     <StackPanel Grid.Column="0" Margin="0,0,16,0">
                         <TextBlock Text="Your free trial has ended" Style="{StaticResource CardTitle}"/>
                         <TextBlock Style="{StaticResource Body}" Margin="0,4,0,0" TextWrapping="Wrap"
-                                   Text="Buy Basalt once for $4.99 to keep your nightly shield."/>
+                                   Text="{x:Static models:Pricing.KeepSleepShield}"/>
                     </StackPanel>
                     <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Content="Buy Basalt"
                             VerticalAlignment="Center" Command="{Binding GetProCommand}"
