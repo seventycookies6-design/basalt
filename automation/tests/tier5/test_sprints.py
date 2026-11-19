@@ -857,3 +857,127 @@ class TestMilestoneCardClearsOnTheNextSprint:
         begin = today.split("private void BeginRunning(")[1].split("\n    }\n")[0]
         assert "JournalPromptVisible = false;" in begin
         assert "MilestoneNoticeVisible = false;" in begin
+
+
+# ========== the open-apps question has a way back (overhaul item 7a)
+
+class TestTheOpenAppsQuestionHasAWayBack:
+    """
+    Pressing Start with a blocked app open put up a question with two answers,
+    "Close them now" and "Start anyway", and both started the sprint. Start,
+    Set up and the plan field were hidden behind it, so the only way out of a
+    press made by mistake was to start a sprint and then cancel it.
+    """
+
+    VM = Path(DESKTOP_DIR) / "ViewModels" / "TodayViewModel.cs"
+    XAML = Path(DESKTOP_DIR) / "Views" / "TodayView.xaml"
+    TARGET = "flowshield-test-target"
+
+    def _panel(self) -> str:
+        xaml = self.XAML.read_text(encoding="utf-8")
+        return xaml.split("What is already open, before the shield goes up", 1)[1] \
+                   .split("sprint summary (F12)", 1)[0]
+
+    def _button(self, automation_id: str) -> str:
+        panel = self._panel()
+        at = panel.index(f'AutomationProperties.AutomationId="{automation_id}"')
+        return panel[panel.rindex("<Button", 0, at):panel.index("/>", at)]
+
+    def test_the_question_has_a_third_answer_that_is_a_button(self):
+        button = self._button("NotNowButton")
+        assert 'Content="Not now"' in button
+        assert 'Command="{Binding NotNowCommand}"' in button
+        assert 'Style="{StaticResource BtnQuiet}"' in button, (
+            "quiet: one Primary per view, and that is Close them now"
+        )
+
+    def test_escape_presses_it(self):
+        assert 'IsCancel="True"' in self._button("NotNowButton")
+        for other in ("CloseThemNowButton", "StartAnywayButton"):
+            assert "IsCancel" not in self._button(other), (
+                "two cancel buttons in one window make Escape move focus instead of acting"
+            )
+
+    def test_the_two_ways_to_start_are_still_there(self):
+        for automation_id in ("CloseThemNowButton", "StartAnywayButton",
+                              "RunningAppsTitle", "RunningAppsExplanation", "RunningAppsList"):
+            assert f'AutomationProperties.AutomationId="{automation_id}"' in self._panel()
+
+    def test_not_now_starts_nothing_and_closes_nothing(self):
+        source = self.VM.read_text(encoding="utf-8")
+        body = source.split("private void LeaveRunningAppsQuestion()", 1)[1].split("\n    }\n", 1)[0]
+        code = "\n".join(line for line in body.splitlines() if not line.strip().startswith("//"))
+        assert "RunningAppsPanelVisible = false;" in code
+        for forbidden in ("StartSprint(", "BeginRunning(", "AskToClose", "StartEnforcing", ".Kill("):
+            assert forbidden not in code, f"Not now must not reach {forbidden}"
+        assert "_runningAppsAnswered = false;" in code, (
+            "the next press of Start has to ask again, not start as if it had been answered"
+        )
+        assert "_startingAnnouncedName = null;" in code, (
+            "a schedule's name must not announce a later sprint begun by hand"
+        )
+        assert "_notNowCommand ??= new RelayCommand(LeaveRunningAppsQuestion)" in source
+
+    def test_the_ready_state_comes_back_with_the_question_gone(self):
+        source = self.VM.read_text(encoding="utf-8")
+        line = next(l for l in source.splitlines() if "public bool ReadyVisible =>" in l)
+        assert "!RunningAppsPanelVisible" in line
+
+    def _decoy(self, tmp_path):
+        import os
+        import shutil
+        import subprocess
+        exe = tmp_path / f"{self.TARGET}.exe"
+        shutil.copy2(Path(os.environ["WINDIR"]) / "System32" / "PING.EXE", exe)
+        return subprocess.Popen(
+            [str(exe), "-n", "300", "127.0.0.1"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    def _ask(self, app, tmp_path):
+        process = self._decoy(tmp_path)
+        app.navigate_to_tab("Blocked Apps")
+        assert app.add_blocked_app(self.TARGET)
+        time.sleep(0.6)
+        app.navigate_to_tab("Today")
+        app.choose("Shield_Firm")
+        time.sleep(0.4)
+        app.start_sprint(confirm_open_apps=False)
+        assert app.exists("RunningAppsTitle", timeout=5)
+        return process
+
+    @pytest.mark.ui
+    def test_not_now_goes_back_to_ready_and_start_asks_again(self, fresh_app, tmp_path):
+        process = self._ask(fresh_app, tmp_path)
+        try:
+            fresh_app.click("NotNowButton")
+            assert fresh_app.exists("StartSprintButton", timeout=5), "Start must be back"
+            assert not fresh_app.exists("RunningAppsTitle", timeout=1)
+            assert not fresh_app.exists("StopSprintButton", timeout=1), "no sprint may have started"
+            assert not verify.read_settings().get("ActiveSprint"), "nothing was saved as running"
+            assert process.poll() is None, "Not now must not close the open app"
+
+            # Asked again on the next press, and the answer still starts it.
+            fresh_app.start_sprint(confirm_open_apps=False)
+            assert fresh_app.exists("RunningAppsTitle", timeout=5), (
+                "the second press started without asking"
+            )
+            fresh_app.click("StartAnywayButton")
+            assert fresh_app.exists("StopSprintButton", timeout=5)
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+    @pytest.mark.ui
+    def test_escape_is_not_now(self, fresh_app, tmp_path):
+        process = self._ask(fresh_app, tmp_path)
+        try:
+            fresh_app.window.set_focus()
+            fresh_app.window.type_keys("{ESC}")
+            assert fresh_app.exists("StartSprintButton", timeout=5), "Escape must go back to ready"
+            assert not fresh_app.exists("RunningAppsTitle", timeout=1)
+            assert not fresh_app.exists("StopSprintButton", timeout=1)
+            assert process.poll() is None
+        finally:
+            if process.poll() is None:
+                process.kill()

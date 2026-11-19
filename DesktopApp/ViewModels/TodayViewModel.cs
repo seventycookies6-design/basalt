@@ -1739,6 +1739,35 @@ public class TodayViewModel : ViewModelBase
     public RelayCommand StartAnywayCommand =>
         _startAnywayCommand ??= new RelayCommand(() => DismissRunningApps(closeThem: false));
 
+    private RelayCommand? _notNowCommand;
+    /// <summary>
+    /// The way back (overhaul item 7a): the question used to offer only two
+    /// ways to start, with Start, Set up and the plan field hidden behind it.
+    /// "Not now" starts nothing and closes nothing; Today is ready again, as it
+    /// was before Start was pressed. Escape presses it (IsCancel in the view).
+    /// </summary>
+    public RelayCommand NotNowCommand =>
+        _notNowCommand ??= new RelayCommand(LeaveRunningAppsQuestion);
+
+    private void LeaveRunningAppsQuestion()
+    {
+        if (!RunningAppsPanelVisible) return;
+
+        Log.Info($"pre-sprint: not now, with {RunningBlockedApps.Count} blocked app(s) open");
+        RunningAppsPanelVisible = false;
+        RunningBlockedApps.Clear();
+        Raise(nameof(RunningAppsTitle));
+        Raise(nameof(RunningAppsSummary));
+
+        // Nothing of the start that was asked about carries over: the next
+        // press of Start asks again, and announces itself as a sprint begun by
+        // hand. What a template filled in (length, shield, its break) stays,
+        // because Today still shows it.
+        _runningAppsAnswered = false;
+        _startingAnnouncedName = null;
+        CommandManager.InvalidateRequerySuggested();
+    }
+
     /// <summary>
     /// Set while the panel's answer is being acted on, so StartSprint knows not
     /// to put the panel straight back up.

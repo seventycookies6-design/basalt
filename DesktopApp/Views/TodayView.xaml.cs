@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using FlowShield.Infrastructure;
 using FlowShield.ViewModels;
 
@@ -90,6 +91,19 @@ public partial class TodayView : UserControl
             case nameof(TodayViewModel.BreakPanelVisible):
             case nameof(TodayViewModel.IsOnBreak):
                 PlaceBreakSection(vm);
+                break;
+            case nameof(TodayViewModel.RunningAppsPanelVisible):
+                // "Not now" (or Escape) collapses the button that had focus.
+                // Hand it to Start once the ready state is drawn, so the
+                // keyboard is not left pointing at nothing. Only when focus
+                // was in the question: WPF moves focus off a collapsed
+                // element later, so it still reads as inside it here.
+                if (!vm.RunningAppsPanelVisible && vm.ReadyVisible
+                    && RunningAppsQuestion.IsKeyboardFocusWithin)
+                    Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+                    {
+                        if (StartButton.IsVisible) StartButton.Focus();
+                    });
                 break;
         }
     }
