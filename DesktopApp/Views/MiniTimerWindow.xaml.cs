@@ -51,6 +51,13 @@ public partial class MiniTimerWindow : Window
     public MiniTimerWindow()
     {
         InitializeComponent();
+        // The window never has the keyboard (WS_EX_NOACTIVATE), so nothing in
+        // it can be tabbed to, and a click on a button must not pull the
+        // focus off the game or document underneath. Both actions are also in
+        // the main window and the tray. Set here, where the reason is.
+        Focusable = false;
+        CloseButton.Focusable = false;
+        OpenButton.Focusable = false;
         DataContextChanged += OnDataContextChanged;
     }
 

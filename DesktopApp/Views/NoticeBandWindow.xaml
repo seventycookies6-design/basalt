@@ -25,8 +25,9 @@
          fades only when Windows' animation effects are on (code-behind,
          through Motion.Selection).
 
-         The margin round the band is room for its shadow; those pixels are
-         fully transparent, so a click there goes to whatever is underneath.
+         The margin round the band is room for its shadow (the raised
+         card's, which fits inside it); a click there goes to whatever is
+         underneath.
 
          The title does not start with "Basalt": the UI suite finds the main
          window by a title that does, and this must never be taken for it.
@@ -34,9 +35,9 @@
          The id for the words is on the TextBlock, a real control, never on a
          Border or Grid (#134). -->
 
-    <Border x:Name="Band" Style="{StaticResource Flyout}"
+    <Border x:Name="Band" Style="{StaticResource CardRaised}"
             Width="{x:Static models:NoticeBandPolicy.Width}"
-            Margin="24,12,24,36" Padding="16,12,18,12" Cursor="Hand"
+            Margin="28,14,28,40" Padding="16,12,18,12" Cursor="Hand"
             MouseLeftButtonUp="OnBandClicked">
         <Grid>
             <Grid.ColumnDefinitions>
