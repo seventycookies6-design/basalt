@@ -1268,3 +1268,49 @@ class TestSealedExitCostsSomething:
         fresh_app.click("EndAnywayButton")
         time.sleep(1.0)
         assert "early" in fresh_app.session_state().lower()
+
+
+# ===== "Not now" gives the break back (overhaul review of item 7a)
+
+class TestNotNowKeepsTheBreak:
+    """
+    "Start next sprint" on the break card ended the break, and took its offer
+    away, before the open-apps question was asked. With only two ways to
+    answer, both of which start, that order did not matter. Once the question
+    had "Not now", saying it left Today with the break already gone: a running
+    break cut short, or an earned one no longer on offer, for a sprint that
+    never started.
+    """
+
+    VM = Path(DESKTOP_DIR) / "ViewModels" / "TodayViewModel.cs"
+
+    @staticmethod
+    def _code(body: str) -> str:
+        return "\n".join(l for l in body.splitlines() if not l.strip().startswith("//"))
+
+    def test_start_next_sprint_does_not_end_the_break_itself(self):
+        source = self.VM.read_text(encoding="utf-8")
+        body = source.split("private void StartNextSprint()", 1)[1].split("\n    }\n", 1)[0]
+        code = self._code(body)
+        assert "StartSprint();" in code
+        assert "EndBreak(" not in code, "the break must outlive a question answered Not now"
+        assert "BreakOfferVisible = false" not in code, "so must the offer of one"
+
+    def test_the_break_ends_only_after_the_question_is_answered(self):
+        source = self.VM.read_text(encoding="utf-8")
+        body = source.split("private void StartSprint()", 1)[1].split("\n    }\n", 1)[0]
+        code = self._code(body)
+        asked = code.index("RunningAppsPanelVisible = true;")
+        ended = code.index("EndBreak(notify: false);")
+        assert asked < ended, "StartSprint ends the break before it has asked"
+        # The question returns without starting; nothing between it and the
+        # return may end the break.
+        waiting = code[asked:code.index("return;", asked)]
+        assert "EndBreak(" not in waiting
+
+    def test_not_now_does_not_end_a_break_either(self):
+        source = self.VM.read_text(encoding="utf-8")
+        body = source.split("private void LeaveRunningAppsQuestion()", 1)[1].split("\n    }\n", 1)[0]
+        code = self._code(body)
+        for forbidden in ("EndBreak(", "BreakOfferVisible = false", "_cycle ="):
+            assert forbidden not in code, f"Not now must not reach {forbidden}"
