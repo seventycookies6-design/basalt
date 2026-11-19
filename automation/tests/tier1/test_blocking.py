@@ -339,6 +339,23 @@ class TestSoftOverlayPolicy:
             "five minutes is five minutes, not the rest of the sprint"
         )
 
+    def test_the_allowance_ends_even_if_the_app_never_left_the_foreground(self):
+        """
+        Overhaul item 14. Before it the allowed app was remembered as an
+        answered sighting, so staying in it kept the notice away until the
+        sprint ended: "Allow 5 minutes" was "allow for the rest of the sprint".
+        """
+        policy = SoftOverlayPolicy()
+        assert policy.should_show("Discord", 0)
+        policy.allow_five_minutes("Discord", 0)
+        for tick in range(1, 150):
+            assert not policy.should_show("Discord", tick * 2), "quiet inside the five minutes"
+        assert policy.should_show("Discord", 300), (
+            "the allowance is up: the notice returns over the app that stayed in front"
+        )
+        assert not policy.should_show("Discord", 302), "and once, not on every sweep"
+        assert policy.tries == 2
+
     def test_back_to_work_goes_quiet_just_long_enough_to_get_out_of_the_way(self):
         """
         Bringing Basalt forward takes a moment. Without the quiet window the
@@ -353,18 +370,24 @@ class TestSoftOverlayPolicy:
             "going back to the distraction later must nudge again"
         )
 
-    def test_a_quiet_window_expiring_does_not_interrupt_what_you_are_doing(self):
+    def test_the_quiet_seconds_expiring_do_not_interrupt_what_you_are_doing(self):
         """
-        The notice appears when you go to the blocked app, not while you are in
-        it. Someone who asked for five minutes and is still in Discord at minute
-        six gets nothing until they leave and come back — a panel appearing over
-        a window they are typing in would be the worst moment for it.
+        The few quiet seconds after Back to work or Close running out bring
+        nothing back while the app is still in front: the notice was answered.
+
+        This test used to say the same of "Allow 5 minutes": someone still in
+        Discord at minute six got nothing until they left and came back. That
+        made the button mean "allow for the rest of the sprint", so overhaul
+        item 14 changed it on purpose; the allowance's own tests are above.
+        The notice's input lock is what keeps a returning notice from being
+        answered by a keystroke meant for the app.
         """
-        policy = SoftOverlayPolicy()
-        policy.should_show("Discord", 0)
-        policy.allow_five_minutes("Discord", 0)
-        for tick in range(1, 400, 2):
-            assert not policy.should_show("Discord", tick)
+        for answer in ("back_to_work", "close_it"):
+            policy = SoftOverlayPolicy()
+            policy.should_show("Discord", 0)
+            getattr(policy, answer)("Discord", 0)
+            for tick in range(1, 400, 2):
+                assert not policy.should_show("Discord", tick), answer
 
     def test_app_names_are_matched_without_case(self):
         policy = SoftOverlayPolicy()
@@ -448,16 +471,30 @@ class TestSoftOverlayPolicy:
 
     def test_the_sighting_is_remembered_even_when_nothing_is_drawn(self):
         """
-        Otherwise a suppressed app is a new sighting every sweep, and the moment
-        its five minutes are up the notice lands on a window mid-sentence.
+        Otherwise a quietened app is a new sighting every sweep, and the moment
+        the few quiet seconds after Back to work are up the notice lands again
+        on a window that is on its way out. (Until overhaul item 14 this also
+        kept an allowed app quiet for as long as it stayed in front. That was
+        the bug: an allowance now ends where the app stands, by its own rule
+        in ShouldShow, pinned below.)
         """
         body = self._body("public bool ShouldShow(string displayName, DateTime nowUtc)")
         assert body.index("_sighting = displayName;") < body.index("if (!isNewSighting)")
 
     def test_each_answer_maps_to_its_own_window(self):
         source = self._model()
-        assert ("public void AllowFiveMinutes(string displayName, DateTime nowUtc) => "
-                "Quieten(displayName, nowUtc, AllowWindow);") in source
+        allow = self._body("public void AllowFiveMinutes(string displayName, DateTime nowUtc)")
+        assert "Quieten(displayName, nowUtc, AllowWindow);" in allow
+        assert "_allowedUntil[displayName] = nowUtc + AllowWindow;" in allow, (
+            "the allowance's own end has to be recorded, or it never ends while "
+            "the app stays in front (overhaul item 14)"
+        )
+        show = self._body("public bool ShouldShow(string displayName, DateTime nowUtc)")
+        assert "if (AllowanceEnded(displayName, nowUtc)) isNewSighting = true;" in show
+        assert (show.index("if (AllowanceEnded(displayName, nowUtc))")
+                < show.index("if (!isNewSighting) return false;")), (
+            "the ended allowance has to be read before the same-sighting return"
+        )
         back = self._body("public void BackToWork(string displayName, DateTime nowUtc)")
         assert "TurnedBack++;" in back, "Back to work counts as turned back (1.0.10)"
         assert "Quieten(displayName, nowUtc, BackToWorkQuiet);" in back
@@ -502,6 +539,7 @@ class TestSoftOverlayPolicy:
     def test_reset_forgets_every_allowance(self):
         body = self._body("public void Reset()")
         assert "_quietUntil.Clear();" in body
+        assert "_allowedUntil.Clear();" in body
         assert "_sighting = null;" in body
         assert "_showing = false;" in body
 

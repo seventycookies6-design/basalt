@@ -300,6 +300,12 @@
                                     <TextBlock Text="{Binding ShieldBestFor}" Style="{StaticResource Body}" FontSize="13"
                                                AutomationProperties.AutomationId="ShieldBestForText"/>
                                 </WrapPanel>
+                                <!-- What Sealed's way out costs, before it is chosen (overhaul
+                                     item 22): the wait as it stands today, and the sentence. -->
+                                <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap"
+                                           Text="{Binding SealedCostText}"
+                                           Visibility="{Binding SealedCostVisible, Converter={StaticResource BoolVis}}"
+                                           AutomationProperties.AutomationId="SealedCostText"/>
                                 <!-- The shield's caveats: a template or Shift+3 can pick
                                      Sealed, so they sit with the selector. -->
                                 <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" TextWrapping="Wrap"
@@ -388,11 +394,27 @@
                                         <TextBlock Text="{Binding EndPanelText}" Style="{StaticResource Body}"
                                                    TextWrapping="Wrap" Margin="0,8,0,0"
                                                    AutomationProperties.AutomationId="EndPanelText"/>
-                                        <TextBox Style="{StaticResource Field}" Margin="0,12,0,0"
+                                        <!-- Sealed's sentence (overhaul item 22): new each time the
+                                             panel opens, and a TextBlock, so it cannot be selected
+                                             and copied into the box below. -->
+                                        <TextBlock Text="{Binding EndPhrase}" Style="{StaticResource Body}"
+                                                   Foreground="{DynamicResource Ink}" TextWrapping="Wrap" Margin="0,12,0,0"
+                                                   Visibility="{Binding PhraseRequired, Converter={StaticResource BoolVis}}"
+                                                   AutomationProperties.AutomationId="EndPhraseText"/>
+                                        <!-- Typed, not pasted: every way in for the clipboard is
+                                             refused in the code-behind, and nothing can be dropped. -->
+                                        <TextBox x:Name="EndPhraseBox" Style="{StaticResource Field}" Margin="0,8,0,0"
                                                  Text="{Binding PhraseText, UpdateSourceTrigger=PropertyChanged}"
                                                  Visibility="{Binding PhraseRequired, Converter={StaticResource BoolVis}}"
+                                                 AllowDrop="False" ContextMenu="{x:Null}"
+                                                 DataObject.Pasting="OnEndPhrasePasting"
+                                                 CommandManager.PreviewCanExecute="OnEndPhraseCanExecute"
+                                                 PreviewKeyDown="OnEndPhraseKeyDown"
+                                                 PreviewDragEnter="OnEndPhraseDrag"
+                                                 PreviewDragOver="OnEndPhraseDrag"
+                                                 PreviewDrop="OnEndPhraseDrag"
                                                  AutomationProperties.AutomationId="EndPhraseInput"
-                                                 AutomationProperties.Name="Type end my sprint to confirm"/>
+                                                 AutomationProperties.Name="Type the sentence shown above to confirm"/>
                                         <TextBlock Text="{Binding EndCountdownText}" Style="{StaticResource Caption}"
                                                    Margin="0,8,0,0"
                                                    AutomationProperties.AutomationId="EndCountdownText"/>
@@ -412,7 +434,8 @@
                             </StackPanel>
 
                             <!-- What is already open, before the shield goes up (F7) -->
-                            <StackPanel Visibility="{Binding RunningAppsPanelVisible, Converter={StaticResource BoolVis}}">
+                            <StackPanel x:Name="RunningAppsQuestion"
+                                        Visibility="{Binding RunningAppsPanelVisible, Converter={StaticResource BoolVis}}">
                                 <TextBlock Text="{Binding RunningAppsTitle}" Style="{StaticResource H2}"
                                            AutomationProperties.AutomationId="RunningAppsTitle"/>
                                 <TextBlock Text="{Binding RunningAppsExplanation}" Style="{StaticResource Body}"
@@ -421,16 +444,25 @@
                                 <TextBlock Text="{Binding RunningAppsSummary}" Style="{StaticResource Body}"
                                            Foreground="{DynamicResource Ink}" TextWrapping="Wrap" Margin="0,12,0,0"
                                            AutomationProperties.AutomationId="RunningAppsList"/>
-                                <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                                <!-- A WrapPanel, so the third button drops to its own row
+                                     in a narrow window instead of being clipped. -->
+                                <WrapPanel Margin="0,8,0,0">
                                     <Button Style="{StaticResource BtnPrimary}" Content="Close them now"
-                                            Command="{Binding CloseThemNowCommand}" Padding="20,0"
+                                            Command="{Binding CloseThemNowCommand}" Padding="20,0" Margin="0,8,12,0"
                                             AutomationProperties.AutomationId="CloseThemNowButton"
                                             AutomationProperties.Name="Close them now"/>
                                     <Button Style="{StaticResource BtnGhost}" Content="Start anyway"
-                                            Command="{Binding StartAnywayCommand}" Margin="12,0,0,0"
+                                            Command="{Binding StartAnywayCommand}" Margin="0,8,12,0"
                                             AutomationProperties.AutomationId="StartAnywayButton"
                                             AutomationProperties.Name="Start anyway"/>
-                                </StackPanel>
+                                    <!-- The way back (overhaul item 7a). IsCancel makes Escape
+                                         press it while this question is showing; a collapsed
+                                         button is never Escape's target. -->
+                                    <Button Style="{StaticResource BtnQuiet}" Content="Not now"
+                                            Command="{Binding NotNowCommand}" IsCancel="True" Margin="0,8,0,0"
+                                            AutomationProperties.AutomationId="NotNowButton"
+                                            AutomationProperties.Name="Not now, go back without starting"/>
+                                </WrapPanel>
                             </StackPanel>
 
                             <!-- sprint summary (F12): the end of a sprint, in the countdown's place -->
@@ -706,6 +738,13 @@
                                     Visibility="{Binding EndBreakVisible, Converter={StaticResource BoolVis}}"
                                     AutomationProperties.AutomationId="SkipBreakButton"
                                     AutomationProperties.Name="End break"/>
+                            <!-- Only while a cycle is paused (overhaul item 7b): its break
+                                 ended unseen, so the next sprint waits for a person. -->
+                            <Button Style="{StaticResource BtnQuiet}" Content="End cycle"
+                                    Command="{Binding EndCycleCommand}" Margin="0,4,0,4"
+                                    Visibility="{Binding CyclePaused, Converter={StaticResource BoolVis}}"
+                                    AutomationProperties.AutomationId="EndCycleButton"
+                                    AutomationProperties.Name="End cycle, without starting the next sprint"/>
                         </WrapPanel>
                     </Grid>
                 </ContentControl>

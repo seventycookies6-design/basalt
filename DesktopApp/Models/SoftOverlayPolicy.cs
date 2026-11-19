@@ -22,8 +22,11 @@ namespace FlowShield.Models;
 ///     the sighting rather than clearing it, and nothing shows again until the
 ///     app has left the foreground and returned.
 ///   * <b>a suppression window.</b> "Allow 5 minutes" means five minutes of
-///     silence for that app. "Back to work" gets a few quiet seconds too —
-///     bringing Basalt forward takes a moment, and the notice must not
+///     silence for that app, and five minutes only: when they are up the
+///     notice returns, even if the app never left the foreground (overhaul
+///     item 14; before it, an allowed app that stayed in front was allowed
+///     for the rest of the sprint). "Back to work" gets a few quiet seconds
+///     too — bringing Basalt forward takes a moment, and the notice must not
 ///     reappear in the gap before it does. Close keeps the same few seconds,
 ///     so a quick bounce out of the app and back does not re-trigger it.
 ///
@@ -88,6 +91,15 @@ public class SoftOverlayPolicy
     private readonly Dictionary<string, DateTime> _quietUntil =
         new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// When each app's "Allow 5 minutes" runs out. Kept apart from
+    /// <see cref="_quietUntil"/> because only an allowance ends in place: the
+    /// few quiet seconds after Back to work or Close must not bring the notice
+    /// back over an app that is still in front.
+    /// </summary>
+    private readonly Dictionary<string, DateTime> _allowedUntil =
+        new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The blocked app in front right now, or null when none is.</summary>
     private string? _sighting;
 
@@ -102,6 +114,11 @@ public class SoftOverlayPolicy
     {
         var isNewSighting = !string.Equals(_sighting, displayName, StringComparison.OrdinalIgnoreCase);
         _sighting = displayName;
+
+        // "Allow 5 minutes" is five minutes. An allowance that has run out
+        // makes the app a fresh sighting where it stands, so staying in the
+        // allowed app does not stretch it to the end of the sprint.
+        if (AllowanceEnded(displayName, nowUtc)) isNewSighting = true;
 
         if (!isNewSighting) return false;
         if (IsQuiet(displayName, nowUtc)) return false;
@@ -124,8 +141,23 @@ public class SoftOverlayPolicy
     }
 
     /// <summary>"Allow 5 minutes": no notice for this app until the window is up.</summary>
-    public void AllowFiveMinutes(string displayName, DateTime nowUtc) =>
+    public void AllowFiveMinutes(string displayName, DateTime nowUtc)
+    {
         Quieten(displayName, nowUtc, AllowWindow);
+        _allowedUntil[displayName] = nowUtc + AllowWindow;
+    }
+
+    /// <summary>
+    /// True once, when this app's allowance has run out: the entry is taken
+    /// away as it is read, so the notice that follows is answered like any
+    /// other and does not come back every sweep.
+    /// </summary>
+    private bool AllowanceEnded(string displayName, DateTime nowUtc)
+    {
+        if (!_allowedUntil.TryGetValue(displayName, out var until) || nowUtc < until) return false;
+        _allowedUntil.Remove(displayName);
+        return true;
+    }
 
     /// <summary>"Back to work": down now, and quiet for a few seconds. Counts as turned back.</summary>
     public void BackToWork(string displayName, DateTime nowUtc)
@@ -170,6 +202,7 @@ public class SoftOverlayPolicy
     public void Reset()
     {
         _quietUntil.Clear();
+        _allowedUntil.Clear();
         _sighting = null;
         _showing = false;
         Tries = 0;

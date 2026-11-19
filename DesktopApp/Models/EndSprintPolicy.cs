@@ -12,7 +12,7 @@ public enum EndFlow
     /// <summary>Firm: a confirmation whose "End anyway" unlocks after a short countdown.</summary>
     Confirm,
 
-    /// <summary>Sealed: a longer countdown, then the phrase has to be typed.</summary>
+    /// <summary>Sealed: a longer countdown, then a sentence has to be typed.</summary>
     Sealed,
 }
 
@@ -26,9 +26,6 @@ public enum EndFlow
 /// </summary>
 public static class EndSprintPolicy
 {
-    /// <summary>The literal phrase a Sealed sprint needs before it can be ended.</summary>
-    public const string SealedPhrase = "end my sprint";
-
     /// <summary>
     /// Shrinks every wait to a few seconds so the UI test suite doesn't sit
     /// through them. Set only by the --short-timers launch flag; it never skips
@@ -89,6 +86,64 @@ public static class EndSprintPolicy
     };
 
     /// <summary>
+    /// The same, with Sealed's wait as it stands for this person today: it
+    /// grows with <paramref name="endedEarlyRecently"/> (<see cref="SealedWait"/>).
+    /// Firm's wait does not grow.
+    /// </summary>
+    public static TimeSpan DelayFor(EndFlow flow, int endedEarlyRecently) =>
+        flow == EndFlow.Sealed ? SealedWait(endedEarlyRecently) : DelayFor(flow);
+
+    /// <summary>How far back an early end still lengthens Sealed's wait.</summary>
+    public static readonly TimeSpan SealedWaitWindow = TimeSpan.FromDays(7);
+
+    /// <summary>The longest Sealed ever makes anyone wait.</summary>
+    public static readonly TimeSpan SealedWaitCap = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// Sprints ended early in the last seven days, at any shield (overhaul
+    /// item 22). A sprint cancelled inside the grace period leaves no record
+    /// and is not one of them; neither is an interrupted sprint, which nobody
+    /// chose to end.
+    /// </summary>
+    public static int EndedEarlyRecently(IEnumerable<FocusSession> sessions, DateTime nowUtc) =>
+        sessions.Count(s => s.EndedEarly && s.EndedUtc!.Value > nowUtc - SealedWaitWindow);
+
+    /// <summary>
+    /// Sealed's wait before its sentence can confirm (overhaul item 22). A
+    /// fixed thirty seconds was a speed bump the same size on the tenth early
+    /// end as on the first. It now doubles with each sprint ended early in
+    /// the last seven days: 30 s, 60 s, 120 s, 240 s, then the five-minute
+    /// cap. A week without ending early brings it back to thirty seconds.
+    /// Today states the current wait before Start (ShieldCopy.SealedCost), so
+    /// the cost is known before the sprint is chosen.
+    ///
+    /// Under --short-timers it stays at the short <see cref="SealedCountdown"/>,
+    /// so the UI suite's waits do not depend on what it did earlier.
+    /// </summary>
+    public static TimeSpan SealedWait(int endedEarlyRecently)
+    {
+        if (UseShortTimers) return SealedCountdown;
+
+        // Five minutes is reached at the fourth early end; the clamp only
+        // keeps the shift small for a damaged or enormous history.
+        var doublings = Math.Clamp(endedEarlyRecently, 0, 8);
+        var wait = TimeSpan.FromTicks(SealedCountdown.Ticks << doublings);
+        return wait > SealedWaitCap ? SealedWaitCap : wait;
+    }
+
+    /// <summary>
+    /// The line under the end panel while its wait runs: "You can end it in
+    /// 12 s.", or "in 3:12." once the wait is a minute or more.
+    /// </summary>
+    public static string WaitText(TimeSpan left)
+    {
+        var seconds = (int)Math.Ceiling(Math.Max(left.TotalSeconds, 0));
+        return seconds >= 60
+            ? $"You can end it in {seconds / 60}:{seconds % 60:00}."
+            : $"You can end it in {seconds} s.";
+    }
+
+    /// <summary>
     /// Momentum after ending a sprint early. Abandoning decays it rather than
     /// resetting it; giving up on a Sealed sprint, which you chose because you
     /// wanted it to hold, costs more.
@@ -98,8 +153,20 @@ public static class EndSprintPolicy
             ? Math.Round(Math.Max(0, score * 0.7 - 5), 1)
             : Math.Round(Math.Max(0, score * 0.85 - 2), 1);
 
-    /// <summary>Forgiving about case and spacing, strict about the words.</summary>
-    public static bool PhraseMatches(string? typed) =>
-        string.Join(' ', (typed ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-            .Equals(SealedPhrase, StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Whether what was typed is the sentence the end panel is showing
+    /// (<see cref="SealedSentence"/>; until overhaul item 22 it was the fixed
+    /// phrase "end my sprint"). Forgiving about case and spacing, strict about
+    /// the words. Nothing matches when there is no sentence to type, so an
+    /// empty box can never confirm.
+    /// </summary>
+    public static bool PhraseMatches(string? typed, string? phrase)
+    {
+        var wanted = Spaced(phrase);
+        return wanted.Length > 0 && Spaced(typed).Equals(wanted, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The words with one space between them and none around them.</summary>
+    private static string Spaced(string? text) =>
+        string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }

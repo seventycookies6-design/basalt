@@ -191,9 +191,14 @@ def momentum_after_ending(score: float, shield: str) -> float:
     return round(max(0.0, score * 0.85 - 2), 1)
 
 
-def phrase_matches(typed: str) -> bool:
-    """Mirror of EndSprintPolicy.PhraseMatches."""
-    return " ".join((typed or "").split()).lower() == "end my sprint"
+def phrase_matches(typed: str, phrase: str = "the quiet river rests gently beside the garden") -> bool:
+    """
+    Mirror of EndSprintPolicy.PhraseMatches. Since overhaul item 22 the phrase
+    is the sentence the end panel shows, not the fixed "end my sprint"; no
+    sentence, no match.
+    """
+    wanted = " ".join((phrase or "").split()).lower()
+    return bool(wanted) and " ".join((typed or "").split()).lower() == wanted
 
 
 def notification_allowed(kind: str, *, master=True, kind_on=True, sprint_running=False) -> bool:
@@ -476,6 +481,7 @@ class SoftOverlayPolicy:
 
     def __init__(self):
         self.quiet_until: dict[str, float] = {}
+        self.allowed_until: dict[str, float] = {}
         self.sighting: str | None = None
         self.showing = False
         self.tries = 0
@@ -484,6 +490,12 @@ class SoftOverlayPolicy:
     def should_show(self, app: str, now: float) -> bool:
         is_new = self.sighting is None or self.sighting.lower() != app.lower()
         self.sighting = app
+        # Overhaul item 14: an allowance that has run out is a fresh sighting
+        # where the app stands, read once.
+        until = self.allowed_until.get(app.lower())
+        if until is not None and now >= until:
+            del self.allowed_until[app.lower()]
+            is_new = True
         if not is_new:
             return False
         if self.is_quiet(app, now):
@@ -500,6 +512,7 @@ class SoftOverlayPolicy:
 
     def allow_five_minutes(self, app: str, now: float) -> None:
         self._quieten(app, now, self.ALLOW_WINDOW)
+        self.allowed_until[app.lower()] = now + self.ALLOW_WINDOW
 
     def back_to_work(self, app: str, now: float) -> None:
         self.turned_back += 1
@@ -523,6 +536,7 @@ class SoftOverlayPolicy:
 
     def reset(self) -> None:
         self.quiet_until.clear()
+        self.allowed_until.clear()
         self.sighting = None
         self.showing = False
         self.tries = 0

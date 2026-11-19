@@ -227,7 +227,9 @@ class TestBreakCopyTracksScheduledSleepWindow:
         call = " ".join(call.split())
         assert re.search(
             r"BreakCopy\.EndingSoon\(\s*AppBlockerService\.IsWithinSleepWindow\(\s*S\s*,\s*"
-            r"_endsAtUtc\.ToLocalTime\(\)\s*\)\s*,\s*"
+            # EndsAtUtc since overhaul item 8: the end by the PC's clock as it
+            # reads now, which is what a sleep window is compared against.
+            r"EndsAtUtc\.ToLocalTime\(\)\s*\)\s*,\s*"
             r"SleepBlockingViewModel\.Format\(\s*S\.SleepBlockEndTime\s*\)\s*\)",
             call,
         ), f"#304: the notification's words must come from BreakCopy.EndingSoon; got {call!r}"

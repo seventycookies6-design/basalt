@@ -30,6 +30,33 @@ public static class BreakCopy
             : $"{minutes} minutes with the shield down. It changes nothing about your momentum.";
     }
 
+    /// <summary>The break card's title while a cycle waits to be started again.</summary>
+    public const string PausedTitle = "Cycle paused";
+
+    /// <summary>
+    /// The break card while a cycle is paused (overhaul item 7b): the break's
+    /// end was seen late, so the next sprint was not started. It says only
+    /// what is known (the break ended a while ago) and what pressing the
+    /// button does at this shield: at Soft nothing is closed, so nothing says
+    /// it will be.
+    /// </summary>
+    /// <param name="cycleLabel">"Sprint 2 of 3", as <see cref="CycleState.CycleLabel"/> writes it.</param>
+    /// <param name="closesOpenApps">The shield closes blocked apps (Firm and Sealed).</param>
+    public static string PausedText(string cycleLabel, bool closesOpenApps)
+    {
+        var text = $"The break ended a while ago, so {LowerFirst(cycleLabel)} was not started for you. Start it when you are ready.";
+        return closesOpenApps
+            ? text + " Blocked apps that are open will be asked to close."
+            : text;
+    }
+
+    /// <summary>The notification for the same moment.</summary>
+    public static string PausedNotice(string cycleLabel) =>
+        $"The break ended a while ago. {cycleLabel} starts when you say so.";
+
+    private static string LowerFirst(string text) =>
+        text.Length == 0 ? text : char.ToLowerInvariant(text[0]) + text[1..];
+
     /// <summary>
     /// The status line beside "Now" while a break runs (#431; it sat under
     /// the ring until the redesign). It says which shield is up: inside the
