@@ -280,7 +280,9 @@ class TestPrivacyClaimsMatchTheCode:
     def test_delete_everything_releases_the_seat_first(self):
         delete_method = self.DATA_PRIVACY.split("DeleteEverythingAsync(")[-1]
         assert "DeactivateAsync" in delete_method
-        assert "settingsService.Reset()" in delete_method
+        assert "settingsService.PurgeEverything()" in delete_method
+        assert delete_method.index("DeactivateAsync") < delete_method.index("settingsService.PurgeEverything()"), \
+            "the seat is released while the record that identifies it still exists"
 
     def test_legal_privacy_policy_matches_the_same_fields(self):
         policy = self.LEGAL.lower()

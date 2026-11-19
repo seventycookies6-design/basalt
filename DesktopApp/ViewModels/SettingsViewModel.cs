@@ -35,6 +35,7 @@ public class SettingsViewModel : ViewModelBase
         SkipTodayCommand = new RelayCommand(ToggleSkipToday, () => CanSkipToday || SkippedToday);
         ExportJournalCommand = new RelayCommand(ExportJournal);
         ExportDataCommand = new RelayCommand(ExportData);
+        RestoreBackupCommand = new RelayCommand(RestoreBackup, _ => !IsBusy && !_main.IsSprintRunning);
         // A sealed sprint locks the blocklist precisely so it can't be escaped;
         // relaunching the app would drop the shield entirely, same guard as
         // RestartForUpdate above.
@@ -1008,6 +1009,84 @@ public class SettingsViewModel : ViewModelBase
             Log.Info($"data export failed: {ex.Message}");
             DataStatusText = "Could not save that file. Try another folder.";
         }
+    }
+
+    // ---- backups (overhaul item 4) ----
+
+    /// <summary>One restorable copy, as a row under Settings → Your data.</summary>
+    public sealed record BackupRow(string Label, SettingsBackup Backup)
+    {
+        public string AutomationId => "RestoreBackup_" + System.IO.Path.GetFileNameWithoutExtension(Backup.Path);
+    }
+
+    private IReadOnlyList<BackupRow> _backups = Array.Empty<BackupRow>();
+    public IReadOnlyList<BackupRow> Backups
+    {
+        get => _backups;
+        private set
+        {
+            _backups = value;
+            Raise();
+            Raise(nameof(HasBackups));
+            Raise(nameof(NoBackups));
+        }
+    }
+
+    public bool HasBackups => _backups.Count > 0;
+    public bool NoBackups => _backups.Count == 0;
+
+    private bool _backupsOpen;
+    /// <summary>Open state of the "Restore a backup" disclosure; the list is read from disk when it opens.</summary>
+    public bool BackupsOpen
+    {
+        get => _backupsOpen;
+        set
+        {
+            if (!Set(ref _backupsOpen, value)) return;
+            if (value) RefreshBackups();
+        }
+    }
+
+    public RelayCommand RestoreBackupCommand { get; private set; } = null!;
+
+    private void RefreshBackups()
+    {
+        var now = DateTime.Now;
+        Backups = _main.SettingsService.ListBackups()
+            .Select(b => new BackupRow(SettingsRecoveryCopy.BackupLabel(b, now), b))
+            .ToList();
+    }
+
+    private void RestoreBackup(object? parameter)
+    {
+        if (parameter is not BackupRow row) return;
+
+        // Same rule as Delete everything and RestartForUpdate: a restart would
+        // drop a shield the customer raised, a Sealed one included.
+        if (_main.IsSprintRunning)
+        {
+            DataStatusText = "Finish your sprint first. Restoring a backup restarts Basalt, which would end it.";
+            return;
+        }
+
+        var question = SettingsRecoveryCopy.RestoreQuestion(row.Backup, DateTime.Now);
+        if (!Views.ConfirmDeleteDialog.Ask(question, "Restore this copy")) return;
+
+        // What is in memory goes to disk first, so the file the restore
+        // replaces (kept as the save before the latest) is truly current and
+        // the restore can be undone.
+        _main.SaveSettings();
+
+        if (!_main.SettingsService.TryRestore(row.Backup.Path, out var error))
+        {
+            Log.Warn($"restore refused: {error}");
+            DataStatusText = "That copy could not be read, so nothing was changed.";
+            RefreshBackups();
+            return;
+        }
+
+        JumpListService.Clear();
+        _main.RestartAfterRestore();
     }
 
     private async Task DeleteEverythingAsync()

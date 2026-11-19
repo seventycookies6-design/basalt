@@ -37,6 +37,13 @@ public class TodayViewModel : ViewModelBase
             _main.SaveSettings();
             Raise(nameof(WhatsNewVisible));
         });
+        DismissRecoveryNoticeCommand = new RelayCommand(() =>
+        {
+            S.RecoveryNotice = null;
+            _main.SaveSettings();
+            Raise(nameof(RecoveryNoticeVisible));
+        });
+        ShowDataFolderCommand = new RelayCommand(() => _main.OpenUrl(_main.SettingsService.SettingsDirectory));
 
         // Normal priority (#319), as the scheduler's since #316: WPF's default,
         // Background, sits below input, rendering and the calls that serve UI
@@ -100,6 +107,15 @@ public class TodayViewModel : ViewModelBase
     public string WhatsNewTitle => _whatsNew.Title;
     public IReadOnlyList<ReleaseNoteLine> WhatsNewLines => _whatsNew.Lines;
     public RelayCommand DismissWhatsNewCommand { get; }
+
+    // ---- "Basalt restored a backup" / "could not read its settings" ----
+    // Shown until OK is pressed, on every launch, because the alternative is a
+    // customer who finds a week of sprints gone and never learns why.
+    public bool RecoveryNoticeVisible => S.RecoveryNotice?.NeedsNotice == true;
+    public string RecoveryNoticeTitle => S.RecoveryNotice is { } report ? SettingsRecoveryCopy.Title(report) : "";
+    public string RecoveryNoticeText => S.RecoveryNotice is { } report ? SettingsRecoveryCopy.Body(report, DateTime.Now) : "";
+    public RelayCommand DismissRecoveryNoticeCommand { get; }
+    public RelayCommand ShowDataFolderCommand { get; }
 
     public RelayCommand StartCommand { get; }
 

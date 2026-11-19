@@ -26,6 +26,9 @@ public class MainViewModel : ViewModelBase
     {
         SettingsService = settingsService;
         Settings = settingsService.Load();
+        // A file that could not be read is said out loud (Today's notice),
+        // not papered over with defaults.
+        if (settingsService.LastLoad.NeedsNotice) Settings.RecoveryNotice = settingsService.LastLoad;
         // Background save failures stay in the coordinator's log, with no toast.
         UpdateCoordinator = new UpdateCoordinator(Settings, Updates, () => SettingsService.Save(Settings),
             () => UpdateActivity,
@@ -570,6 +573,27 @@ public class MainViewModel : ViewModelBase
     /// it risks something re-persisting them before it exits. --reset is the
     /// same flag the automation suite uses for a deterministic clean install.
     /// </summary>
+    /// <summary>
+    /// Restarts after Settings restored a backup. The file on disk is the
+    /// restored copy and the settings in memory are what it replaced, so
+    /// nothing is saved on the way out.
+    /// </summary>
+    public void RestartAfterRestore()
+    {
+        SkipSaveOnExit = true;
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exe))
+                Process.Start(new ProcessStartInfo(exe, Program.RestartedFlag) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Error("could not relaunch after restoring a backup", ex);
+        }
+        Application.Current.Shutdown();
+    }
+
     public void RestartToFirstRun()
     {
         SkipSaveOnExit = true;
