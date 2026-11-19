@@ -133,6 +133,84 @@ public static class HistoryStats
         _ => $"{weeksBack} weeks ago",
     };
 
+    // -------------------------------------------------------------- all time
+
+    /// <summary>The whole record in four figures (item 26).</summary>
+    /// <param name="FocusMinutes">Minutes every sprint actually ran, whatever its outcome.</param>
+    /// <param name="SprintsCompleted">Finished sprints only.</param>
+    /// <param name="FirstDay">The local day of the first sprint, or null with none.</param>
+    /// <param name="BestWeekStart">The Monday of the week with the most focus minutes, or null with none.</param>
+    /// <param name="BestWeekMinutes">That week's focus minutes.</param>
+    public readonly record struct AllTime(
+        double FocusMinutes,
+        int SprintsCompleted,
+        DateTime? FirstDay,
+        DateTime? BestWeekStart,
+        double BestWeekMinutes);
+
+    /// <summary>
+    /// Every stored sprint, added up by the rules <see cref="ForWeek"/> uses:
+    /// minutes count whatever the outcome, "completed" counts finished sprints,
+    /// and a sprint belongs to the Monday-to-Sunday week of the local day it
+    /// started. So the best week here is always a week Previous week can show
+    /// with the same hours.
+    ///
+    /// Two weeks with the same minutes: the earlier one stays the best, because
+    /// a record is beaten, not matched. A history whose sprints all ran for no
+    /// time at all has no best week.
+    /// </summary>
+    public static AllTime Overall(IEnumerable<FocusSession> sessions)
+    {
+        var all = sessions.ToList();
+        if (all.Count == 0) return new AllTime(0, 0, null, null, 0);
+
+        var best = all
+            .GroupBy(s => WeekStart(DayOf(s)))
+            .Select(g => (Start: g.Key, Minutes: Math.Round(g.Sum(s => s.ActualMinutes), 1)))
+            .Where(w => w.Minutes > 0)
+            .OrderByDescending(w => w.Minutes)
+            .ThenBy(w => w.Start)
+            .Select(w => ((DateTime Start, double Minutes)?)w)
+            .FirstOrDefault();
+
+        return new AllTime(
+            Math.Round(all.Sum(s => s.ActualMinutes), 1),
+            all.Count(s => s.Completed),
+            all.Min(DayOf),
+            best?.Start,
+            best?.Minutes ?? 0);
+    }
+
+    /// <summary>Minutes as the page writes hours: one decimal, in the PC's number format.</summary>
+    public static string Hours(double minutes, CultureInfo? culture = null) =>
+        (minutes / 60).ToString("0.0", culture ?? CultureInfo.CurrentCulture);
+
+    /// <summary>
+    /// "All time: 42.5 hours focused and 96 sprints completed since 14/03/2026."
+    /// Empty with no sprints, which hides the line.
+    /// </summary>
+    public static string AllTimeText(AllTime all, CultureInfo? culture = null)
+    {
+        if (all.FirstDay is not { } first) return "";
+        var c = culture ?? CultureInfo.CurrentCulture;
+        var sprints = all.SprintsCompleted == 1
+            ? "1 sprint completed"
+            : $"{all.SprintsCompleted.ToString("N0", c)} sprints completed";
+        return $"All time: {Hours(all.FocusMinutes, c)} hours focused and {sprints} "
+            + $"since {HistoryDates.Date(first, c)}.";
+    }
+
+    /// <summary>
+    /// "Best week so far: 9.5 hours, 12 Oct – 18 Oct." Empty until a week has
+    /// any focus time in it.
+    /// </summary>
+    public static string BestWeekText(AllTime all, DateTime nowLocal, CultureInfo? culture = null)
+    {
+        if (all.BestWeekStart is not { } start) return "";
+        return $"Best week so far: {Hours(all.BestWeekMinutes, culture)} hours, "
+            + $"{HistoryDates.Range(start, start.AddDays(6), nowLocal, culture)}.";
+    }
+
     /// <summary>
     /// "Turned back 4 times", for the summary card and History alike, or an
     /// empty string at zero so both hide the line rather than print a zero.

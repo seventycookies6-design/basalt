@@ -16,6 +16,7 @@ internal static partial class Commands
     {
         "history-dates" => HistoryDateText(request),
         "history-week-back" => HistoryWeekBack(request),
+        "history-all-time" => HistoryAllTime(request),
         _ => null,
     };
 
@@ -67,6 +68,27 @@ internal static partial class Commands
             ["turned_back"] = week.TurnedBack,
             ["title"] = HistoryStats.WeekTitle(back),
             ["limit"] = HistoryStats.WeeksBackToFirst(sessions, now),
+        };
+    }
+
+    /// <summary>
+    /// {"sessions", "now", "culture"?} -> HistoryStats.Overall's figures and the
+    /// two lines the page writes from them.
+    /// </summary>
+    private static JsonNode HistoryAllTime(JsonObject request)
+    {
+        var culture = CultureInfo.GetCultureInfo((string?)request["culture"] ?? "en-GB");
+        var all = HistoryStats.Overall(HistorySessions(request));
+        string? Day(DateTime? d) => d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return new JsonObject
+        {
+            ["minutes"] = all.FocusMinutes,
+            ["completed"] = all.SprintsCompleted,
+            ["first_day"] = Day(all.FirstDay),
+            ["best_week_start"] = Day(all.BestWeekStart),
+            ["best_week_minutes"] = all.BestWeekMinutes,
+            ["text"] = HistoryStats.AllTimeText(all, culture),
+            ["best_text"] = HistoryStats.BestWeekText(all, HistoryLocal(request, "now"), culture),
         };
     }
 }

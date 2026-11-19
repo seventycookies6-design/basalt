@@ -722,3 +722,86 @@ class TestHistoryWeekNavigation:
                           sessions=[_sprint("2025-12-23T12:00:00Z")])
         assert (week["start"], week["end"]) == ("2025-12-22", "2025-12-28")
         assert week["completed"] == 1
+
+
+# ================================================= History: the all-time line
+
+class TestHistoryAllTime:
+    """
+    Item 26: total hours, sprints completed, the day of the first sprint and
+    the best week so far, by the same rules the week card uses.
+    """
+
+    NOW = "2026-11-18T09:00:00"
+
+    SESSIONS = [
+        _sprint("2026-10-27T12:00:00Z", minutes=50, planned=50),               # week of Mon 26 Oct
+        _sprint("2026-11-10T12:00:00Z"),                                       # week of Mon 9 Nov
+        _sprint("2026-11-12T12:00:00Z", minutes=40, planned=50, completed=False),
+        _sprint("2026-11-17T12:00:00Z"),                                       # week of Mon 16 Nov
+    ]
+
+    def _all(self, sessions=None, culture="en-GB", now=None):
+        answer = probe({"cmd": "history-all-time", "now": now or self.NOW, "culture": culture,
+                        "sessions": self.SESSIONS if sessions is None else sessions})
+        return {k: _plain(v) if isinstance(v, str) else v for k, v in answer.items()}
+
+    def test_an_empty_history_has_no_figures_and_no_lines(self):
+        answer = self._all(sessions=[])
+        assert (answer["minutes"], answer["completed"]) == (0, 0)
+        assert answer["first_day"] is None and answer["best_week_start"] is None
+        assert answer["text"] == "" and answer["best_text"] == "", \
+            "an empty line is hidden; a new user is not shown a row of zeros"
+
+    def test_minutes_count_every_sprint_and_completed_counts_finished_ones(self):
+        answer = self._all()
+        assert answer["minutes"] == 140, "the sprint ended early still counts its 40 minutes"
+        assert answer["completed"] == 3
+
+    def test_the_first_sprint_is_the_earliest_whatever_order_they_are_stored_in(self):
+        assert self._all()["first_day"] == "2026-10-27"
+        assert self._all(sessions=list(reversed(self.SESSIONS)))["first_day"] == "2026-10-27"
+
+    def test_the_best_week_is_the_one_with_the_most_minutes(self):
+        answer = self._all()
+        assert answer["best_week_start"] == "2026-11-09", "a Monday: weeks run Monday to Sunday"
+        assert answer["best_week_minutes"] == 65
+
+    def test_a_week_that_only_matches_the_record_does_not_take_it(self):
+        answer = self._all(sessions=[
+            _sprint("2026-11-10T12:00:00Z"),
+            _sprint("2026-10-27T12:00:00Z"),
+        ])
+        assert answer["best_week_start"] == "2026-10-26"
+
+    def test_a_sunday_sprint_counts_for_the_week_ending_that_day(self):
+        answer = self._all(sessions=[
+            _sprint("2026-11-15T12:00:00Z", minutes=30, planned=30),   # Sunday
+            _sprint("2026-11-16T12:00:00Z", minutes=20, planned=25),   # Monday, the next week
+        ])
+        assert answer["best_week_start"] == "2026-11-09"
+        assert answer["best_week_minutes"] == 30
+
+    def test_the_best_week_agrees_with_what_previous_week_shows(self):
+        best = self._all()
+        week = probe({"cmd": "history-week-back", "now": self.NOW, "weeks_back": 1,
+                      "sessions": self.SESSIONS})
+        assert week["start"] == best["best_week_start"]
+        assert week["minutes"] == best["best_week_minutes"]
+
+    def test_the_line_says_hours_sprints_and_the_first_day(self):
+        answer = self._all()
+        assert answer["text"] == \
+            "All time: 2.3 hours focused and 3 sprints completed since 27/10/2026."
+        assert answer["best_text"] == "Best week so far: 1.1 hours, 9 Nov – 15 Nov."
+
+    def test_one_sprint_is_singular(self):
+        answer = self._all(sessions=[_sprint("2026-11-17T12:00:00Z")])
+        assert "1 sprint completed" in answer["text"]
+
+    def test_the_first_day_is_written_the_pcs_way(self):
+        assert "since 10/27/2026." in self._all(culture="en-US")["text"]
+
+    def test_a_best_week_in_another_year_names_the_year(self):
+        answer = self._all(sessions=[_sprint("2025-12-23T12:00:00Z")], now="2026-11-18T09:00:00")
+        assert "2025" in answer["best_text"]

@@ -780,3 +780,27 @@ class TestHistoryRecord:
         vm = self._read(self.VM)
         refresh = vm.split("public void Refresh()", 1)[1]
         assert "ShowWeek(0);" in refresh, "History always opens on the current week"
+
+    # ------------------------------------------------------------- all time
+
+    def test_the_all_time_line_is_on_the_page_and_hidden_when_empty(self):
+        xaml = self._read(self.XAML)
+        for automation_id, binding in (("AllTimeText", "AllTimeText"), ("BestWeekText", "BestWeekText")):
+            block = re.search(
+                r'<TextBlock\b(?=[^>]*AutomationProperties\.AutomationId="' + automation_id + r'")[^>]*>',
+                xaml, re.S)
+            assert block, f"{automation_id} must be a TextBlock on History"
+            assert f'Text="{{Binding {binding}}}"' in block.group(0)
+            assert f"{{Binding {binding}, Converter={{StaticResource NonEmptyVis}}}}" in block.group(0), \
+                "a new user is not shown an empty all-time line"
+            assert "AutomationProperties.Name" not in block.group(0), \
+                "a Name override would hide the figures from a screen reader (#222)"
+
+    def test_the_all_time_figures_come_from_the_stored_sprints(self):
+        vm = self._read(self.VM)
+        assert "HistoryStats.Overall(S.Sessions)" in vm
+        model = self._read(self.MODEL)
+        overall = model.split("public static AllTime Overall", 1)[1].split("\n    }", 1)[0]
+        assert "WeekStart(DayOf(s))" in overall, "the best week is a Monday-to-Sunday week in local time"
+        for forbidden in ("MomentumScore", "CurrentStreak", "BlocksToday", "DateTime.Now"):
+            assert forbidden not in overall

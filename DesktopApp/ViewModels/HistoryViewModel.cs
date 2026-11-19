@@ -212,7 +212,7 @@ public class HistoryViewModel : ViewModelBase
 
         WeekTitleText = HistoryStats.WeekTitle(_weeksBack);
         WeekRangeText = HistoryDates.Range(week.Start, week.End, now);
-        WeekFocusText = (week.FocusMinutes / 60).ToString("0.0");
+        WeekFocusText = HistoryStats.Hours(week.FocusMinutes);
         WeekSprintsText = week.SprintsCompleted.ToString("0");
         WeekDistractionsText = week.Distractions.ToString("0");
         _weekBlocks = week.Distractions;
@@ -221,6 +221,16 @@ public class HistoryViewModel : ViewModelBase
         CanShowNextWeek = _weeksBack > 0;
         Raise(nameof(MostBlockedNoteText));
     }
+
+    // -------------------------------------------------------------- all time
+
+    private string _allTimeText = "";
+    /// <summary>Hours, sprints completed and the day of the first sprint. Empty, and so hidden, with no sprints.</summary>
+    public string AllTimeText { get => _allTimeText; private set => Set(ref _allTimeText, value); }
+
+    private string _bestWeekText = "";
+    /// <summary>The week with the most focus time so far. Empty until there is one.</summary>
+    public string BestWeekText { get => _bestWeekText; private set => Set(ref _bestWeekText, value); }
 
     private string _weekRangeText = "";
     public string WeekRangeText { get => _weekRangeText; private set => Set(ref _weekRangeText, value); }
@@ -344,6 +354,10 @@ public class HistoryViewModel : ViewModelBase
         MostBlockedText = HistoryStats.MostBlocked(S.Profiles.SelectMany(p => p.Apps));
         // A visit always opens on this week, whichever week was left showing.
         ShowWeek(0);
+
+        var allTime = HistoryStats.Overall(S.Sessions);
+        AllTimeText = HistoryStats.AllTimeText(allTime);
+        BestWeekText = HistoryStats.BestWeekText(allTime, now);
 
         MomentumText = S.MomentumScore.ToString("0");
         MomentumWeekText = HistoryStats.MomentumWeekText(HistoryStats.MomentumChangeThisWeek(S, now));

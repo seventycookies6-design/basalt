@@ -236,6 +236,20 @@
                         </StackPanel>
                     </inf:AdaptiveColumns>
 
+                    <!-- Item 26: the whole record in one line, and the best week
+                         in another. Both are empty, and so hidden, until there
+                         is a sprint to count. -->
+                    <TextBlock Text="{Binding AllTimeText}" Style="{StaticResource Body}"
+                               Margin="0,16,0,0"
+                               Typography.NumeralAlignment="Tabular"
+                               Visibility="{Binding AllTimeText, Converter={StaticResource NonEmptyVis}}"
+                               AutomationProperties.AutomationId="AllTimeText"/>
+                    <TextBlock Text="{Binding BestWeekText}" Style="{StaticResource Caption}"
+                               Margin="0,2,0,0"
+                               Typography.NumeralAlignment="Tabular"
+                               Visibility="{Binding BestWeekText, Converter={StaticResource NonEmptyVis}}"
+                               AutomationProperties.AutomationId="BestWeekText"/>
+
                     <!-- The rule, opened in place under the summary. One TextBlock,
                          not an ItemsControl: no AutomationId sits on an
                          ItemsControl on this page. -->
