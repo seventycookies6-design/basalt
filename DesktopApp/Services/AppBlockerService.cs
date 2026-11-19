@@ -155,7 +155,54 @@ public class AppBlockerService : IDisposable
     /// </summary>
     private readonly Dictionary<string, PendingExit> _awaitingExit = new(StringComparer.OrdinalIgnoreCase);
 
-    private sealed record PendingExit(BlockedApp App, ShieldLevel Shield, bool Counts, int Attempts);
+    private sealed record PendingExit(BlockedApp App, string Display, ShieldLevel Shield, bool Counts, int Attempts);
+
+    /// <summary>Where running processes' executables are, for entries that block by folder (overhaul item 25).</summary>
+    private readonly ProcessPaths _paths = new();
+
+    /// <summary>One folder a blocklist entry blocks by, normalised, and the entry.</summary>
+    private sealed record FolderEntry(string Folder, BlockedApp App);
+
+    /// <summary>
+    /// The folders the enabled entries block by. A folder too broad to be
+    /// meant (a drive, Windows, Program Files, Basalt's own) is dropped here,
+    /// so nothing a settings file says can turn the shield on the whole PC.
+    /// </summary>
+    private static List<(string Folder, FolderEntry Target)> FolderTargets(IEnumerable<BlockedApp> apps)
+    {
+        var folders = new List<(string Folder, FolderEntry Target)>();
+        foreach (var app in apps)
+        {
+            if (!app.IsEnabled || !app.IsFolderEntry) continue;
+            foreach (var folder in FolderBlock.Usable(app.Folders, GameLibraryService.KeepWhole,
+                         GameLibraryService.NeverInside))
+                folders.Add((folder, new FolderEntry(folder, app)));
+        }
+        return folders;
+    }
+
+    /// <summary>
+    /// The entry that blocks a process by where its executable is, and the
+    /// name to report it under: the entry's own, or for a whole library
+    /// ("All Steam games") the game's folder name, so the summary says which
+    /// game was stopped. Null for a critical process and for Basalt itself,
+    /// whatever folder they run from.
+    /// </summary>
+    private (BlockedApp App, string Display)? FolderTarget(
+        List<(string Folder, FolderEntry Target)> folders, string processName, int processId)
+    {
+        if (folders.Count == 0) return null;
+        if (processId == Environment.ProcessId || CriticalProcesses.Contains(processName)) return null;
+
+        var path = _paths.PathOf(processId);
+        var entry = FolderBlock.TargetFor(processName, path, folders, CriticalProcesses.Contains);
+        if (entry is null) return null;
+
+        var display = string.IsNullOrEmpty(entry.App.Library)
+            ? entry.App.DisplayName
+            : FolderBlock.ChildFolderName(path, entry.Folder) ?? entry.App.DisplayName;
+        return (entry.App, display);
+    }
 
     public event EventHandler<BlockEvent>? Blocked;
 
@@ -226,7 +273,8 @@ public class AppBlockerService : IDisposable
             if (!app.IsEnabled) continue;
             foreach (var processName in app.AllProcessNames) targets[processName] = app;
         }
-        if (targets.Count == 0) return Array.Empty<string>();
+        var folderTargets = FolderTargets(profile.Apps);
+        if (targets.Count == 0 && folderTargets.Count == 0) return Array.Empty<string>();
 
         var found = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -237,10 +285,13 @@ public class AppBlockerService : IDisposable
             {
                 var name = process.ProcessName;
                 if (CriticalProcesses.Contains(name)) continue;
-                if (!targets.TryGetValue(name, out var app)) continue;
+                string display;
+                if (targets.TryGetValue(name, out var app)) display = app.DisplayName;
+                else if (FolderTarget(folderTargets, name, process.Id) is { } byFolder) display = byFolder.Display;
+                else continue;
                 // One line per app, not per process — the same reason #138
                 // counts apps: "Steam, Steam, Steam, Steam" is not a list.
-                if (seen.Add(app.DisplayName)) found.Add(app.DisplayName);
+                if (seen.Add(display)) found.Add(display);
             }
             catch
             {
@@ -275,16 +326,25 @@ public class AppBlockerService : IDisposable
     {
         var app = settings.ActiveProfile.Apps.FirstOrDefault(a =>
             a.IsEnabled && string.Equals(a.DisplayName, displayName, StringComparison.OrdinalIgnoreCase));
-        if (app is null) return 0;
 
-        var names = new HashSet<string>(app.AllProcessNames, StringComparer.OrdinalIgnoreCase);
+        // A game blocked by folder is named by the notice as the sweep named
+        // it, which for a whole library is the game's folder, not an entry.
+        var folderTargets = FolderTargets(settings.ActiveProfile.Apps);
+        if (app is null && folderTargets.Count == 0) return 0;
+
+        var names = new HashSet<string>(app?.AllProcessNames ?? Enumerable.Empty<string>(),
+            StringComparer.OrdinalIgnoreCase);
         var asked = 0;
         foreach (var process in SafeGetProcesses())
         {
             try
             {
                 var name = process.ProcessName;
-                if (CriticalProcesses.Contains(name) || !names.Contains(name)) continue;
+                if (CriticalProcesses.Contains(name)) continue;
+                if (!names.Contains(name)
+                    && !(FolderTarget(folderTargets, name, process.Id) is { } byFolder
+                         && string.Equals(byFolder.Display, displayName, StringComparison.OrdinalIgnoreCase)))
+                    continue;
                 if (process.CloseMainWindow() || PackagedWindows.CloseFramesOf(process.Id))
                 {
                     asked++;
@@ -394,6 +454,7 @@ public class AppBlockerService : IDisposable
                 _couldNotClose.Clear();
                 _awaitingExit.Clear();
             }
+            _paths.Clear();
             return;
         }
 
@@ -411,7 +472,11 @@ public class AppBlockerService : IDisposable
             foreach (var processName in app.AllProcessNames) targets[processName] = app;
         }
 
-        if (targets.Count == 0)
+        // Entries that block by folder: a game's install folder, or a
+        // launcher's games folders (overhaul item 25).
+        var folderTargets = FolderTargets(candidates);
+
+        if (targets.Count == 0 && folderTargets.Count == 0)
         {
             // #269: an empty profile has no pending enforcement state.
             lock (_gate)
@@ -421,7 +486,7 @@ public class AppBlockerService : IDisposable
                 _awaitingExit.Clear();
             }
             // A profile of websites only still gets its notice during a sprint.
-            if (enforcing && sites.Count > 0) ReportForeground(targets, sites, reportApps: false);
+            if (enforcing && sites.Count > 0) ReportForeground(targets, folderTargets, sites, reportApps: false);
             return;
         }
 
@@ -441,12 +506,18 @@ public class AppBlockerService : IDisposable
             {
                 var name = process.ProcessName;
                 if (CriticalProcesses.Contains(name)) continue;
-                if (!targets.TryGetValue(name, out var app)) continue;
 
-                if (!running.TryGetValue(app.DisplayName, out var entry))
+                // By name first; else by the folder its executable is in.
+                // A whole library is grouped game by game, under each game's name.
+                string display;
+                if (targets.TryGetValue(name, out var app)) display = app.DisplayName;
+                else if (FolderTarget(folderTargets, name, process.Id) is { } byFolder) (app, display) = byFolder;
+                else continue;
+
+                if (!running.TryGetValue(display, out var entry))
                 {
                     entry = (app, new List<Process>());
-                    running[app.DisplayName] = entry;
+                    running[display] = entry;
                 }
                 entry.Processes.Add(process);
                 keep = true;
@@ -476,7 +547,7 @@ public class AppBlockerService : IDisposable
             // is for a tab, because closing the browser would close every tab.
             // Only during a sprint: the sleep window has nobody to tell.
             if (!terminate || (enforcing && sites.Count > 0))
-                ReportForeground(targets, sites, reportApps: !terminate);
+                ReportForeground(targets, folderTargets, sites, reportApps: !terminate);
 
             foreach (var (key, entry) in running)
             {
@@ -497,7 +568,7 @@ public class AppBlockerService : IDisposable
                     if (firstSighting)
                     {
                         Log.Info($"nudged blocked app {key} at shield {shield}");
-                        Report(app, processes, shield, BlockOutcome.Noted, counts: true);
+                        Report(app, key, processes, shield, BlockOutcome.Noted, counts: true);
                     }
                     continue;
                 }
@@ -549,7 +620,7 @@ public class AppBlockerService : IDisposable
                     // Counted here rather than at the kill: the distraction
                     // happened when the app appeared, and an app that takes the
                     // hint and closes itself must still count.
-                    if (firstSighting) Report(app, processes, shield, BlockOutcome.Closing, counts: true);
+                    if (firstSighting) Report(app, key, processes, shield, BlockOutcome.Closing, counts: true);
                     continue;
                 }
 
@@ -583,13 +654,15 @@ public class AppBlockerService : IDisposable
             }
             foreach (var pending in gonePending)
                 if (StillEnforcing())
-                    Report(pending.App, new List<Process>(), pending.Shield, BlockOutcome.Closed, pending.Counts);
+                    Report(pending.App, pending.Display, new List<Process>(), pending.Shield, BlockOutcome.Closed,
+                        pending.Counts);
         }
         finally
         {
             foreach (var entry in running.Values)
                 foreach (var process in entry.Processes)
                     process.Dispose();
+            _paths.EndSweep();
         }
     }
 
@@ -622,7 +695,9 @@ public class AppBlockerService : IDisposable
     /// <paramref name="reportApps"/> is false above Soft, where blocked apps
     /// are closed rather than noticed.
     /// </summary>
-    private void ReportForeground(Dictionary<string, BlockedApp> targets, List<string> sites, bool reportApps)
+    private void ReportForeground(Dictionary<string, BlockedApp> targets,
+                                  List<(string Folder, FolderEntry Target)> folderTargets,
+                                  List<string> sites, bool reportApps)
     {
         if (SoftForeground is null) return;
 
@@ -657,6 +732,10 @@ public class AppBlockerService : IDisposable
         if (reportApps && !CriticalProcesses.Contains(name) && targets.TryGetValue(name, out var app))
         {
             blocked = app.DisplayName;
+        }
+        else if (reportApps && FolderTarget(folderTargets, name, (int)pid) is { } byFolder)
+        {
+            blocked = byFolder.Display;     // a game, by the folder it runs from
         }
         else if (sites.Count > 0 && WebsiteTitleMatch.Browsers.Contains(name))
         {
@@ -713,11 +792,11 @@ public class AppBlockerService : IDisposable
             case CloseVerdict.Closed:
                 lock (_gate) _awaitingExit.Remove(key);
                 if (counts || alwaysReportClosed || pending is not null)
-                    Report(app, processes, shield, BlockOutcome.Closed, counts);
+                    Report(app, key, processes, shield, BlockOutcome.Closed, counts);
                 return true;
 
             case CloseVerdict.Wait:
-                lock (_gate) _awaitingExit[key] = new PendingExit(app, shield, counts, attempts);
+                lock (_gate) _awaitingExit[key] = new PendingExit(app, key, shield, counts, attempts);
                 return false;
 
             case CloseVerdict.CouldNotClose:
@@ -728,7 +807,7 @@ public class AppBlockerService : IDisposable
                 }
                 Log.Warn($"could not close {key} at shield {shield}; it may be running as administrator. "
                          + "Said once; retrying quietly.");
-                Report(app, processes, shield, BlockOutcome.CouldNotClose, counts);
+                Report(app, key, processes, shield, BlockOutcome.CouldNotClose, counts);
                 return true;
 
             default:    // KeepTrying: already said, so say nothing
@@ -790,7 +869,11 @@ public class AppBlockerService : IDisposable
         return (denied, stillRunning);
     }
 
-    private void Report(BlockedApp app, List<Process> processes, ShieldLevel shield,
+    /// <param name="display">
+    /// The name the customer sees: the entry's own, or for a whole game
+    /// library the game that was running (overhaul item 25).
+    /// </param>
+    private void Report(BlockedApp app, string display, List<Process> processes, ShieldLevel shield,
                         BlockOutcome outcome, bool counts)
     {
         var name = processes.Count > 0 ? SafeName(processes[0]) : app.ProcessName;
@@ -799,7 +882,7 @@ public class AppBlockerService : IDisposable
         // BlockCount is bound to the UI, so it is incremented by the subscriber
         // on the dispatcher rather than from this thread.
         Blocked?.Invoke(this, new BlockEvent(
-            app, name, app.DisplayName, shield,
+            app, name, display, shield,
             Terminated: outcome != BlockOutcome.Noted,   // moved to close it; Outcome says whether it went
             AtUtc: DateTime.UtcNow,
             Outcome: outcome,

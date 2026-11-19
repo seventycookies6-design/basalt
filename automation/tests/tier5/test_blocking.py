@@ -249,7 +249,8 @@ class TestEmptyProfileForgetsEnforcementBookkeeping:
     def _empty_targets_branch(self, source: str) -> str:
         tick = source.split("private void Tick()", 1)
         assert len(tick) == 2, "AppBlockerService.Tick was not found; update this extraction"
-        head = re.search(r"if\s*\(\s*targets\.Count\s*==\s*0\s*\)\s*", tick[1])
+        # Empty means no names and no folders to block by (overhaul item 25).
+        head = re.search(r"if\s*\(\s*targets\.Count\s*==\s*0\s*&&\s*folderTargets\.Count\s*==\s*0\s*\)\s*", tick[1])
         assert head, "Tick's empty-targets return was not found; update this extraction"
         rest = tick[1][head.end():]
         if not rest.startswith("{"):
@@ -784,7 +785,7 @@ class TestTheShieldOnlySaysClosedWhenItIs:
         assert tick.count("CloseNow(") == 2, "hard kill, and the end of the grace period"
         closed_reports = [line.strip() for line in tick.splitlines() if "BlockOutcome.Closed" in line]
         assert closed_reports == [
-            "Report(pending.App, new List<Process>(), pending.Shield, BlockOutcome.Closed, pending.Counts);"
+            "Report(pending.App, pending.Display, new List<Process>(), pending.Shield, BlockOutcome.Closed,"
         ], "the only closed report in the sweep is for an app that has gone"
 
     def test_the_verdict_comes_from_whether_the_processes_are_gone(self):
@@ -825,4 +826,136 @@ class TestTheShieldOnlySaysClosedWhenItIs:
         soft = tick.split("if (!terminate)\n", 1)[1].split("continue;", 1)[0]
         assert soft.index("if (firstSighting)") < soft.index('Log.Info($"nudged blocked app'), \
             "the Soft line was written every two seconds for every open blocked app"
+
+
+class TestGamesAreBlockedByTheFolderTheyRunFrom:
+    """
+    Overhaul item 25. A blocklist entry matched by exe name only, so a game
+    started from Steam or Epic under a name nobody had typed ran through a
+    sprint, and the picker listed no Steam or Epic games (AppCatalog reads
+    shortcuts and the uninstall list, where launcher games are not). Entries
+    can now block by install folder. The rule and the parsers run in tier 1;
+    this pins the settings file's compatibility and the blocker's restraint.
+    """
+
+    BLOCKER = (Path(DESKTOP_DIR) / "Services" / "AppBlockerService.cs").read_text(encoding="utf-8")
+    PATHS = (Path(DESKTOP_DIR) / "Services" / "ProcessPaths.cs").read_text(encoding="utf-8")
+    LIBRARIES = (Path(DESKTOP_DIR) / "Services" / "GameLibraryService.cs").read_text(encoding="utf-8")
+    VM = (Path(DESKTOP_DIR) / "ViewModels" / "BlockedAppsViewModel.cs").read_text(encoding="utf-8")
+    SETTINGS = (Path(DESKTOP_DIR) / "Models" / "AppSettings.cs").read_text(encoding="utf-8")
+
+    # ------------------------------------------- the settings file
+
+    OLD_FILE = {
+        # As written before folder entries existed: no Folders, no Library.
+        "Profiles": [{
+            "Id": "a", "Name": "Default", "Sites": ["youtube.com"],
+            "Apps": [
+                {"Name": "Steam", "ProcessName": "steam", "ExtraProcessNames": ["steamwebhelper"],
+                 "IconPath": None, "IsEnabled": True, "BlockCount": 4, "AddedUtc": "2026-09-01T10:00:00Z"},
+                {"Name": "", "ProcessName": "discord", "IsEnabled": False},
+            ],
+        }],
+        "ActiveProfileId": "a",
+    }
+
+    def test_a_settings_file_without_the_new_fields_still_loads(self):
+        from core.model_probe import probe
+        out = probe({"cmd": "folder-entry-settings", "settings": self.OLD_FILE})
+        steam, discord = out["apps"]
+        assert steam["name"] == "Steam" and steam["processes"] == ["steam", "steamwebhelper"]
+        assert discord["name"] == "discord" and discord["processes"] == ["discord"]
+        for app in (steam, discord):
+            assert app["isFolderEntry"] is False and app["folders"] == [] and app["library"] is None
+        assert steam["summary"] == "steam.exe, steamwebhelper.exe", "an ordinary app reads as it always did"
+        saved = out["saved"]["Profiles"][0]
+        assert [a["ProcessName"] for a in saved["Apps"]] == ["steam", "discord"]
+        assert saved["Apps"][0]["BlockCount"] == 4 and saved["Apps"][1]["IsEnabled"] is False
+        assert saved["Sites"] == ["youtube.com"]
+
+    def test_the_new_fields_are_optional_and_never_null(self):
+        assert "set => _folders = value ?? new List<string>();" in self.SETTINGS
+        assert "public string? Library { get; set; }" in self.SETTINGS
+        copy = self.SETTINGS.split("public BlockedApp Copy() => new()", 1)[1].split("};", 1)[0]
+        assert "Folders = new List<string>(Folders)," in copy and "Library = Library," in copy
+
+    def test_a_folder_entry_blocks_nothing_by_name(self):
+        """Its key ("steam:730") sits in ProcessName; it must never be taken for a process to close."""
+        names = self.SETTINGS.split("public IEnumerable<string> AllProcessNames =>", 1)[1].split(";", 1)[0]
+        assert names.strip().startswith("IsFolderEntry\n            ? Enumerable.Empty<string>()")
+
+    # ------------------------------------------------ the blocker
+
+    def folder_target(self) -> str:
+        return self.BLOCKER.split("private (BlockedApp App, string Display)? FolderTarget(", 1)[1].split(
+            "\n    }", 1)[0]
+
+    def test_critical_processes_and_basalt_itself_are_spared_whatever_folder_they_are_in(self):
+        body = self.folder_target()
+        spared = "if (processId == Environment.ProcessId || CriticalProcesses.Contains(processName)) return null;"
+        assert spared in body
+        assert body.index(spared) < body.index("_paths.PathOf(processId)"), "spared before anything is looked up"
+        assert "FolderBlock.TargetFor(processName, path, folders, CriticalProcesses.Contains)" in body
+        tick = self.BLOCKER.split("private void Tick()", 1)[1].split("\n    [DllImport", 1)[0]
+        sweep = tick.split("foreach (var process in SafeGetProcesses())", 1)[1]
+        assert sweep.index("if (CriticalProcesses.Contains(name)) continue;") < sweep.index("FolderTarget(")
+
+    def test_a_folder_too_broad_to_be_meant_never_reaches_the_sweep(self):
+        targets = self.BLOCKER.split("FolderTargets(IEnumerable<BlockedApp> apps)", 1)[1].split("\n    }", 1)[0]
+        assert "FolderBlock.Usable(app.Folders, GameLibraryService.KeepWhole," in targets
+        assert "if (!app.IsEnabled || !app.IsFolderEntry) continue;" in targets
+        for folder in ("SpecialFolder.Windows", "SpecialFolder.ProgramFiles)", "SpecialFolder.ProgramFilesX86",
+                       "SpecialFolder.UserProfile", "AppContext.BaseDirectory"):
+            assert folder in self.LIBRARIES.split("KeepWhole { get; }", 1)[1].split(".Where(", 1)[0], folder
+
+    def test_folder_entries_go_through_the_same_sweep_as_any_other(self):
+        """Soft notices, Firm and Sealed close, hard kill: one loop, no second path for games."""
+        tick = self.BLOCKER.split("private void Tick()", 1)[1].split("\n    [DllImport", 1)[0]
+        assert "else if (FolderTarget(folderTargets, name, process.Id) is { } byFolder) (app, display) = byFolder;" in tick
+        assert "running[display] = entry;" in tick, "grouped and counted under the game's name"
+        assert tick.count("foreach (var (key, entry) in running)") == 1
+        assert "if (targets.Count == 0 && folderTargets.Count == 0)" in tick
+        for method in ("public IReadOnlyList<string> RunningBlockedApps(BlocklistProfile profile)",
+                       "public int AskToClose(string displayName, AppSettings settings)",
+                       "private void ReportForeground("):
+            assert "FolderTarget(folderTargets, name," in self.BLOCKER.split(method, 1)[1].split("\n    }", 1)[0], method
+
+    # --------------------------------------------- staying timid
+
+    def test_a_path_is_read_with_the_least_right_there_is(self):
+        assert "private const uint QueryLimitedInformation = 0x1000;" in self.PATHS
+        assert self.PATHS.count("OpenProcess(") == 2, "the declaration and one call"
+        assert "OpenProcess(QueryLimitedInformation, false, processId)" in self.PATHS
+        for forbidden in ("ReadProcessMemory", "WriteProcessMemory", "CreateRemoteThread", "TerminateProcess",
+                          "SetWindowsHookEx", "PROCESS_ALL_ACCESS", "0x1F0FFF", "AdjustTokenPrivileges",
+                          "SeDebugPrivilege"):
+            assert forbidden not in self.PATHS, forbidden
+        assert "known.Created == created" in self.PATHS, "remembered by process id and creation time"
+
+    def test_finding_games_needs_no_admin_rights_and_no_network(self):
+        source = self.LIBRARIES
+        assert "Registry.CurrentUser.OpenSubKey(@\"Software\\Valve\\Steam\")" in source
+        assert "Registry.LocalMachine" not in source
+        assert '"Epic", "EpicGamesLauncher", "Data", "Manifests"' in source
+        for forbidden in ("HttpClient", "WebRequest", "Process.Start", "runas", "File.Write", "File.Delete",
+                          "SetValue(", "CreateSubKey"):
+            assert forbidden not in source, f"reading libraries must never {forbidden}"
+
+    # ------------------------------------------------- the picker
+
+    def test_the_picker_lists_games_and_adds_them_by_folder(self):
+        refresh = self.VM.split("private void RefreshPicker()", 1)[1].split("\n    }", 1)[0]
+        assert "merged.AddRange(GameLibraries.PickerEntries(games));" in refresh
+        assert "entry.IsFolderEntry ? AddFolderEntry(entry) : AddProcesses(" in self.VM
+        add = self.VM.split("private bool AddFolderEntry(PickerEntry entry)", 1)[1].split("\n    }", 1)[0]
+        assert "UsableFolders(entry.Folders)" in add
+        assert "EditedApps.Add(app);" in add, "on the open blocklist, like any other app"
+        on_list = self.VM.split("private bool IsOnList(PickerEntry entry) =>", 1)[1].split(";", 1)[0]
+        assert "entry.IsFolderEntry" in on_list, \
+            "an entry with no process names must not read as already added"
+
+    def test_a_running_sprints_list_is_not_changed_under_it(self):
+        follow = self.VM.split("private void FollowGameLibraries(GameLibraryScan scan)", 1)[1].split("\n    }", 1)[0]
+        assert follow.strip().startswith("{\n        if (_main.IsSprintRunning) return;")
+        assert "if (now.Count == 0 ||" in follow, "a launcher not found this time leaves the entry as it was"
 

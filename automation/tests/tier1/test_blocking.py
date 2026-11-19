@@ -229,7 +229,9 @@ class TestPreSprintRunningApps:
         source = self.SERVICE.read_text(encoding="utf-8")
         body = source.split("public IReadOnlyList<string> RunningBlockedApps", 1)[1]
         body = body.split("\n    }", 1)[0]
-        assert "seen.Add(app.DisplayName)" in body
+        # The name is the entry's, or for a whole game library the game's (overhaul item 25).
+        assert "seen.Add(display)" in body
+        assert "display = app.DisplayName;" in body
 
     def test_looking_is_not_enforcing(self):
         """It runs before the sprint does; it must not close anything."""

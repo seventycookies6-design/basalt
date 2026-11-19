@@ -518,6 +518,11 @@ public class BlockedAppsViewModel : ViewModelBase
         {
             var discovered = AppCatalog.Discover();
             var merged = AppPicker.Merge(suggestions, discovered, IsProtected);
+
+            // Games the launchers have installed, blocked by folder so the exe
+            // a launcher starts them under does not matter (overhaul item 25).
+            var games = GameLibraryService.Discover();
+            merged.AddRange(GameLibraries.PickerEntries(games));
             var icons = merged.Select(e => (Entry: e, Icon: AppCatalog.IconFor(e.ExePath))).ToList();
             Log.Info($"app picker: {discovered.Count} found on this PC, {merged.Count} listed, "
                      + $"{icons.Count(i => i.Icon is not null)} with icons");
@@ -531,6 +536,7 @@ public class BlockedAppsViewModel : ViewModelBase
                 }
                 _allEntries = merged;
                 _firstScanFinished = true;
+                FollowGameLibraries(games);
                 ApplyFilter();
                 RebuildRows();
             });
@@ -555,12 +561,95 @@ public class BlockedAppsViewModel : ViewModelBase
     }
 
     private bool IsOnList(PickerEntry entry) =>
-        entry.Processes.All(p => Apps.Any(a => a.AllProcessNames.Contains(p, StringComparer.OrdinalIgnoreCase)));
+        entry.IsFolderEntry
+            ? Apps.Any(a => IsFolderEntryFor(a, entry.Key))
+            : entry.Processes.All(p => Apps.Any(a => a.AllProcessNames.Contains(p, StringComparer.OrdinalIgnoreCase)));
+
+    /// <summary>A folder entry is known on a blocklist by its key ("steam:730"), kept as its process name.</summary>
+    private static bool IsFolderEntryFor(BlockedApp app, string key) =>
+        app.IsFolderEntry && string.Equals(app.ProcessName, key, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Adds a picker entry the way it blocks: by folder for a game, by process name otherwise.</summary>
+    private bool AddPicked(PickerEntry entry) =>
+        entry.IsFolderEntry ? AddFolderEntry(entry) : AddProcesses(entry.Name, entry.Processes, entry.ExePath);
+
+    /// <summary>
+    /// Adds a game or a whole game library, blocked by install folder
+    /// (overhaul item 25). Returns false if nothing changed.
+    /// </summary>
+    private bool AddFolderEntry(PickerEntry entry)
+    {
+        if (entry.Key.Length == 0) return false;
+
+        var folders = UsableFolders(entry.Folders);
+        if (folders.Count == 0)
+        {
+            _main.Toast($"Basalt cannot block {entry.Name} by its folder, because that folder holds more than games.");
+            return false;
+        }
+
+        if (Apps.Any(a => IsFolderEntryFor(a, entry.Key)))
+        {
+            _main.Toast($"{entry.Name} is already on the list.");
+            return false;
+        }
+
+        var app = new BlockedApp
+        {
+            Name = entry.Name,
+            ProcessName = entry.Key,
+            Folders = folders,
+            Library = entry.Library.Length > 0 ? entry.Library : null,
+            IconPath = entry.ExePath,
+            IsEnabled = true,
+        };
+        Apps.Add(app);
+        EditedApps.Add(app);          // the open blocklist only (F9)
+
+        _main.SaveSettings();
+        RefreshStatus();
+        Log.Info($"blocked by folder: {entry.Key}, {folders.Count} folder(s)");
+        return true;
+    }
+
+    /// <summary>Folders that may be blocked by, as they are stored and shown: without the separator on the end.</summary>
+    private static List<string> UsableFolders(IEnumerable<string> folders) =>
+        FolderBlock.Usable(folders, GameLibraryService.KeepWhole, GameLibraryService.NeverInside)
+            .Select(f => f.TrimEnd('\\')).ToList();
+
+    /// <summary>
+    /// Keeps "All Steam games" and "All Epic games" pointing at the library
+    /// as it is now, on every blocklist: a game installed since, or a second
+    /// drive added, is covered without adding the entry again. Not while a
+    /// sprint runs (a running sprint's list is not changed under it), and a
+    /// launcher that was not found this time leaves the entry as it was.
+    /// </summary>
+    private void FollowGameLibraries(GameLibraryScan scan)
+    {
+        if (_main.IsSprintRunning) return;
+
+        var changed = false;
+        foreach (var profile in _main.Settings.Profiles)
+        {
+            foreach (var app in profile.Apps)
+            {
+                if (string.IsNullOrEmpty(app.Library)) continue;
+                var now = UsableFolders(scan.FoldersOf(app.Library));
+                if (now.Count == 0 || now.SequenceEqual(app.Folders, StringComparer.OrdinalIgnoreCase)) continue;
+                app.Folders = now;
+                changed = true;
+            }
+        }
+        if (!changed) return;
+
+        _main.SaveSettings();
+        Log.Info("game library entries now follow the libraries found on this PC");
+    }
 
     /// <summary>Adds a picker entry without a toast; used by the first run.</summary>
     public bool AddEntry(PickerEntry entry)
     {
-        var added = AddProcesses(entry.Name, entry.Processes, entry.ExePath);
+        var added = AddPicked(entry);
         ApplyFilter();
         return added;
     }
@@ -571,7 +660,7 @@ public class BlockedAppsViewModel : ViewModelBase
     private void Pick(PickerEntry? entry)
     {
         if (entry is null || !CanEdit()) return;
-        var added = AddProcesses(entry.Name, entry.Processes, entry.ExePath);
+        var added = AddPicked(entry);
         if (added) _main.Toast($"{entry.Name} is on the shield.");
         ApplyFilter();
     }
