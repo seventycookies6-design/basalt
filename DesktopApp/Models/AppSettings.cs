@@ -765,6 +765,21 @@ public class AppSettings
     public string LicenseEmail { get; set; } = "";
 
     /// <summary>
+    /// Issued by the license server when this PC is activated: it releases
+    /// exactly this PC's seat and nothing else. Activation by email is never
+    /// told the license key, so this is what Deactivate uses then. It is not
+    /// the key and cannot be turned into one (LicenseService.ReleaseOwnSeatAsync).
+    /// </summary>
+    public string LicenseSeatToken { get; set; } = "";
+
+    /// <summary>
+    /// The stable device id the license server has confirmed it knows this PC
+    /// by (DeviceIdRules). Empty until then: the PC keeps presenting its
+    /// original id, with the stable one alongside, so its seat moves over.
+    /// </summary>
+    public string LicenseDeviceId { get; set; } = "";
+
+    /// <summary>
     /// True once a licence has been activated: Basalt was bought. The name
     /// predates the one-time purchase (it meant "Pro subscriber") and is kept so
     /// existing settings files still load.

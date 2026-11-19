@@ -446,3 +446,48 @@ class TestDeviceToken:
         out = self._keyed("", production=False)
         assert out["configured"] is True and out["source"] == "development"
         assert out["t"] == self._keyed("", production=False)["t"]
+
+
+# ============ Overhaul item 10e — which device id a PC presents
+
+class TestDeviceIdChangeover:
+    """
+    DeviceIdRules (DesktopApp/Models/DeviceInfo.cs), run for real through the
+    model probe. A PC moves from the id that changed when it was renamed to
+    one that does not, without ever holding two seats or losing the one it has.
+    """
+
+    OLD = "a" * 32
+    NEW = "b" * 32
+
+    def plan(self, **request) -> dict:
+        from core.model_probe import probe
+        return probe({"cmd": "device-id-plan", "legacy": self.OLD, **request})
+
+    def test_before_the_server_confirms_both_ids_are_sent(self):
+        out = self.plan(stable=self.NEW, adopted="")
+        assert out["deviceId"] == self.OLD and out["nextDeviceId"] == self.NEW
+
+    def test_once_confirmed_the_stable_id_is_used_alone(self):
+        out = self.plan(stable=self.NEW, adopted=self.NEW)
+        assert out["deviceId"] == self.NEW and out["nextDeviceId"] is None
+
+    @pytest.mark.parametrize("stable", [None, "", "   "])
+    def test_a_pc_with_no_stable_id_stays_on_its_old_one(self, stable):
+        out = self.plan(stable=stable, adopted="")
+        assert out["deviceId"] == self.OLD and out["nextDeviceId"] is None
+
+    def test_settings_from_another_pc_do_not_count_as_confirmed(self):
+        """A restored or copied settings file carries that PC's id, not this one's."""
+        out = self.plan(stable=self.NEW, adopted="c" * 32)
+        assert out["deviceId"] == self.OLD and out["nextDeviceId"] == self.NEW
+
+    def test_only_the_servers_word_adopts_the_new_id(self):
+        assert self.plan(stable=self.NEW, adopted="", serverAdopted=True)["saveAsAdopted"] == self.NEW
+        # An older server never says so: the PC stays on its old id.
+        assert self.plan(stable=self.NEW, adopted="", serverAdopted=False)["saveAsAdopted"] is None
+        assert self.plan(stable=self.NEW, adopted="")["saveAsAdopted"] is None
+
+    def test_nothing_is_adopted_when_no_second_id_was_sent(self):
+        assert self.plan(stable=self.NEW, adopted=self.NEW, serverAdopted=True)["saveAsAdopted"] is None
+        assert self.plan(stable=None, adopted="", serverAdopted=True)["saveAsAdopted"] is None

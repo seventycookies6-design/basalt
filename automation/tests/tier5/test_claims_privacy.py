@@ -242,7 +242,7 @@ class TestPrivacyClaimsMatchTheCode:
             self.LICENSE_SERVICE, re.DOTALL)
         assert match, "could not find the /validate PostAsJsonAsync call in LicenseService.cs"
         sent_fields = set(re.findall(r"(\w+)\s*=", match.group(1)))
-        assert sent_fields == {"licenseKey", "email", "deviceId", "deviceName"}, (
+        assert sent_fields == {"licenseKey", "email", "deviceId", "nextDeviceId", "deviceName"}, (
             "the licence check's field list changed in LicenseService.cs; update the "
             "phrase map in this test and the privacy copy on the site, in the app "
             "card and in legal.html in the same PR"
@@ -252,6 +252,9 @@ class TestPrivacyClaimsMatchTheCode:
             "licenseKey": "license key",
             "email": "email",
             "deviceId": "device identifier",
+            # The same kind of thing as deviceId: the identifier this PC is
+            # changing over to, one that survives renaming the PC (10e).
+            "nextDeviceId": "device identifier",
             "deviceName": "device name",
         }
         assert set(phrase_for_field) == sent_fields, \

@@ -129,8 +129,9 @@
                             <!-- ============================== your devices (Roadmap 5.7) -->
                             <!-- Fetched only when this expands (the first time) or Refresh is
                                  pressed — never polled. Only shown once there is a licence to
-                                 list seats for. -->
-                            <StackPanel Visibility="{Binding IsPro, Converter={StaticResource BoolVis}}">
+                                 list seats for: the one activated here, or the one whose
+                                 activation was just refused because every seat is taken. -->
+                            <StackPanel Visibility="{Binding ShowDevices, Converter={StaticResource BoolVis}}">
                                 <Border Height="1" Background="{DynamicResource Divider}" Margin="0,16,0,16"/>
 
                                 <Grid>

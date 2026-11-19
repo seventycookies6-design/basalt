@@ -246,32 +246,97 @@
 
                         <Border Height="1" Background="{DynamicResource Divider}" Margin="0,24,0,20"/>
 
-                        <TextBlock Text="Already bought it? Enter your license key." Style="{StaticResource FieldLabel}"/>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBox Style="{StaticResource Field}"
-                                     Text="{Binding SettingsPage.LicenseKeyInput, UpdateSourceTrigger=PropertyChanged}"
-                                     FontFamily="Cascadia Mono, Consolas, monospace"
-                                     AutomationProperties.AutomationId="LockLicenseKeyInput"
-                                     AutomationProperties.Name="License key"
-                                     AutomationProperties.HelpText="FS-XXXX-XXXX-XXXX-XXXX"/>
-                            <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Content="Activate license"
-                                    Margin="12,0,0,0"
-                                    Command="{Binding SettingsPage.ActivateCommand}"
-                                    AutomationProperties.AutomationId="LockActivateButton"
-                                    AutomationProperties.Name="Activate license"/>
-                        </Grid>
-                        <TextBlock Text="Checking…" Style="{StaticResource Caption}" Margin="0,8,0,0"
-                                   Visibility="{Binding SettingsPage.IsBusy, Converter={StaticResource BoolVis}}"/>
+                        <!-- The same two ways in as Settings: the key, or the email
+                             paid with. Both fields are the Settings fields. -->
+                        <TextBlock Text="Already bought it? Enter your license key or the email you paid with."
+                                   Style="{StaticResource FieldLabel}" TextWrapping="Wrap"/>
+                        <TextBox Style="{StaticResource Field}"
+                                 Text="{Binding SettingsPage.LicenseKeyInput, UpdateSourceTrigger=PropertyChanged}"
+                                 FontFamily="Cascadia Mono, Consolas, monospace"
+                                 AutomationProperties.AutomationId="LockLicenseKeyInput"
+                                 AutomationProperties.Name="License key"
+                                 AutomationProperties.HelpText="FS-XXXX-XXXX-XXXX-XXXX"/>
+                        <TextBlock Text="Email used at checkout" Style="{StaticResource FieldLabel}"
+                                   Margin="0,12,0,8"/>
+                        <TextBox Style="{StaticResource Field}"
+                                 Text="{Binding SettingsPage.LicenseEmailInput, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.AutomationId="LockLicenseEmailInput"
+                                 AutomationProperties.Name="License email"
+                                 AutomationProperties.HelpText="The email you paid with"/>
+                        <Button Style="{StaticResource BtnGhost}" Content="Activate license"
+                                Margin="0,12,0,0" HorizontalAlignment="Left"
+                                Command="{Binding SettingsPage.ActivateCommand}"
+                                AutomationProperties.AutomationId="LockActivateButton"
+                                AutomationProperties.Name="Activate license"/>
+                        <!-- While it waits this is the staged line from
+                             LicenseWaitCopy ("Contacting…", then "The server is
+                             waking up…"), announced as it changes. -->
+                        <TextBlock Text="{Binding SettingsPage.LicenseStatusText}" Style="{StaticResource Caption}"
+                                   TextWrapping="Wrap" Margin="0,8,0,0"
+                                   Visibility="{Binding SettingsPage.IsBusy, Converter={StaticResource BoolVis}}"
+                                   AutomationProperties.LiveSetting="Polite"
+                                   AutomationProperties.AutomationId="LockLicenseBusyText"/>
                         <!-- Empty until an activation answers, so the lock screen
                              never repeats its own paragraph (#434). -->
                         <TextBlock Text="{Binding SettingsPage.LicenseDetailText}" Style="{StaticResource Caption}"
                                    TextWrapping="Wrap" Margin="0,8,0,0"
                                    Visibility="{Binding SettingsPage.LicenseDetailText, Converter={StaticResource NonEmptyVis}}"
                                    AutomationProperties.AutomationId="LockLicenseDetailText"/>
+
+                        <!-- Activation was refused because every seat is taken: the
+                             refused license's devices, so one can be released from
+                             here. Releasing one finishes the activation. -->
+                        <StackPanel DataContext="{Binding SettingsPage}" Margin="0,12,0,0"
+                                    Visibility="{Binding IsDeviceRescue, Converter={StaticResource BoolVis}}">
+                            <TextBlock Text="Loading…" Style="{StaticResource Caption}"
+                                       Visibility="{Binding IsLoadingDevices, Converter={StaticResource BoolVis}}"
+                                       AutomationProperties.AutomationId="LockDevicesLoadingText"/>
+                            <TextBlock Text="{Binding DevicesStatusText}" Style="{StaticResource Caption}"
+                                       Foreground="{DynamicResource Rose}" TextWrapping="Wrap"
+                                       Visibility="{Binding DevicesStatusText, Converter={StaticResource NonEmptyVis}}"
+                                       AutomationProperties.AutomationId="LockDevicesStatusText"/>
+                            <ItemsControl ItemsSource="{Binding Devices}"
+                                          AutomationProperties.AutomationId="LockDevicesList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource RowCard}" Margin="0,0,0,8">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Name}" Style="{StaticResource Label}"
+                                                           TextWrapping="Wrap"
+                                                           AutomationProperties.AutomationId="{Binding DeviceToken, StringFormat=LockDeviceName_{0}}"/>
+                                                <TextBlock Text="{Binding LastSeenText}" Style="{StaticResource Caption}"
+                                                           Margin="0,4,0,0"/>
+                                                <Button Style="{StaticResource BtnQuiet}" Content="Release"
+                                                        Padding="12,0" Margin="0,8,0,0" HorizontalAlignment="Left"
+                                                        Visibility="{Binding IsConfirmingRelease, Converter={StaticResource InvBoolVis}}"
+                                                        Command="{Binding DataContext.RequestReleaseCommand,
+                                                                  RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.AutomationId="{Binding DeviceToken, StringFormat=LockReleaseDevice_{0}}"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat=Release {0}}"/>
+                                                <WrapPanel Margin="0,8,0,0"
+                                                           Visibility="{Binding IsConfirmingRelease, Converter={StaticResource BoolVis}}">
+                                                    <TextBlock Text="Release this device?" Style="{StaticResource Caption}"
+                                                               VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                    <Button Style="{StaticResource BtnDanger}" Content="Yes, release"
+                                                            Padding="12,0" IsEnabled="{Binding IsReleasing, Converter={StaticResource InvBool}}"
+                                                            Command="{Binding DataContext.ConfirmReleaseCommand,
+                                                                      RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            AutomationProperties.AutomationId="{Binding DeviceToken, StringFormat=LockConfirmReleaseDevice_{0}}"/>
+                                                    <Button Style="{StaticResource BtnQuiet}" Content="Cancel"
+                                                            Padding="12,0" Margin="4,0,0,0"
+                                                            Command="{Binding DataContext.CancelReleaseCommand,
+                                                                      RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            AutomationProperties.AutomationId="{Binding DeviceToken, StringFormat=LockCancelReleaseDevice_{0}}"/>
+                                                </WrapPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
                     </StackPanel>
                     </ScrollViewer>
                 </Border>

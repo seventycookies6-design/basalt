@@ -329,8 +329,8 @@ class TestSettingsSaveDoesNotRaceItsMutators:
         validate = source.split("public async Task<LicenseResult> ValidateAsync(")[1].split(
             "public async Task RefreshAsync(")[0]
         refresh = source.split("public async Task RefreshAsync(")[1].split(
-            "public async Task DeactivateAsync(")[0]
-        deactivate = source.split("public async Task DeactivateAsync(")[1]
+            "public async Task<DeactivateResult> DeactivateAsync(")[0]
+        deactivate = source.split("public async Task<DeactivateResult> DeactivateAsync(")[1]
 
         for name, block in (("ValidateAsync", validate), ("RefreshAsync", refresh),
                              ("DeactivateAsync", deactivate)):

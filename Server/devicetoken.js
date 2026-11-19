@@ -50,7 +50,34 @@ function createDeviceTokens({ secret = '', production = false } = {}) {
         .digest('hex')
         .slice(0, 16);
     },
+
+    /**
+     * The seat token: what a device is handed when it is activated, so that it
+     * can later give back exactly its own seat without presenting the licence
+     * key. It exists for activation by email, where the app is deliberately
+     * never told the key (an email address must not be a way to obtain one)
+     * and so used to hold nothing it could release its seat with.
+     *
+     * A different HMAC input from token() above on purpose: that one is shown
+     * to anyone holding the licence key, for every device on the licence, and
+     * must not double as this one. Releasing with a seat token also needs the
+     * device's own raw id, which the server never hands out.
+     */
+    seatToken(licenseKey, deviceId) {
+      if (key === null) return null;
+      return crypto.createHmac('sha256', key)
+        .update(`seattoken|${licenseKey}|${deviceId}`)
+        .digest('hex')
+        .slice(0, 32);
+    },
   };
+}
+
+/** Constant-time comparison of two tokens; false for anything empty or unequal. */
+function tokensMatch(expected, presented) {
+  if (typeof expected !== 'string' || typeof presented !== 'string') return false;
+  if (!expected || expected.length !== presented.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(presented));
 }
 
 const fromEnv = createDeviceTokens({
@@ -61,6 +88,8 @@ const fromEnv = createDeviceTokens({
 module.exports = {
   createDeviceTokens,
   deviceToken: fromEnv.token,
+  seatToken: fromEnv.seatToken,
+  tokensMatch,
   deviceTokensConfigured: fromEnv.configured,
   deviceTokenSource: fromEnv.source,
   MIN_SECRET_LENGTH,

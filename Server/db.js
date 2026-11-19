@@ -143,7 +143,7 @@ const q = {
   markEmailed: db.prepare('UPDATE licenses SET license_email_sent_at = ? WHERE license_key = ?'),
   clearEmailed: db.prepare('UPDATE licenses SET license_email_sent_at = NULL WHERE license_key = ?'),
   seenEvent: db.prepare('SELECT event_id FROM webhook_events WHERE event_id = ?'),
-  recordEvent: db.prepare('INSERT INTO webhook_events (event_id, type, created_at) VALUES (?, ?, ?)'),
+  recordEvent: db.prepare('INSERT OR IGNORE INTO webhook_events (event_id, type, created_at) VALUES (?, ?, ?)'),
   stats: db.prepare(`
     SELECT status, COUNT(*) AS n FROM licenses GROUP BY status
   `),
@@ -160,6 +160,8 @@ const q = {
      WHERE license_key = ? AND device_id = ?
   `),
   deviceRemove: db.prepare('DELETE FROM devices WHERE license_key = ? AND device_id = ?'),
+  deviceById: db.prepare('SELECT * FROM devices WHERE device_id = ?'),
+  deviceRename: db.prepare('UPDATE devices SET device_id = ? WHERE license_key = ? AND device_id = ?'),
   deviceRemoveAll: db.prepare('DELETE FROM devices WHERE license_key = ?'),
 };
 
@@ -246,12 +248,24 @@ module.exports = {
     q.markEmailed.run(now(), licenseKey);
   },
 
-  /** Idempotency guard: returns true the first time an event id is seen. */
-  claimEvent(eventId, type) {
-    if (!eventId) return true;
-    if (q.seenEvent.get(eventId)) return false;
+  /**
+   * Replay guard, in two halves on purpose.
+   *
+   * An event id used to be claimed before its handler ran. When the handler
+   * then threw (a Stripe timeout while fetching the session, say) the server
+   * answered 500, Stripe retried, and the retry was thrown away as a
+   * duplicate: the buyer got no licence row and no email. So an event is only
+   * recorded once it has been handled, and a failed one stays unrecorded for
+   * Stripe's retry to pick up.
+   */
+  eventHandled(eventId) {
+    return !!eventId && !!q.seenEvent.get(eventId);
+  },
+
+  /** Record an event as handled. Call only after its handler has succeeded. */
+  recordEvent(eventId, type) {
+    if (!eventId) return;
     q.recordEvent.run(eventId, type || 'unknown', now());
-    return true;
   },
 
   statusCounts() {
@@ -302,6 +316,34 @@ module.exports = {
     const existed = !!q.deviceGet.get(licenseKey, deviceId);
     q.deviceRemove.run(licenseKey, deviceId);
     return existed;
+  },
+
+  /** Every seat held under this device id, on any licence. */
+  findDevicesById(deviceId) {
+    return deviceId ? q.deviceById.all(deviceId) : [];
+  },
+
+  /**
+   * Move a seat from one device id to another without using a second seat.
+   *
+   * The app is changing how it identifies a PC (to something that survives
+   * renaming the PC or the Windows account). While it changes over it sends
+   * both ids, and the seat it already holds under the old one must follow it
+   * to the new one. If the new id already has a seat, the old one is simply
+   * given back. Returns true when a seat is now held under toId.
+   */
+  moveDevice(licenseKey, fromId, toId) {
+    if (!fromId || !toId || fromId === toId) return !!q.deviceGet.get(licenseKey, toId);
+
+    if (q.deviceGet.get(licenseKey, toId)) {
+      q.deviceRemove.run(licenseKey, fromId);
+      return true;
+    }
+    if (q.deviceGet.get(licenseKey, fromId)) {
+      q.deviceRename.run(toId, licenseKey, fromId);
+      return true;
+    }
+    return false;
   },
 
   removeAllDevices(licenseKey) {

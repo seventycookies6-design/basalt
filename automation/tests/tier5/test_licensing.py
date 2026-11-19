@@ -140,6 +140,9 @@ class TestHonestWaitingNeverClaimsInvalidKey:
         )
         # The rejection headline must stay reachable, but only from the
         # non-transport branch.
+        # Only what follows the server call: "nothing typed" is answered
+        # before it, with the same headline, and never reaches the server.
+        activate = activate.split("_license.ValidateAsync(")[1]
         not_activated_index = activate.index('"Not activated"')  # no emoji in product copy since #434
         transport_index = activate.index("IsTransportFailure")
         assert transport_index < not_activated_index, (
@@ -712,7 +715,7 @@ class TestDeviceCapShowsTheListInline:
         activate = self.SETTINGS_VM.split("private async Task ActivateAsync")[1].split(
             "\n    private async Task DeactivateAsync")[0]
         cap_branch = activate.split('result.Status == "device_limit_reached"')[1].split(
-            "else")[0]
+            "\n            else\n")[0]
         assert "devices" in cap_branch
         assert "Release one to activate here" in cap_branch
 
@@ -720,7 +723,7 @@ class TestDeviceCapShowsTheListInline:
         activate = self.SETTINGS_VM.split("private async Task ActivateAsync")[1].split(
             "\n    private async Task DeactivateAsync")[0]
         cap_branch = activate.split('result.Status == "device_limit_reached"')[1].split(
-            "else")[0]
+            "\n            else\n")[0]
         assert "LoadDevicesAsync" in cap_branch
         assert "IsDevicesExpanded = true" in cap_branch
 
@@ -755,3 +758,454 @@ class TestResendCooldown:
         assert route.index("resendCooldown.tryAcquire") < route.index("deliverLicenseEmail")
         assert route.rstrip().endswith("return res.json(generic);"), \
             "a cooled-down address must get the same answer, or the route becomes an oracle"
+
+
+class TestLostKeyFormTellsTheTruth:
+    """
+    Overhaul item 11b. /resend-license answers 503 when the server has no mail
+    provider and 429 when it is rate limited. Both used to fall into the branch
+    of the Lost-your-key form that says the key is on its way. Only a success
+    may say that. Runs the real function from checkout.js in node.
+    """
+
+    HARNESS = r"""
+    const fs = require('fs'), vm = require('vm');
+    const [src, cases] = process.argv.slice(1);
+    const sandbox = {
+      window: {
+        location: { hostname: 'basalt.example', search: '' },
+        FLOWSHIELD_CONFIG: { licenseServerUrl: 'https://licence.example.test' },
+      },
+      document: { getElementById: () => null, querySelector: () => null,
+                  querySelectorAll: () => [], addEventListener: () => {} },
+      URLSearchParams, URL, console, setTimeout, fetch: () => Promise.reject(new Error('x')),
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(src, 'utf8'), sandbox);
+    const out = JSON.parse(cases).map(([status, payload]) =>
+      sandbox.window.FlowShield.lostKeyOutcome(status, payload));
+    process.stdout.write(JSON.stringify(out));
+    """
+
+    ON_ITS_WAY = "If that address bought Basalt, the license key is on its way."
+
+    def _outcomes(self, cases):
+        result = subprocess.run(
+            [NODE_EXE, "-e", self.HARNESS, str(Path(WEBSITE_DIR) / "checkout.js"),
+             json.dumps(cases)],
+            capture_output=True, text=True, timeout=30)
+        assert result.returncode == 0, result.stderr[:400]
+        return json.loads(result.stdout)
+
+    def test_only_a_success_says_the_key_is_on_its_way(self):
+        ok, no_mail, limited, broken = self._outcomes([
+            [200, {"ok": True, "message": self.ON_ITS_WAY}],
+            [503, {"error": "email_not_configured",
+                   "message": "This server has no email provider configured."}],
+            [429, {"error": "rate_limited",
+                   "message": "Too many requests. Please wait a minute and try again."}],
+            [500, None],
+        ])
+        assert ok == {"sent": True, "message": self.ON_ITS_WAY}
+        for failed in (no_mail, limited, broken):
+            assert failed["sent"] is False
+            assert "on its way" not in failed["message"], failed["message"]
+
+    def test_no_mail_provider_and_too_many_requests_each_say_what_happened(self):
+        no_mail, limited = self._outcomes([[503, None], [429, None]])
+        assert no_mail["message"] != limited["message"]
+        assert "cannot send email right now" in no_mail["message"]
+        assert "no key was sent" in no_mail["message"]
+        assert "Too many requests" in limited["message"]
+        assert "no email was sent" in limited["message"]
+
+    def test_a_bad_address_is_still_asked_for_again(self):
+        (bad,) = self._outcomes([[400, {"error": "missing_email"}]])
+        assert bad == {"sent": False, "message": "Enter a valid email address."}
+
+    def test_the_form_uses_that_function_and_keeps_the_typed_address_on_failure(self):
+        js = (Path(WEBSITE_DIR) / "checkout.js").read_text(encoding="utf-8")
+        handler = js.split("getElementById('lost-key-form')")[1].split("\n    var nav")[0]
+        assert "lostKeyOutcome(res.status, payload)" in handler
+        assert "on its way" not in handler, \
+            "the form must not promise an email outside lostKeyOutcome's success branch"
+        assert "if (outcome.sent && emailInput) emailInput.value = ''" in handler, \
+            "the address is cleared only when the request was accepted"
+
+    def test_the_failure_messages_keep_to_the_tone_rules(self):
+        messages = [o["message"] for o in self._outcomes([[503, None], [429, None], [500, None]])]
+        for message in messages:
+            assert "!" not in message
+            assert "licence" not in message.lower(), "customer text spells it license"
+
+
+# ============ Overhaul item 10b — Deactivate tells the truth
+
+class TestDeactivateTellsTheTruth:
+    """
+    Deactivate made one un-retried call to a server that sleeps and takes about
+    50 seconds to wake. When that call failed the key was wiped anyway and the
+    toast said "Its seat is free for another device": the seat was lost and
+    could not be given back from that PC. Now the release waits the server out,
+    and a release that still fails keeps the licence and says so.
+    """
+
+    SERVICE = (Path(DESKTOP_DIR) / "Services" / "LicenseService.cs").read_text(encoding="utf-8")
+    VM = (Path(DESKTOP_DIR) / "ViewModels" / "SettingsViewModel.cs").read_text(encoding="utf-8")
+    COPY = (Path(DESKTOP_DIR) / "Services" / "LicenseWaitCopy.cs").read_text(encoding="utf-8")
+
+    def deactivate_vm(self) -> str:
+        return self.VM.split("private async Task DeactivateAsync")[1].split(
+            "\n    private string _deviceText")[0]
+
+    def test_the_release_uses_the_activation_retry_ladder(self):
+        own_seat = self.SERVICE.split("private async Task<SeatRelease> ReleaseOwnSeatAsync")[1].split(
+            "\n    }")[0]
+        assert "PostWithRetryAsync(" in own_seat, "the release must not be a single un-retried call"
+
+        retry = self.SERVICE.split("private async Task<HttpResponseMessage?> PostWithRetryAsync")[1].split(
+            "\n    }")[0]
+        for part in ("LicenseWaitCopy.TotalAttempts", "LicenseWaitCopy.TimeoutForAttempt",
+                     "LicenseWaitCopy.RetryDelaysSeconds", "LicenseWaitCopy.MessageFor",
+                     "ReportWakingUpLaterAsync"):
+            assert part in retry, f"the release ladder no longer uses {part}"
+
+    def test_only_a_server_answer_counts_as_released(self):
+        own_seat = self.SERVICE.split("private async Task<SeatRelease> ReleaseOwnSeatAsync")[1].split(
+            "\n    }")[0]
+        assert "if (response is null) return SeatRelease.Failed;" in own_seat
+        assert "if (response.IsSuccessStatusCode) return SeatRelease.Released;" in own_seat
+        assert own_seat.rstrip().endswith("return SeatRelease.Failed;"), \
+            "an answer that is neither success nor 'no such license' must not count as released"
+
+    def test_a_failed_release_keeps_the_licence_when_asked_to(self):
+        body = self.SERVICE.split("public async Task<DeactivateResult> DeactivateAsync")[1].split(
+            "\n    }")[0]
+        keep = body.index("seat == SeatRelease.Failed && keepLicenseIfSeatNotReleased")
+        wipe = body.index('s.LicenseKey = ""')
+        assert keep < wipe
+        assert "return new DeactivateResult(Deactivated: false, SeatReleased: false);" in body[keep:wipe]
+
+    def test_settings_asks_first_and_keeps_the_licence_on_failure(self):
+        vm = self.deactivate_vm()
+        ask = vm.index("ConfirmDeleteDialog.Ask(")
+        call = vm.index("_license.DeactivateAsync(")
+        assert ask < call, "Deactivate must ask before it does anything"
+        assert "keepLicenseIfSeatNotReleased: true" in vm
+
+        failed = vm.split("if (!result.Deactivated)")[1].split("return;")[0]
+        assert "LicenseWaitCopy.SeatNotReleasedMessage" in failed
+        assert "Toast(" not in failed and 'LicenseKeyInput = ""' not in failed
+
+    def test_the_seat_is_called_free_only_after_the_server_confirmed(self):
+        vm = self.deactivate_vm()
+        assert vm.index("if (!result.Deactivated)") < vm.index("_main.Toast(LicenseWaitCopy.DeactivatedMessage)")
+        assert "seat is free" not in self.VM.split("private async Task DeactivateAsync")[1].split(
+            "\n    private string _deviceText")[0], "the claim lives in LicenseWaitCopy, said once"
+
+    def test_progress_is_shown_while_the_seat_is_released(self):
+        vm = self.deactivate_vm()
+        assert "IsBusy = true;" in vm and "IsBusy = false;" in vm
+        assert "LicenseStatusText = LicenseWaitCopy.MessageFor(0);" in vm
+        assert "new Progress<string>" in vm
+
+    def test_the_failure_copy_is_plain_and_true(self):
+        message = self.COPY.split("public const string SeatNotReleasedMessage =")[1].split(";")[0]
+        assert "was not released" in message and "still activated here" in message
+        assert "Try again when you are online" in message
+        assert "!" not in message
+
+
+# ============ Overhaul item 10a — the device cap can be escaped from a new PC
+
+class TestDeviceCapRescue:
+    """
+    A buyer on three devices who activated on a fourth was told "Release one to
+    activate here", but the device list needed a stored key (saved only after a
+    successful activation) and the panel was hidden unless already licensed, so
+    there was nothing to release from. The key typed in the refused attempt now
+    lists that licence's devices, releases one and finishes the activation.
+    """
+
+    SERVICE = (Path(DESKTOP_DIR) / "Services" / "LicenseService.cs").read_text(encoding="utf-8")
+    VM = (Path(DESKTOP_DIR) / "ViewModels" / "SettingsViewModel.cs").read_text(encoding="utf-8")
+    SETTINGS_XAML = (Path(DESKTOP_DIR) / "Views" / "SettingsView.xaml").read_text(encoding="utf-8")
+    MAIN_XAML = (Path(DESKTOP_DIR) / "MainWindow.xaml").read_text(encoding="utf-8")
+
+    def cap_branch(self) -> str:
+        activate = self.VM.split("private async Task ActivateAsync()")[1].split(
+            "\n    private async Task DeactivateAsync")[0]
+        return activate.split('result.Status == "device_limit_reached"')[1].split(
+            "\n            else\n")[0]
+
+    def lock_panel(self) -> str:
+        return self.MAIN_XAML.split('AutomationId="TrialEndedPanel"')[1].split(
+            "first run (F18)")[0]
+
+    def test_listing_and_releasing_accept_the_typed_key(self):
+        listing = self.SERVICE.split("public async Task<DeviceListResult> ListDevicesAsync(")[1].split(
+            "\n    }")[0]
+        assert "string? licenseKey = null" in listing
+        assert "string.IsNullOrWhiteSpace(licenseKey) ? settings.LicenseKey : licenseKey.Trim()" in listing
+
+        release = self.SERVICE.split("public async Task<bool> ReleaseDeviceAsync(")[1].split("\n    }")[0]
+        assert "string? licenseKey = null" in release
+        payload = release.split("PostAsJsonAsync(url, new")[1].split("}")[0]
+        assert "releaseToken = deviceToken" in payload
+        assert "deviceId" not in payload, \
+            "the server releases by device id when one is sent, which would not be the chosen row"
+
+    def test_the_refused_key_is_kept_in_memory_and_never_saved(self):
+        branch = self.cap_branch()
+        assert "_rescueKey = typedKey;" in branch and "IsDeviceRescue = true;" in branch
+        assert "Settings.LicenseKey =" not in self.VM, "the view model must not write the key to settings"
+        assert "_rescueKey" not in self.SERVICE
+
+    def test_the_list_and_the_release_use_the_kept_key(self):
+        load = self.VM.split("private async Task LoadDevicesAsync")[1].split("\n    }")[0]
+        assert "ListDevicesAsync(_main.Settings, rescue ? _rescueKey : null)" in load
+        release = self.VM.split("private async Task ReleaseDeviceAsync")[1].split("\n    }")[0]
+        assert "ReleaseDeviceAsync(_main.Settings, device.DeviceToken, rescueKey)" in release
+
+    def test_releasing_a_device_finishes_the_activation_without_retyping(self):
+        release = self.VM.split("private async Task ReleaseDeviceAsync")[1].split("\n    }")[0]
+        rescued = release.split("if (ok && rescueKey is not null)")[1].split("else if (ok)")[0]
+        assert "LicenseKeyInput = rescueKey;" in rescued and "await ActivateAsync();" in rescued
+
+    def test_an_email_alone_is_asked_for_the_key_instead_of_shown_devices(self):
+        branch = self.cap_branch()
+        no_key = branch.split("if (typedKey.Length == 0)")[1].split("else")[0]
+        assert "Enter its license key" in no_key
+        assert "LoadDevicesAsync" not in no_key and "IsDeviceRescue = true" not in no_key
+
+    def test_the_rescue_ends_on_success_and_when_the_key_field_changes(self):
+        activate = self.VM.split("private async Task ActivateAsync()")[1].split(
+            "\n    private async Task DeactivateAsync")[0]
+        success = activate.split("if (result.IsPro)")[1].split("else if")[0]
+        assert "EndDeviceRescue();" in success
+
+        setter = self.VM.split("public string LicenseKeyInput")[1].split("\n    }")[0]
+        assert "EndDeviceRescue();" in setter
+
+        end = self.VM.split("private void EndDeviceRescue()")[1].split("\n    }")[0]
+        assert '_rescueKey = "";' in end and "Devices.Clear();" in end
+
+    def test_the_settings_card_shows_the_list_while_rescuing(self):
+        assert "public bool ShowDevices => IsPro || IsDeviceRescue;" in self.VM
+        panel = self.SETTINGS_XAML.split("your devices (Roadmap 5.7)")[1].split("<Border Height")[0]
+        assert 'Visibility="{Binding ShowDevices, Converter={StaticResource BoolVis}}"' in panel
+
+    def test_the_lock_screen_shows_the_list_and_can_release(self):
+        panel = self.lock_panel()
+        for needle in ('Visibility="{Binding IsDeviceRescue, Converter={StaticResource BoolVis}}"',
+                       'ItemsSource="{Binding Devices}"',
+                       "DataContext.RequestReleaseCommand",
+                       "DataContext.ConfirmReleaseCommand",
+                       "DataContext.CancelReleaseCommand",
+                       "StringFormat=LockReleaseDevice_{0}",
+                       "StringFormat=LockConfirmReleaseDevice_{0}"):
+            assert needle in panel, f"the lock screen's device list lost {needle}"
+
+    def test_last_seen_uses_the_pcs_own_time_format(self):
+        row = (Path(DESKTOP_DIR) / "ViewModels" / "DeviceRowViewModel.cs").read_text(encoding="utf-8")
+        assert "HH:mm" not in row, "a hard-coded 24-hour pattern ignores the PC's format"
+        assert "{utc.ToLocalTime():t}" in row
+
+
+# ============ Overhaul item 10c — activation by email no longer leaks a seat
+
+class TestEmailActivationCanReleaseItsSeat:
+    """
+    Activating by email took a seat on the server, but the app stored no key
+    (the server never tells an email-only caller the key), and Deactivate
+    released only by key: the seat could never be given back. The app now keeps
+    the per-device seat token /validate returns and releases with that.
+    """
+
+    SERVICE = (Path(DESKTOP_DIR) / "Services" / "LicenseService.cs").read_text(encoding="utf-8")
+    SERVER = (Path(DESKTOP_DIR).parent / "Server" / "server.js").read_text(encoding="utf-8")
+    TOKENS = (Path(DESKTOP_DIR).parent / "Server" / "devicetoken.js").read_text(encoding="utf-8")
+
+    def own_seat(self) -> str:
+        return self.SERVICE.split("private async Task<SeatRelease> ReleaseOwnSeatAsync")[1].split(
+            "\n    }")[0]
+
+    def test_the_app_stores_the_seat_token_on_activation(self):
+        assert '[JsonPropertyName("seatToken")]' in self.SERVICE
+        activated = self.SERVICE.split("if (body.IsPro)")[1].split("return new LicenseResult")[0]
+        assert 's.LicenseSeatToken = body.SeatToken ?? "";' in activated
+
+    def test_without_a_key_the_release_is_by_device_id_and_seat_token(self):
+        body = self.own_seat()
+        by_token = body.split("device seat release\");")[1]
+        payload = by_token.split("PostWithRetryAsync(url, new")[1].split("}")[0]
+        assert "seatToken = settings.LicenseSeatToken" in payload
+        assert "deviceId = ids.DeviceId" in payload
+        assert "email" not in payload and "licenseKey" not in payload
+
+    def test_an_install_from_before_seat_tokens_fetches_one_first(self):
+        body = self.own_seat()
+        assert 'await ValidateAsync("", settings.LicenseEmail, settings, progress)' in body
+        assert "if (!check.Definitive) return SeatRelease.Failed;" in body, \
+            "an unreachable server must not be read as 'no seat to release'"
+
+    def test_email_activation_still_stores_no_key_it_was_not_given(self):
+        activated = self.SERVICE.split("if (body.IsPro)")[1].split("return new LicenseResult")[0]
+        assert "s.LicenseKey = body.LicenseKey ?? key;" in activated
+        validate = self.SERVER.split("app.post('/validate'")[1].split("\napp.")[0]
+        assert "if (key !== row.license_key) {\n    delete view.licenseKey;" in validate
+
+    def test_deactivating_forgets_the_seat_token(self):
+        body = self.SERVICE.split("public async Task<DeactivateResult> DeactivateAsync")[1].split(
+            "\n    }")[0]
+        assert 's.LicenseSeatToken = "";' in body
+
+    def test_the_server_branch_needs_no_key_and_accepts_no_email(self):
+        devices = self.SERVER.split("app.post('/devices'")[1].split("\napp.")[0]
+        branch = devices.split("if (!key && action === 'release' && ownIds.length && presentedSeatToken)")[1].split(
+            "if (!key) {")[0]
+        assert "tokensMatch(seatToken(d.license_key, d.device_id), presentedSeatToken)" in branch
+        assert "licenseKey" not in branch and "devices:" not in branch, \
+            "the seat-token answer must carry no key and no device list"
+        assert "req.body?.email" not in devices and "body.email" not in devices, \
+            "/devices must not read an email address from the request"
+
+    def test_the_seat_token_is_a_separate_secret_from_the_list_token(self):
+        assert "`seattoken|${licenseKey}|${deviceId}`" in self.TOKENS
+        assert "timingSafeEqual" in self.TOKENS
+
+    def test_the_data_export_does_not_carry_the_seat_token(self):
+        export = (Path(DESKTOP_DIR) / "Services" / "DataPrivacyService.cs").read_text(encoding="utf-8")
+        assert "LicenseSeatToken" not in export
+
+
+# ============ Overhaul item 10d — the trial-ended screen activates like Settings
+
+class TestLockScreenActivation:
+    """
+    The trial-ended screen took a key only, showed a static "Checking…" for a
+    wait that can last a minute, and a failure named the server's URL and said
+    "check it's running". It now takes the key or the checkout email, shows the
+    staged wait copy, and customers get a plain sentence.
+    """
+
+    SERVICE = (Path(DESKTOP_DIR) / "Services" / "LicenseService.cs").read_text(encoding="utf-8")
+    COPY = (Path(DESKTOP_DIR) / "Services" / "LicenseWaitCopy.cs").read_text(encoding="utf-8")
+    VM = (Path(DESKTOP_DIR) / "ViewModels" / "SettingsViewModel.cs").read_text(encoding="utf-8")
+    MAIN_XAML = (Path(DESKTOP_DIR) / "MainWindow.xaml").read_text(encoding="utf-8")
+
+    def lock_panel(self) -> str:
+        return self.MAIN_XAML.split('AutomationId="TrialEndedPanel"')[1].split(
+            "first run (F18)")[0]
+
+    def test_it_takes_a_key_or_the_checkout_email(self):
+        panel = self.lock_panel()
+        assert 'AutomationId="LockLicenseKeyInput"' in panel
+        email = panel.split('AutomationId="LockLicenseEmailInput"')[0][-300:]
+        assert "SettingsPage.LicenseEmailInput" in email
+        activate = panel.split('AutomationId="LockActivateButton"')[0][-300:]
+        assert 'Command="{Binding SettingsPage.ActivateCommand}"' in activate
+        assert 'Style="{StaticResource BtnGhost}"' in activate, "Buy is the one Primary on this screen"
+
+    def test_the_wait_shows_the_staged_copy_not_a_static_word(self):
+        panel = self.lock_panel()
+        assert 'Text="Checking…"' not in panel
+        busy = panel.split('AutomationId="LockLicenseBusyText"')[0][-500:]
+        assert 'Text="{Binding SettingsPage.LicenseStatusText}"' in busy
+        assert 'Visibility="{Binding SettingsPage.IsBusy, Converter={StaticResource BoolVis}}"' in busy
+        activate = self.VM.split("private async Task ActivateAsync()")[1].split(
+            "\n    private async Task DeactivateAsync")[0]
+        assert "LicenseStatusText = LicenseWaitCopy.MessageFor(0);" in activate
+        assert "if (!answered) LicenseStatusText = message;" in activate
+
+    def test_customers_are_not_shown_the_server_address_or_an_exception(self):
+        validate = self.SERVICE.split("public async Task<LicenseResult> ValidateAsync")[1].split(
+            "\n    /// <summary>Silent re-check")[0]
+        for line in validate.splitlines():
+            if "LicenseResult.Failure(" in line or line.strip().startswith('"') or line.strip().startswith('$"'):
+                assert "LicenseServerUrl" not in line.split("FailureMessage(")[0], line
+        assert "check it's running" not in self.SERVICE
+        assert '$"Validation failed' not in self.SERVICE
+        assert validate.count("LicenseWaitCopy.FailureMessage(") >= 5, \
+            "every transport failure goes through the one function that hides developer detail"
+
+    def test_developer_detail_needs_the_dev_flag(self):
+        helper = self.COPY.split("public static string FailureMessage(")[1].split(";")[0]
+        assert "devMode &&" in helper and ": customerMessage" in helper
+        assert "private static bool DevMode => (System.Windows.Application.Current as App)?.DevMode == true;" \
+            in self.SERVICE
+
+    def test_the_customer_sentences_are_plain_and_calm(self):
+        for name in ("UnreachableMessage", "NoVerdictMessage"):
+            text = self.COPY.split(f"public const string {name} =")[1].split(";")[0]
+            assert "!" not in text and "http" not in text.lower() and "running" not in text
+            assert "ry again" in text
+        unreachable = self.COPY.split("public const string UnreachableMessage =")[1].split(";")[0]
+        assert "Your license is not affected" in unreachable
+
+    def test_an_answer_that_is_not_a_verdict_cannot_reject_or_revoke(self):
+        """A 429 or a proxy error page parsed as 'not Pro' would read as a
+        rejected key, and at startup would take a paid license away."""
+        validate = self.SERVICE.split("public async Task<LicenseResult> ValidateAsync")[1].split(
+            "\n    /// <summary>Silent re-check")[0]
+        guard = validate.index("if (!response.IsSuccessStatusCode)")
+        assert guard < validate.index("ReadFromJsonAsync<ValidateResponse>()")
+        assert "LicenseResult.Failure(" in validate[guard:guard + 400]
+
+    def test_nothing_typed_is_not_blamed_on_the_server(self):
+        activate = self.VM.split("private async Task ActivateAsync()")[1].split(
+            "\n    private async Task DeactivateAsync")[0]
+        empty = activate.split("string.IsNullOrWhiteSpace(keyInput) && string.IsNullOrWhiteSpace(emailInput)")[1]
+        assert empty.index("Enter your license key, or the email you paid with.") < empty.index("IsBusy = true;")
+
+
+# ============ Overhaul item 10e — renaming the PC no longer takes another seat
+
+class TestRenamingThePcKeepsItsSeat:
+    """
+    The device id hashed the PC's name and the Windows user name, so renaming
+    either made the same PC a new device and used another seat. The stable id
+    hashes the MachineGuid and the account SID; the old id is sent alongside
+    until the server confirms it moved the seat. (The rule itself is run in
+    tier 1, and the server's half in tier 7.)
+    """
+
+    IDENTITY = (Path(DESKTOP_DIR) / "Services" / "DeviceIdentity.cs").read_text(encoding="utf-8")
+    SERVICE = (Path(DESKTOP_DIR) / "Services" / "LicenseService.cs").read_text(encoding="utf-8")
+
+    def test_the_stable_id_leaves_out_both_names(self):
+        stable = self.IDENTITY.split("private static string? ComputeStable()")[1].split("\n    }")[0]
+        assert "MachineName" not in stable and "UserName" not in stable
+        assert "WindowsIdentity.GetCurrent()" in stable and "MachineGuid()" in stable
+        assert "Hash(new[] { StableSalt, guid, sid })" in stable
+
+    def test_the_old_id_is_computed_exactly_as_before(self):
+        """Any change here orphans every seat already held."""
+        legacy = self.IDENTITY.split("private static string ComputeLegacy()")[1].split("\n    }")[0]
+        assert "var parts = new List<string> { Salt };" in legacy
+        assert legacy.index("parts.Add(guid)") < legacy.index("parts.Add(Environment.MachineName);") \
+            < legacy.index("parts.Add(Environment.UserName);")
+        assert 'private const string Salt = "FlowShield.device.v1";' in self.IDENTITY
+        assert 'string.Join("|", parts)' in self.IDENTITY
+
+    def test_no_admin_rights_are_needed(self):
+        assert "writable: false" in self.IDENTITY
+        assert "Registry.LocalMachine.OpenSubKey(" in self.IDENTITY
+        assert "CreateSubKey" not in self.IDENTITY and "SetValue" not in self.IDENTITY
+
+    def test_every_request_takes_its_ids_from_the_rule(self):
+        assert "DeviceIdentity.Id" not in self.SERVICE and "DeviceIdentity.LegacyId" not in self.SERVICE \
+            and "DeviceIdentity.StableId" not in self.SERVICE
+        assert self.SERVICE.count("DeviceIdentity.For(settings)") == 4, \
+            "validate, the device list, and both ways of releasing this PC's seat"
+        assert self.SERVICE.count("nextDeviceId = ids.NextDeviceId") == 4
+
+    def test_the_new_id_is_used_alone_only_on_the_servers_word(self):
+        activated = self.SERVICE.split("if (body.IsPro)")[1].split("return new LicenseResult")[0]
+        assert "DeviceIdRules.AdoptedAfter(ids, body.DeviceIdAdopted == true)" in activated
+        assert self.SERVICE.count("LicenseDeviceId =") == 1
+
+    def test_releasing_another_device_still_sends_no_id_of_this_pc(self):
+        release = self.SERVICE.split("public async Task<bool> ReleaseDeviceAsync(")[1].split("\n    }")[0]
+        payload = release.split("PostAsJsonAsync(url, new")[1].split("}")[0]
+        assert "deviceId" not in payload and "nextDeviceId" not in payload
