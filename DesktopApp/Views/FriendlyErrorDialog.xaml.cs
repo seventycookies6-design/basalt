@@ -11,8 +11,22 @@ namespace FlowShield.Views;
 /// </summary>
 public partial class FriendlyErrorDialog : Window
 {
-    private const string SupportUrl =
-        "https://seventycookies6-design.github.io/flowshield/support.html";
+    /// <summary>
+    /// The help page under the same website address as Buy and Terms (an
+    /// override included), or this build's website when the error came before
+    /// there were settings to ask. It used to be its own constant, which a
+    /// host move would have left pointing at the old site.
+    /// </summary>
+    private static string SupportUrl
+    {
+        get
+        {
+            string? website = null;
+            try { website = (Application.Current as App)?.ViewModel?.Settings.WebsiteUrl; }
+            catch { /* settings unavailable mid-failure: this build's address will do */ }
+            return AppAddresses.SupportPage(website);
+        }
+    }
 
     private readonly string _diagnostic;
 

@@ -680,3 +680,65 @@ class TestARefusedScheduledStartSaysSo:
     def test_a_schedule_deleted_switched_off_or_skipped_is_never_offered(self):
         assert self.rules(busy=False, stillWanted=False, minutesSinceStart=1)["next"] == "Drop"
 
+
+class TestAddressesAreNotFrozenIntoSettings:
+    """
+    Overhaul item 12: LicenseServerUrl and WebsiteUrl were saved into
+    settings.json with their defaults, so every copy that had run kept the old
+    addresses after a host move. A settings file now holds an address only
+    when someone chose a different one. The real AppSettings and
+    Models/AppAddresses.cs are run through ModelProbe.
+    """
+
+    OLD_SERVER = "https://flowshield-license-server.onrender.com"
+    OLD_WEBSITE = "https://seventycookies6-design.github.io/flowshield"
+
+    def addresses(self, settings=None, **request):
+        from core.model_probe import probe
+        return probe({"cmd": "app-addresses", "settingsJson": json.dumps(settings or {}), **request})
+
+    def test_a_file_that_saved_the_defaults_holds_no_override(self):
+        result = self.addresses({"LicenseServerUrl": self.OLD_SERVER, "WebsiteUrl": self.OLD_WEBSITE + "/"})
+        assert result["server"] == result["defaultServer"] and result["website"] == result["defaultWebsite"]
+        assert result["savesServerKey"] is False and result["savesWebsiteKey"] is False, \
+            "the next save must not write the default back into the file"
+
+    def test_an_old_file_with_the_old_default_gets_the_new_default_after_a_move(self):
+        """The rule as the build after a host move runs it: this build's address is then an earlier default."""
+        default = self.addresses()["defaultServer"]
+        moved = self.addresses(stored=default, newDefault="https://license.example.test")
+        assert moved["moved"] == "https://license.example.test"
+        assert self.addresses(stored=default.upper() + "/", newDefault="https://license.example.test")["moved"] \
+            == "https://license.example.test", "case and a trailing slash are not a different address"
+
+    def test_a_missing_or_empty_value_means_this_builds_default(self):
+        for settings in ({}, {"LicenseServerUrl": "", "WebsiteUrl": "   "}, {"LicenseServerUrl": None}):
+            result = self.addresses(settings)
+            assert result["server"] == result["defaultServer"]
+            assert result["website"] == result["defaultWebsite"]
+            assert result["savesServerKey"] is False
+
+    def test_a_real_override_survives_a_save_and_a_move(self):
+        result = self.addresses({"LicenseServerUrl": " http://localhost:3000 ", "WebsiteUrl": "http://localhost:5500"})
+        assert result["server"] == "http://localhost:3000" and result["website"] == "http://localhost:5500"
+        assert result["savedServer"] == "http://localhost:3000" and result["savedWebsite"] == "http://localhost:5500"
+        assert result["rereadServer"] == "http://localhost:3000" and result["rereadWebsite"] == "http://localhost:5500"
+        assert self.addresses(stored="http://localhost:3000")["moved"] == "http://localhost:3000"
+
+    def test_launch_arguments_and_the_dev_field_set_an_override_and_emptying_it_clears_it(self):
+        chosen = self.addresses(setServer="http://127.0.0.1:59999", setWebsite="http://localhost:5501")
+        assert chosen["server"] == "http://127.0.0.1:59999" and chosen["savedServer"] == "http://127.0.0.1:59999"
+        assert chosen["website"] == "http://localhost:5501"
+        cleared = self.addresses({"LicenseServerUrl": "http://127.0.0.1:59999"}, setServer="")
+        assert cleared["server"] == cleared["defaultServer"] and cleared["savesServerKey"] is False
+
+    def test_help_opens_under_the_website_in_force(self):
+        assert self.addresses()["supportPage"] == self.OLD_WEBSITE + "/support.html"
+        assert self.addresses({"WebsiteUrl": "http://localhost:5500/"})["supportPage"] \
+            == "http://localhost:5500/support.html"
+
+    def test_the_launch_arguments_still_go_through_the_settings(self):
+        app = (Path(SERVER_DIR).parent / "DesktopApp" / "App.xaml.cs").read_text(encoding="utf-8")
+        assert 'ViewModel.Settings.LicenseServerUrl = serverArg["--server=".Length..].Trim();' in app
+        assert 'ViewModel.Settings.WebsiteUrl = websiteArg["--website=".Length..].Trim();' in app
+

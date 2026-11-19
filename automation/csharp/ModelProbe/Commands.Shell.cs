@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FlowShield.Models;
 
@@ -12,6 +13,7 @@ internal static partial class Commands
         "sleep-window-done" => SleepWindowDone(request),
         "log-files" => LogFileRules(request),
         "schedule-refusal" => ScheduleRefusalRules(request),
+        "app-addresses" => AppAddressRules(request),
         _ => null,
     };
 
@@ -85,6 +87,41 @@ internal static partial class Commands
                                                     startLocal, reason, culture),
             ["next"] = ScheduleRefusal.Next((bool?)request["stillWanted"] ?? true, Flag("busy"), startUtc, nowUtc).ToString(),
             ["lateWindowMinutes"] = SchedulePlanner.LateWindow.TotalMinutes,
+        };
+    }
+
+    /// <summary>
+    /// Reads a settings file's JSON as the app does, then reports the
+    /// addresses in force and what a save would write back. "moved" runs the
+    /// override rule as a later build would, with a new default and this
+    /// build's address among the earlier ones.
+    /// </summary>
+    private static JsonNode AppAddressRules(JsonObject request)
+    {
+        var settings = JsonSerializer.Deserialize<AppSettings>((string?)request["settingsJson"] ?? "{}") ?? new AppSettings();
+        if ((string?)request["setServer"] is { } server) settings.LicenseServerUrl = server;
+        if ((string?)request["setWebsite"] is { } website) settings.WebsiteUrl = website;
+
+        var saved = JsonNode.Parse(JsonSerializer.Serialize(settings))!.AsObject();
+        var reread = settings.Clone();
+
+        var newDefault = (string?)request["newDefault"] ?? "https://license.example.test";
+        var stored = (string?)request["stored"];
+        return new JsonObject
+        {
+            ["server"] = settings.LicenseServerUrl,
+            ["website"] = settings.WebsiteUrl,
+            ["savedServer"] = saved.TryGetPropertyValue("LicenseServerUrl", out var s1) ? s1?.DeepClone() : null,
+            ["savedWebsite"] = saved.TryGetPropertyValue("WebsiteUrl", out var s2) ? s2?.DeepClone() : null,
+            ["savesServerKey"] = saved.ContainsKey("LicenseServerUrl"),
+            ["savesWebsiteKey"] = saved.ContainsKey("WebsiteUrl"),
+            ["rereadServer"] = reread.LicenseServerUrl,
+            ["rereadWebsite"] = reread.WebsiteUrl,
+            ["defaultServer"] = AppAddresses.LicenseServer,
+            ["defaultWebsite"] = AppAddresses.Website,
+            ["supportPage"] = AppAddresses.SupportPage(settings.WebsiteUrl),
+            ["moved"] = AppAddresses.Effective(
+                AppAddresses.AsOverride(stored, newDefault, new[] { AppAddresses.LicenseServer }), newDefault),
         };
     }
 }

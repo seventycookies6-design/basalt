@@ -719,8 +719,13 @@ class TestFriendlyErrorDialog:
         assert "FriendlyErrorDialog" in app, \
             "App.xaml.cs must show the friendly dialog on an unhandled exception"
         assert 'Text="Something went wrong."' in dialog
-        assert "seventycookies6-design.github.io/flowshield/support.html" in code_behind, \
+        # Overhaul item 12: the link is built from the website address in
+        # force, not its own constant, so a host move carries it along.
+        assert "AppAddresses.SupportPage(website)" in code_behind, \
             "the friendly dialog must link to the support page"
+        addresses = (Path(DESKTOP_DIR) / "Models" / "AppAddresses.cs").read_text(encoding="utf-8")
+        assert '/support.html' in addresses.split("public static string SupportPage(")[1].split(";")[0]
+        assert "https://" not in code_behind, "no address of its own in the dialog"
 
     def test_the_dialog_does_not_promise_what_it_cannot_verify(self):
         dialog = (Path(DESKTOP_DIR) / "Views" / "FriendlyErrorDialog.xaml").read_text(
