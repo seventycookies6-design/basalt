@@ -755,3 +755,35 @@ class TestResendCooldown:
         assert route.index("resendCooldown.tryAcquire") < route.index("deliverLicenseEmail")
         assert route.rstrip().endswith("return res.json(generic);"), \
             "a cooled-down address must get the same answer, or the route becomes an oracle"
+
+
+# ============ Review of overhaul item 10 — fixes found reading the licence work
+
+class TestASeatTokenReleasesOnlyItsOwnSeat:
+    """
+    The seat-token branch of /devices removed every device id the request
+    named (deviceId and nextDeviceId) from the token's licence. A token issued
+    for one device, sent with another device's id beside it, so released a
+    seat it was never issued for. Only the rows whose own token matched go.
+    test_tier7_devices.py proves it against a running server.
+    """
+
+    SERVER = (Path(DESKTOP_DIR).parent / "Server" / "server.js").read_text(encoding="utf-8")
+
+    def branch(self) -> str:
+        devices = self.SERVER.split("app.post('/devices'")[1].split("\napp.")[0]
+        return devices.split(
+            "if (!key && action === 'release' && ownIds.length && presentedSeatToken)")[1].split(
+            "if (!key) {")[0]
+
+    def test_only_rows_whose_token_matched_are_removed(self):
+        branch = self.branch()
+        assert "for (const seat of mine) {" in branch
+        assert "db.removeDevice(seat.license_key, seat.device_id);" in branch
+        assert branch.count("db.removeDevice(") == 1
+
+    def test_no_id_is_removed_just_because_the_request_named_it(self):
+        branch = self.branch()
+        assert "for (const id of ownIds)" not in branch
+        removal = branch.split("db.removeDevice(")[1].split(")")[0]
+        assert "ownIds" not in removal and "deviceId" not in removal.replace("seat.device_id", "")

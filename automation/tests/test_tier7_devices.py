@@ -581,3 +581,61 @@ class TestChangingDeviceIdKeepsOneSeat:
             json={"licenseKey": licence, "action": "release", "deviceId": old, "nextDeviceId": new},
             timeout=30).json()
         assert answer["deviceCount"] == 0
+
+
+@pytest.mark.stripe
+class TestASeatTokenReleasesOnlyTheSeatItWasIssuedFor:
+    """
+    Review of overhaul item 10: the seat-token release removed every device id
+    the caller named from the token's licence, not just the seat the token
+    belongs to. A token for one device, sent with a second device's id as
+    nextDeviceId, released that second seat too.
+    """
+
+    def by_email(self, server, email, device_id, name="Email PC"):
+        return requests.post(
+            f"{server}/validate",
+            json={"email": email, "deviceId": device_id, "deviceName": name}, timeout=60).json()
+
+    def release(self, server, **body):
+        return requests.post(f"{server}/devices", json={"action": "release", **body}, timeout=30)
+
+    def names(self, server, key) -> list:
+        listing = requests.post(f"{server}/devices", json={"licenseKey": key}, timeout=30).json()
+        return sorted(d["name"] for d in listing["devices"])
+
+    @pytest.mark.parametrize("order", ["mine_first", "other_first"])
+    def test_another_devices_id_sent_alongside_is_not_released(self, server, licence, order):
+        mine, other = device(), device()
+        activate(server, licence, other, "Other PC")
+        token = self.by_email(server, owner_email(server, licence), mine, "Email PC")["seatToken"]
+
+        ids = ({"deviceId": mine, "nextDeviceId": other} if order == "mine_first"
+               else {"deviceId": other, "nextDeviceId": mine})
+        answer = self.release(server, seatToken=token, **ids)
+
+        assert answer.status_code == 200 and answer.json() == {"ok": True, "released": True}
+        assert self.names(server, licence) == ["Other PC"], \
+            "a seat token released a seat it was not issued for"
+
+    def test_a_token_for_the_old_id_is_refused_once_the_seat_has_moved(self, server, licence):
+        """
+        The app then asks /validate for a fresh token (ReleaseOwnSeatAsync
+        retries once on 403), so nothing is stranded by the stricter rule.
+        """
+        email = owner_email(server, licence)
+        old, new = device(), device()
+        old_token = self.by_email(server, email, old)["seatToken"]
+        moved = requests.post(
+            f"{server}/validate",
+            json={"email": email, "deviceId": old, "nextDeviceId": new, "deviceName": "Email PC"},
+            timeout=60).json()
+        assert moved["deviceIdAdopted"] is True and moved["seatToken"] != old_token
+
+        stale = self.release(server, deviceId=old, nextDeviceId=new, seatToken=old_token)
+        assert stale.status_code == 403
+        assert seat_count(server, licence) == 1
+
+        fresh = self.release(server, deviceId=new, seatToken=moved["seatToken"])
+        assert fresh.status_code == 200 and fresh.json()["released"] is True
+        assert seat_count(server, licence) == 0

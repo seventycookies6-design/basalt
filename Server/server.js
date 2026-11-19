@@ -926,11 +926,15 @@ app.post('/devices', limiter.middleware('devices'), async (req, res) => {
       });
     }
 
-    // The token names one licence. The device's seat on it may be under
-    // either of its ids while it is changing over.
-    for (const licenceKey of new Set(mine.map((d) => d.license_key))) {
-      for (const id of ownIds) db.removeDevice(licenceKey, id);
-      log(`device released by seat token for ${licenceKey}`);
+    // Only the rows this token was minted for. Every id the caller named used
+    // to be removed from the token's licence, so a token for one device, sent
+    // with another device's id beside it, released that other seat as well.
+    // An app whose seat moved to its new id without it hearing so holds the
+    // old id's token: that is refused above, and it asks /validate for a
+    // fresh one (LicenseService.ReleaseOwnSeatAsync).
+    for (const seat of mine) {
+      db.removeDevice(seat.license_key, seat.device_id);
+      log(`device released by seat token for ${seat.license_key}`);
     }
     return res.json({ ok: true, released: true });
   }
