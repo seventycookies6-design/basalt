@@ -526,3 +526,62 @@ class TestBackdropIsLiveAndReadOnly:
         assert '"BackdropClear"' in source
         theme = (self.DESKTOP / "Styles" / "Theme.xaml").read_text(encoding="utf-8-sig")
         assert '<SolidColorBrush x:Key="BackdropClear" Color="Transparent"/>' in theme
+
+
+class TestSleepEditorDoneSavesOrReverts:
+    """
+    Overhaul item 18: Done on the sleep editor only hid it, so typed times
+    stayed in the boxes and the status line described them as in force. Done
+    now saves valid edits, drops ones that cannot be saved, and says which.
+    The real rule (Models/SleepWindowEdit.cs) is run through ModelProbe.
+    """
+
+    SAVED = {"savedStart": 22 * 60, "savedEnd": 6 * 60}
+
+    def done(self, start, end):
+        from core.model_probe import probe
+        return probe({"cmd": "sleep-window-done", "start": start, "end": end, **self.SAVED})
+
+    def test_untouched_times_say_nothing(self):
+        result = self.done("22:00", "06:00")
+        assert result["outcome"] == "Unchanged" and result["message"] == ""
+        assert (result["start"], result["end"]) == (22 * 60, 6 * 60)
+
+    def test_the_same_time_typed_another_way_is_not_a_change(self):
+        assert self.done("2200", "6:00")["outcome"] == "Unchanged"
+
+    def test_valid_edits_are_saved_and_named(self):
+        result = self.done("23:30", "07:15")
+        assert result["outcome"] == "Save"
+        assert (result["start"], result["end"]) == (23 * 60 + 30, 7 * 60 + 15)
+        assert result["message"] == "Sleep window saved: 23:30 to 07:15."
+
+    @pytest.mark.parametrize("start, end", [
+        ("25:99", "06:00"),      # not a time
+        ("22:00", "soon"),       # not a time
+        ("", "06:00"),           # emptied
+        ("07:00", "07:00"),      # a window that never opens
+    ])
+    def test_edits_that_cannot_be_saved_keep_the_saved_window(self, start, end):
+        result = self.done(start, end)
+        assert result["outcome"] == "Revert"
+        assert (result["start"], result["end"]) == (22 * 60, 6 * 60)
+        assert result["message"] == "Those times weren't saved. The sleep window is still 22:00 to 06:00."
+        assert result["problem"], "Save window must have a reason to show for the same input"
+
+    def test_the_status_line_reads_the_saved_window_not_the_boxes(self):
+        vm = (Path(SERVER_DIR).parent / "DesktopApp" / "ViewModels" / "SleepBlockingViewModel.cs").read_text(encoding="utf-8")
+        refresh = vm.split("public void RefreshStatus()")[1].split("\n    }")[0]
+        assert "StartText" not in refresh and "EndText" not in refresh, \
+            "the status and the Plans row describe what is saved, never what is being typed"
+        assert "_main.Settings.SleepBlockStartTime" in refresh and "_main.Settings.SleepBlockEndTime" in refresh
+
+    def test_done_goes_through_the_rule_before_the_editor_closes(self):
+        root = Path(SERVER_DIR).parent / "DesktopApp" / "ViewModels"
+        schedule = (root / "ScheduleViewModel.cs").read_text(encoding="utf-8")
+        done = schedule.split("CloseSleepEditorCommand = new RelayCommand(")[1].split("});")[0]
+        assert done.index("Sleep.FinishEditing();") < done.index("SleepEditorVisible = false;")
+        sleep = (root / "SleepBlockingViewModel.cs").read_text(encoding="utf-8")
+        finish = sleep.split("public void FinishEditing()")[1].split("\n    }")[0]
+        assert "SleepWindowEdit.OnDone(" in finish and "_main.Toast(result.Message)" in finish
+

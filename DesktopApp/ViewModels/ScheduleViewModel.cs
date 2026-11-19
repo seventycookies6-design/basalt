@@ -51,7 +51,13 @@ public class ScheduleViewModel : ViewModelBase
             SleepEditorVisible = true;
             EditorOpened?.Invoke(this, PlansEditor.Sleep);
         });
-        CloseSleepEditorCommand = new RelayCommand(() => SleepEditorVisible = false);
+        // Done saves valid edits or puts the saved window back, and says
+        // which (item 18); it used to hide the editor with the edits in it.
+        CloseSleepEditorCommand = new RelayCommand(() =>
+        {
+            Sleep.FinishEditing();
+            SleepEditorVisible = false;
+        });
         StartTemplateCommand = new RelayCommand(p => StartTemplate(p as TemplateRow), p => p is TemplateRow);
 
         Refresh();
