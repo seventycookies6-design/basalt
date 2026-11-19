@@ -51,9 +51,15 @@ Verified in the VM after item 4: build clean, fast tests **1929 passed**, the th
 
 Items now in the branch (implemented, fast-tested, NOT yet reviewed or clicked through): 5, 6, 7a, 7b, 8, 10a-e, 11a, 11b, 12, 13a, 13b, 14, 15, 16, 17, 18, 19, 22, 25, 26, 28, 31.
 
-**Running now:**
-1. Review round (workflow `wf_28773ddd-d1a`, task `wa05of2b0`): one fresh reviewer per area, in the same five sub-worktrees (each fast-forwarded to c09f493), confirming bugs in that area's diff and committing fixes on `overhaul/wip-<slug>`. Collect as before: `git -C <worktree> log --oneline overhaul/competitive-pass..HEAD`, then `git merge --no-ff overhaul/wip-<slug>` here and `OVERHAUL/tools/vm-check.sh`.
-2. The full UI tier in the VM (`pytest automation/tests -m "ui and not stripe"`), bash task `b8dog7jgq`; its log is also in `C:\basalt\runs\` on the VM if this session is cut off. The agents rewrote several tier 3 tests for new behaviour, so failures here need reading, not assuming.
+**The first review round (`wf_28773ddd-d1a`) died after 90 seconds on 2026-11-18 at about 19:10 CST: "You've reached your Fable limit".** That is a separate cap from the 5-hour window; this thread was resumed at 13:00 CST on 2026-11-19. Nothing was committed by those reviewers. The UI tier run was killed with the session.
+
+**Running now (launched 2026-11-19 13:05 CST):**
+1. Round 3 (workflow `wf_3f82b830-527`, task `wh5o05qig`), five agents, each committing in a sub-worktree:
+   - reviewers that fix what they confirm: licence in `flowshield-ov-licence`, blocking in `flowshield-ov-blocking`, sprint in `flowshield-ov-sprint` (history and shell areas get no dedicated reviewer: lower risk, covered by tests and the click-through);
+   - plan item 9 (price $14.99 from one constant, port of PR #443) in `flowshield-ov-shell`;
+   - plan items 24 then 23 (on-screen notice band, mini timer) in `flowshield-ov-history`.
+   Collect: `git -C <worktree> log --oneline overhaul/competitive-pass..HEAD`, then `git merge --no-ff overhaul/wip-<slug>` here and `OVERHAUL/tools/vm-check.sh`.
+2. The full UI tier in the VM, as a detached systemd user unit so a session pause cannot kill it. Result file: `/tmp/claude-1000/-home-miles-flowshield/60589cf2-f17d-4da6-94c9-01e5fa82f704/scratchpad/ui-run.out` (ends with an `EXIT` line). The build agents rewrote several tier 3 tests, so failures need reading.
 
 **Things the agents flagged for the lead (not done yet):**
 - Privacy text: the app now also sends `nextDeviceId` and stores a server-issued seat token; `Website/legal.html` line 207 and the in-app "what leaves this PC" text must match (the licence reviewer was asked to fix this).
@@ -78,7 +84,8 @@ Items now in the branch (implemented, fast-tested, NOT yet reviewed or clicked t
 - The fast tests cannot run on Linux as-is (`conftest.py` imports pywinauto). Run them in the VM.
 - **Usage, measured twice:** a window lasts about 1.5 hours of this kind of work. Coding inside this (large-context) thread is the most expensive way to do it; fresh sub-agents with tight briefs are several times cheaper per tool call. The lead should orchestrate, merge and verify in few turns, and hand implementation to agents.
 - **Usage:** one Keenan 5-hour window does not cover 7 xhigh readers plus 7 research children plus this thread. Run sub-agents at medium/high effort, cap parallel fan-out near 6, and make every agent write its file early and append, so a limit hit loses minutes, not the run.
-- **The VM dies when this thread is paused** (qemu was a child of the session). Start it detached: `setsid -f bash -c 'basalt-vm start'`. Check `basalt-vm status` after any resume.
+- **The VM dies when this thread is paused** unless it runs in its own systemd scope: `systemd-run --user --unit=basalt-vm-ov-$(date +%s) -p KillMode=process -p RemainAfterExit=yes /home/miles/.local/bin/basalt-vm start` (`setsid` was not enough). Long VM jobs can be detached the same way (`systemd-run --user --unit=... <script>` writing to a file). Check `basalt-vm status` after any resume.
+- **Two limits on Keenan:** the 5-hour window, and a separate "Fable limit" that was reached after roughly 9 million sub-agent tokens in one day and took about 18 hours to clear. Budget rounds accordingly; never fan out more than about 5 agents, and prefer medium effort.
 - Local test runner on Linux: `~/.venv-basalt-overhaul/bin/python -m pytest <files> --noconftest -q -p no:cacheprovider` from `automation/` (static tests only; probe and UI tests need the VM).
 - UI and Stripe tiers are one at a time per machine; the VM is the machine for UI.
 - Children share this worktree. Never give two children overlapping files; research children write one file each and do not commit.
