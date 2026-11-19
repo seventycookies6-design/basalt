@@ -1624,18 +1624,18 @@ class TestWebsiteNoticeWiring:
             "counted when the notice shows, so an Allow window or a repeat sweep doesn't count it again"
         )
 
-    def test_the_page_edits_the_active_profiles_sites(self):
+    def test_the_page_edits_the_open_blocklists_sites(self):
         vm = self.PAGE_VM.read_text(encoding="utf-8")
         add = vm.split("private void AddSite()", 1)[1].split("\n    }", 1)[0]
         assert "if (!CanEdit()) return;" in add, "sealed and expired-trial guards, as for apps"
         assert "WebsiteTitleMatch.Normalize(NewSiteText)" in add
-        assert "ActiveProfile.Sites.Add(host);" in add
+        assert "EditedProfile.Sites.Add(host);" in add
         assert "_main.SaveSettings();" in add
         remove = vm.split("private void RemoveSite(", 1)[1].split("\n    }", 1)[0]
         assert "if (IsSealed)" in remove
-        assert "AddProfile(wanted, ActiveApps, ActiveProfile.Sites)" in vm
-        reload = vm.split("public void ReloadActiveProfile()", 1)[1].split("\n    }", 1)[0]
-        assert "foreach (var site in ActiveProfile.Sites) Sites.Add(site);" in reload
+        assert "AddProfile(wanted, EditedApps, EditedProfile.Sites)" in vm
+        reload = vm.split("private void ReloadEditedProfile()", 1)[1].split("\n    }", 1)[0]
+        assert "foreach (var site in EditedProfile.Sites) Sites.Add(site);" in reload
 
     def test_the_page_controls_carry_their_ids(self):
         page = self.PAGE.read_text(encoding="utf-8")

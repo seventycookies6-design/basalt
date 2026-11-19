@@ -421,8 +421,9 @@ class TestBlocklistProfilesKeepTheirPromises:
             "the shield must never walk every profile — only the active one is enforced"
 
     def test_adds_and_removes_land_on_the_selected_profile_only(self):
-        assert "ActiveApps.Add(app);" in self.BLOCKED_VM
-        assert "ActiveApps.RemoveAll(a =>" in self.BLOCKED_VM
+        # The open blocklist, which is not always the one in use (overhaul item 16).
+        assert "EditedApps.Add(app);" in self.BLOCKED_VM
+        assert "EditedApps.RemoveAll(a =>" in self.BLOCKED_VM
         assert "_main.Settings.BlockedApps.Add(" not in self.BLOCKED_VM
 
     def test_today_says_which_blocklist_the_next_sprint_uses(self):
@@ -649,3 +650,64 @@ class TestBlockedAppsListKeepsItsViewport:
         while time.monotonic() < deadline and saved_apps() != expected - {"limit-probe-4"}:
             time.sleep(0.1)
         assert saved_apps() == expected - {"limit-probe-4"}
+
+
+class TestEditingABlocklistDoesNotPutItInUse:
+    """
+    Overhaul item 16. Two blocklists, "School" in use; pressing Edit (or Add
+    an app) on "Weekend" to tidy it called SelectProfile, so the next sprint,
+    or the one already running at Soft or Firm, enforced "Weekend" with a log
+    line and no message. Opening a blocklist now changes what the page edits
+    and nothing else; the list in use changes only through the row's radio or
+    Use for sprints in the open blocklist.
+    """
+
+    VM = (Path(DESKTOP_DIR) / "ViewModels" / "BlockedAppsViewModel.cs").read_text(encoding="utf-8")
+    XAML = (Path(DESKTOP_DIR) / "Views" / "BlockedAppsView.xaml").read_text(encoding="utf-8")
+
+    def body(self, signature: str) -> str:
+        return self.VM.split(signature, 1)[1].split("\n    }", 1)[0]
+
+    @pytest.mark.parametrize("signature", [
+        "private void EditProfile(BlocklistRow? row, EditorFocus focus)",
+        "private void OpenForEditing(BlocklistProfile profile, EditorFocus focus)",
+        "private void NewProfile(string? name)",
+        "private void DuplicateEditedProfile()",
+        "private void DoneEditing()",
+    ])
+    def test_opening_a_blocklist_never_switches_the_one_in_use(self, signature):
+        body = self.body(signature)
+        assert "SetActiveProfile" not in body
+        assert "SelectProfile(" not in body
+
+    def test_only_an_explicit_choice_changes_the_blocklist_in_use(self):
+        # One call in the whole view model, inside SelectProfile, which only
+        # the rows' radio and Use for sprints reach.
+        assert self.VM.count("SetActiveProfile(") == 1
+        assert "SetActiveProfile(" in self.body("private void SelectProfile(BlocklistProfile? profile)")
+        callers = [line.strip() for line in self.VM.splitlines()
+                   if "SelectProfile(" in line and "private void SelectProfile" not in line]
+        assert len(callers) == 2, callers
+        assert any(line.startswith("SelectProfileCommand = new RelayCommand(") for line in callers)
+        assert any(line.startswith("UseEditedProfileCommand = new RelayCommand(") for line in callers)
+
+    def test_edits_land_on_the_open_blocklist(self):
+        assert "private List<BlockedApp> EditedApps => EditedProfile.Apps;" in self.VM
+        assert "BlocklistProfile.EditedOf(_main.Settings.Profiles, _editedProfile, ActiveProfile)" in self.VM
+        assert "_main.Settings.RenameProfile(EditedProfile.Id, ProfileNameText)" in self.VM
+        assert "_main.Settings.RemoveProfile(EditedProfile.Id)" in self.VM
+
+    def test_the_open_blocklist_says_whether_sprints_use_it(self):
+        assert 'AutomationProperties.AutomationId="EditedBlocklistUseText"' in self.XAML
+        assert 'AutomationProperties.AutomationId="UseEditedBlocklistButton"' in self.XAML
+        assert 'Command="{Binding UseEditedProfileCommand}"' in self.XAML
+        assert "() => CanSwitchProfile && !EditedIsInUse" in self.VM, \
+            "Use for sprints is refused while Sealed or locked, like the radio"
+
+    def test_deleting_the_blocklist_in_use_says_which_one_takes_over(self):
+        delete = self.body("private void DeleteEditedProfile()")
+        assert 'Sprints now use \\"{ActiveProfile.Name}\\".' in delete
+
+    def test_another_blocklist_cannot_be_opened_while_sealed(self):
+        edit = self.body("private void EditProfile(BlocklistRow? row, EditorFocus focus)")
+        assert "if (!row.IsActive && !GuardProfileEdit()) return;" in edit

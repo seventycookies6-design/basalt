@@ -153,6 +153,13 @@ class TestBlocklistProfiles:
         fresh_app.new_profile("School")
         time.sleep(0.8)
 
+        # A new blocklist opens for editing and is not put in use (overhaul
+        # item 16): Today still names the one sprints use.
+        fresh_app.navigate_to_tab("Today")
+        assert "Default" in fresh_app.today_profile_caption()
+
+        fresh_app.navigate_to_tab("Blocked Apps")
+        fresh_app.use_open_blocklist()
         fresh_app.navigate_to_tab("Today")
         assert "School" in fresh_app.today_profile_caption()
 
@@ -181,6 +188,7 @@ class TestBlocklistProfiles:
         fresh_app.remove_blocked_app(TEST_BLOCK_APP)
         fresh_app.add_blocked_app(self.OTHER_TARGET)
         time.sleep(0.6)
+        fresh_app.use_open_blocklist()      # editing School did not put it in use
 
         # Two harmless stand-ins, one per profile.
         default_target = self._decoy(tmp_path, TEST_BLOCK_APP)

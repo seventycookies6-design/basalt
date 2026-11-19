@@ -795,3 +795,31 @@ class TestStoreAppsAreBlockedTimidly:
             "private static IEnumerable<PickerEntry> StoreApps()", 1)[0]
         assert "PackagedWindows.Frames()" in running
         assert "IsUnderWindows(path)" in running.split("PackagedWindows.Frames()", 1)[1]
+
+
+class TestTheEditedBlocklistIsNotTheOneInUse:
+    """
+    Overhaul item 16: opening a blocklist to change it never changes which
+    one sprints use. The rule is BlocklistProfile.EditedOf, run for real.
+    """
+
+    @staticmethod
+    def edited(names, opened, in_use):
+        from core.model_probe import probe
+        return probe({"cmd": "blocklist-edited", "names": names, "opened": opened, "inUse": in_use})
+
+    def test_nothing_opened_edits_the_blocklist_in_use(self):
+        answer = self.edited(["School", "Weekend"], None, "School")
+        assert answer["edited"] == "School"
+        assert answer["text"] == "Sprints use this blocklist."
+
+    def test_opening_another_blocklist_leaves_the_one_in_use_alone(self):
+        answer = self.edited(["School", "Weekend"], "Weekend", "School")
+        assert answer["edited"] == "Weekend"
+        assert answer["inUse"] == "School"
+        assert answer["text"] == 'Sprints use "School", not this blocklist.'
+
+    def test_a_deleted_blocklist_falls_back_to_the_one_in_use(self):
+        answer = self.edited(["School", "Weekend"], "Exams", "Weekend")
+        assert answer["edited"] == "Weekend"
+        assert answer["text"] == "Sprints use this blocklist."

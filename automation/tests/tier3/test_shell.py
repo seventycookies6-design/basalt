@@ -548,20 +548,34 @@ class TestPlans:
         new = settings["Profiles"][1]
         assert new["Name"] == "New blocklist"
         assert [a["ProcessName"] for a in new["Apps"]] == ["plans-probe"], "it starts as a copy"
-        assert settings["ActiveProfileId"] == new["Id"]
+        assert settings["ActiveProfileId"] == settings["Profiles"][0]["Id"], \
+            "a new blocklist is not put in use (overhaul item 16)"
         assert fresh_app.exists("ProfileNameInput", timeout=3), "it opens, ready to rename"
 
-    def test_edit_on_another_blocklist_makes_it_the_one_in_use(self, fresh_app):
+    def test_edit_on_another_blocklist_leaves_the_one_in_use_alone(self, fresh_app):
+        """Overhaul item 16: Edit used to make the list it opened the one sprints use."""
         fresh_app.navigate_to_tab("Plans")
         fresh_app.new_profile("School")
         fresh_app.click("BlocklistDoneButton")
         fresh_app.wait_until_gone("ProfileNameInput")
-        default_id = next(p["Id"] for p in verify.read_settings()["Profiles"] if p["Name"] == "Default")
+        profiles = {p["Name"]: p["Id"] for p in verify.read_settings()["Profiles"]}
+        assert verify.read_settings()["ActiveProfileId"] == profiles["Default"]
 
-        fresh_app.click("EditBlocklist_Default")
-        verify.wait_for_settings(lambda st: st["ActiveProfileId"] == default_id,
-                                 what="Default in use again")
+        fresh_app.click("EditBlocklist_School")
         assert fresh_app.exists("ProfileNameInput", timeout=3)
+        fresh_app.add_blocked_app("item16-probe")
+        settings = verify.wait_for_settings(
+            lambda st: any(a["ProcessName"] == "item16-probe"
+                           for p in st["Profiles"] if p["Name"] == "School" for a in p["Apps"]),
+            what="the app landing on School")
+        assert settings["ActiveProfileId"] == profiles["Default"], "editing School must not put it in use"
+        default_apps = next(p["Apps"] for p in settings["Profiles"] if p["Name"] == "Default")
+        assert all(a["ProcessName"] != "item16-probe" for a in default_apps)
+
+        # The explicit choice, in the open blocklist.
+        fresh_app.use_open_blocklist()
+        verify.wait_for_settings(lambda st: st["ActiveProfileId"] == profiles["School"],
+                                 what="School in use after Use for sprints")
 
     def test_start_on_a_template_row_starts_it_on_today(self, fresh_app):
         fresh_app.navigate_to_tab("Plans")

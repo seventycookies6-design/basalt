@@ -21,8 +21,8 @@ public class BlockedAppsViewModel : ViewModelBase
             if (UpgradeToFullSuggestions(profile.Apps)) upgraded = true;
         if (upgraded) main.SettingsService.Save(main.Settings);
 
-        Apps = new ObservableCollection<BlockedApp>(ActiveApps);
-        Sites = new ObservableCollection<string>(ActiveProfile.Sites);
+        Apps = new ObservableCollection<BlockedApp>(EditedApps);
+        Sites = new ObservableCollection<string>(EditedProfile.Sites);
 
         AddCommand = new RelayCommand(AddApp, CanAdd);
         RemoveCommand = new RelayCommand(p => RemoveApp(p as BlockedApp), p => p is BlockedApp && !IsSealed);
@@ -37,18 +37,20 @@ public class BlockedAppsViewModel : ViewModelBase
         SelectProfileCommand = new RelayCommand(p => SelectProfile(p as BlocklistProfile),
             p => p is BlocklistProfile && CanSwitchProfile);
         NewProfileCommand = new RelayCommand(p => NewProfile(p as string), p => CanEditProfiles);
-        RenameProfileCommand = new RelayCommand(RenameActiveProfile, () => CanEditProfiles);
-        DuplicateProfileCommand = new RelayCommand(DuplicateActiveProfile, () => CanEditProfiles);
+        RenameProfileCommand = new RelayCommand(RenameEditedProfile, () => CanEditProfiles);
+        DuplicateProfileCommand = new RelayCommand(DuplicateEditedProfile, () => CanEditProfiles);
         DeleteProfileCommand = new RelayCommand(AskToDeleteProfile, () => CanDeleteProfile);
-        ConfirmDeleteProfileCommand = new RelayCommand(DeleteActiveProfile, () => CanDeleteProfile);
+        ConfirmDeleteProfileCommand = new RelayCommand(DeleteEditedProfile, () => CanDeleteProfile);
         CancelDeleteProfileCommand = new RelayCommand(() => DeleteProfileConfirmVisible = false);
 
         // Plans (#433): each blocklist is a row, and Edit opens it in place.
         EditProfileCommand = new RelayCommand(p => EditProfile(p as BlocklistRow, EditorFocus.None),
-            p => p is BlocklistRow row && (row.IsActive || CanSwitchProfile));
+            p => p is BlocklistRow row && (row.IsActive || CanEditProfiles));
         AddAppToProfileCommand = new RelayCommand(p => EditProfile(p as BlocklistRow, EditorFocus.FindAnApp),
-            p => p is BlocklistRow row && (row.IsActive || CanSwitchProfile));
-        DoneEditingCommand = new RelayCommand(() => { IsEditing = false; DeleteProfileConfirmVisible = false; });
+            p => p is BlocklistRow row && (row.IsActive || CanEditProfiles));
+        DoneEditingCommand = new RelayCommand(DoneEditing);
+        UseEditedProfileCommand = new RelayCommand(() => SelectProfile(EditedProfile),
+            () => CanSwitchProfile && !EditedIsInUse);
 
         RefreshProfiles();
 
@@ -89,6 +91,12 @@ public class BlockedAppsViewModel : ViewModelBase
     /// <summary>Done, at the foot of the open blocklist.</summary>
     public RelayCommand DoneEditingCommand { get; }
 
+    /// <summary>
+    /// Use for sprints, in the open blocklist: with the rows' radio, the only
+    /// two ways the blocklist sprints use changes (overhaul item 16).
+    /// </summary>
+    public RelayCommand UseEditedProfileCommand { get; }
+
     /// <summary>One row per blocklist on Plans, in stored order, rebuilt whenever a list changes.</summary>
     public ObservableCollection<BlocklistRow> ProfileRows { get; } = new();
 
@@ -98,9 +106,9 @@ public class BlockedAppsViewModel : ViewModelBase
     private bool _isEditing;
 
     /// <summary>
-    /// Whether the active blocklist is open for editing. Only the active one
-    /// can be: the page edits the list a sprint would enforce, as Blocked Apps
-    /// did, so Edit on another blocklist's row makes it the active one first.
+    /// Whether a blocklist is open for editing: <see cref="EditedProfile"/>,
+    /// which need not be the one sprints use. Opening a blocklist to tidy it
+    /// never changes which one a sprint enforces (overhaul item 16).
     /// </summary>
     public bool IsEditing
     {
@@ -121,15 +129,37 @@ public class BlockedAppsViewModel : ViewModelBase
     private void EditProfile(BlocklistRow? row, EditorFocus focus)
     {
         if (row is null) return;
-        if (!row.IsActive)
-        {
-            SelectProfile(row.Profile);
-            // Refused (Sealed, or the trial over): SelectProfile said why.
-            if (!ReferenceEquals(ActiveProfile, row.Profile)) return;
-        }
+        // Another blocklist cannot be opened while this one is sealed or the
+        // trial is over: nothing on it could be changed. Refused here as well
+        // as by the disabled button, which automation can still invoke (#134).
+        if (!row.IsActive && !GuardProfileEdit()) return;
+        OpenForEditing(row.Profile, focus);
+    }
+
+    /// <summary>
+    /// Done closes the editor, and the page goes back to showing the blocklist
+    /// sprints use: what the first run and Today add to.
+    /// </summary>
+    private void DoneEditing()
+    {
         DeleteProfileConfirmVisible = false;
-        IsEditing = true;
-        RebuildRows();
+        _editedProfile = null;
+        _isEditing = false;
+        Raise(nameof(IsEditing));
+        ReloadEditedProfile();
+    }
+
+    /// <summary>
+    /// Opens a blocklist in the editor. It changes what the page edits and
+    /// nothing else: the blocklist sprints use stays as it was.
+    /// </summary>
+    private void OpenForEditing(BlocklistProfile profile, EditorFocus focus)
+    {
+        _editedProfile = profile;
+        DeleteProfileConfirmVisible = false;
+        _isEditing = true;
+        Raise(nameof(IsEditing));
+        ReloadEditedProfile();
         EditorOpened?.Invoke(this, focus);
     }
 
@@ -152,6 +182,7 @@ public class BlockedAppsViewModel : ViewModelBase
     private void RebuildRows()
     {
         var active = ActiveProfile;
+        var edited = EditedProfile;
         var profiles = _main.Settings.Profiles;
 
         // The same blocklists in the same state: update each row in place.
@@ -161,7 +192,7 @@ public class BlockedAppsViewModel : ViewModelBase
         if (ProfileRows.Count == profiles.Count
             && ProfileRows.Select((row, i) => ReferenceEquals(row.Profile, profiles[i])
                                              && row.IsActive == ReferenceEquals(profiles[i], active)
-                                             && row.IsEditing == (row.IsActive && IsEditing)
+                                             && row.IsEditing == (ReferenceEquals(profiles[i], edited) && IsEditing)
                                              && row.Name == profiles[i].Name).All(same => same))
         {
             foreach (var row in ProfileRows)
@@ -174,7 +205,7 @@ public class BlockedAppsViewModel : ViewModelBase
         foreach (var profile in _main.Settings.Profiles)
         {
             var isActive = ReferenceEquals(profile, active);
-            ProfileRows.Add(new BlocklistRow(profile, isActive, isActive && IsEditing,
+            ProfileRows.Add(new BlocklistRow(profile, isActive, ReferenceEquals(profile, edited) && IsEditing,
                 profile.Apps.Select(a => new AppChip(a.DisplayName, IconFor(a))).ToList()));
         }
         Raise(nameof(HasSeveralProfiles));
@@ -183,11 +214,34 @@ public class BlockedAppsViewModel : ViewModelBase
     /// <summary>The switcher's chips, in stored order.</summary>
     public ObservableCollection<BlocklistProfile> Profiles { get; } = new();
 
-    /// <summary>The profile being edited on this page, and the only one enforced.</summary>
+    /// <summary>The blocklist sprints use, and the only one enforced.</summary>
     public BlocklistProfile ActiveProfile => _main.Settings.ActiveProfile;
 
-    /// <summary>The active profile's list — where an add or a remove lands.</summary>
-    private List<BlockedApp> ActiveApps => ActiveProfile.Apps;
+    private BlocklistProfile? _editedProfile;
+
+    /// <summary>
+    /// The blocklist this page's editor shows and changes. Kept apart from
+    /// <see cref="ActiveProfile"/> (overhaul item 16): pressing Edit on
+    /// "Weekend" used to make it the list sprints use, without a word. Until
+    /// one is opened, or once the opened one is deleted, it is the one in use.
+    /// </summary>
+    public BlocklistProfile EditedProfile =>
+        BlocklistProfile.EditedOf(_main.Settings.Profiles, _editedProfile, ActiveProfile);
+
+    /// <summary>The edited blocklist's list: where an add or a remove lands.</summary>
+    private List<BlockedApp> EditedApps => EditedProfile.Apps;
+
+    /// <summary>Whether the open blocklist is the one sprints use.</summary>
+    public bool EditedIsInUse => ReferenceEquals(EditedProfile, ActiveProfile);
+
+    /// <summary>Use for sprints is offered only on a blocklist that is not in use.</summary>
+    public bool CanUseEditedProfile => !EditedIsInUse;
+
+    /// <summary>
+    /// Said in the open blocklist, so it is never a guess whether the list
+    /// being changed is the one the next sprint enforces.
+    /// </summary>
+    public string EditedUseText => BlocklistProfile.EditedUseText(EditedIsInUse, ActiveProfile.Name);
 
     public string ActiveProfileName => ActiveProfile.Name;
 
@@ -240,8 +294,8 @@ public class BlockedAppsViewModel : ViewModelBase
     }
 
     public string DeleteProfileConfirmText =>
-        $"Delete \"{ActiveProfile.Name}\" and the {ActiveProfile.Apps.Count} app"
-        + $"{(ActiveProfile.Apps.Count == 1 ? "" : "s")} on it?";
+        $"Delete \"{EditedProfile.Name}\" and the {EditedProfile.Apps.Count} app"
+        + $"{(EditedProfile.Apps.Count == 1 ? "" : "s")} on it?";
 
     private void SelectProfile(BlocklistProfile? profile)
     {
@@ -267,9 +321,9 @@ public class BlockedAppsViewModel : ViewModelBase
 
         if (!_main.Settings.SetActiveProfile(profile.Id)) { RefreshProfiles(); return; }
 
-        DeleteProfileConfirmVisible = false;
         _main.SaveSettings();            // also republishes the new list to the blocker
-        ReloadActiveProfile();
+        RefreshProfiles();               // the open blocklist stays the open one
+        RefreshStatus();
         Log.Info($"blocklist profile switched to \"{profile.Name}\" ({profile.Apps.Count} apps)");
     }
 
@@ -278,25 +332,24 @@ public class BlockedAppsViewModel : ViewModelBase
         if (!GuardProfileEdit()) return;
 
         // A new profile starts from the list already on screen, because "School"
-        // is usually today's list minus one app rather than an empty page.
+        // is usually today's list minus one app rather than an empty page. It
+        // opens for editing and is not put in use: that is the row's radio or
+        // Use for sprints (overhaul item 16).
         // Plans' New blocklist passes no name: the name field's text when there
         // is some, else "New blocklist" (numbered if taken), to rename in place.
         var wanted = string.IsNullOrWhiteSpace(name) ? ProfileNameText : name;
         if (string.IsNullOrWhiteSpace(wanted)) wanted = NewBlocklistName;
-        var profile = _main.Settings.AddProfile(wanted, ActiveApps, ActiveProfile.Sites);
-        _main.Settings.SetActiveProfile(profile.Id);
+        var source = EditedProfile;
+        var profile = _main.Settings.AddProfile(wanted, EditedApps, EditedProfile.Sites);
         ProfileNameText = "";
         _main.SaveSettings();
-        ReloadActiveProfile();
-        _main.Toast($"\"{profile.Name}\" added, starting from your current blocklist.");
+        _main.Toast($"\"{profile.Name}\" added, as a copy of \"{source.Name}\". Sprints still use \"{ActiveProfile.Name}\".");
         Log.Info($"blocklist profile added: \"{profile.Name}\"");
         // New blocklist opens the copy, name first, so it can be renamed and changed.
-        IsEditing = true;
-        RebuildRows();
-        EditorOpened?.Invoke(this, EditorFocus.Name);
+        OpenForEditing(profile, EditorFocus.Name);
     }
 
-    private void RenameActiveProfile()
+    private void RenameEditedProfile()
     {
         if (!GuardProfileEdit()) return;
         if (string.IsNullOrWhiteSpace(ProfileNameText))
@@ -305,28 +358,29 @@ public class BlockedAppsViewModel : ViewModelBase
             return;
         }
 
-        var before = ActiveProfile.Name;
-        if (!_main.Settings.RenameProfile(ActiveProfile.Id, ProfileNameText)) return;
+        var before = EditedProfile.Name;
+        if (!_main.Settings.RenameProfile(EditedProfile.Id, ProfileNameText)) return;
 
         ProfileNameText = "";
         _main.SaveSettings();
         RefreshProfiles();
-        _main.Toast($"Renamed to \"{ActiveProfile.Name}\".");
-        Log.Info($"blocklist profile renamed: \"{before}\" to \"{ActiveProfile.Name}\"");
+        RefreshStatus();
+        _main.Toast($"Renamed to \"{EditedProfile.Name}\".");
+        Log.Info($"blocklist profile renamed: \"{before}\" to \"{EditedProfile.Name}\"");
     }
 
-    private void DuplicateActiveProfile()
+    private void DuplicateEditedProfile()
     {
         if (!GuardProfileEdit()) return;
 
-        var copy = _main.Settings.DuplicateProfile(ActiveProfile.Id);
+        var copy = _main.Settings.DuplicateProfile(EditedProfile.Id);
         if (copy is null) return;
 
-        _main.Settings.SetActiveProfile(copy.Id);
+        // The copy opens for editing; the blocklist sprints use stays put.
         _main.SaveSettings();
-        ReloadActiveProfile();
-        _main.Toast($"\"{copy.Name}\" added.");
+        _main.Toast($"\"{copy.Name}\" added. Sprints still use \"{ActiveProfile.Name}\".");
         Log.Info($"blocklist profile duplicated: \"{copy.Name}\"");
+        OpenForEditing(copy, EditorFocus.None);
     }
 
     private void AskToDeleteProfile()
@@ -341,12 +395,13 @@ public class BlockedAppsViewModel : ViewModelBase
         DeleteProfileConfirmVisible = true;
     }
 
-    private void DeleteActiveProfile()
+    private void DeleteEditedProfile()
     {
         if (!GuardProfileEdit()) return;
 
-        var name = ActiveProfile.Name;
-        if (!_main.Settings.RemoveProfile(ActiveProfile.Id))
+        var name = EditedProfile.Name;
+        var wasInUse = EditedIsInUse;
+        if (!_main.Settings.RemoveProfile(EditedProfile.Id))
         {
             _main.Toast("This is your only blocklist, so it stays.");
             DeleteProfileConfirmVisible = false;
@@ -354,10 +409,14 @@ public class BlockedAppsViewModel : ViewModelBase
         }
 
         DeleteProfileConfirmVisible = false;
+        _editedProfile = null;
         IsEditing = false;               // what was open is gone (#433)
         _main.SaveSettings();
-        ReloadActiveProfile();
-        _main.Toast($"\"{name}\" deleted.");
+        ReloadEditedProfile();
+        // Deleting the list in use has to put another in use; say which.
+        _main.Toast(wasInUse
+            ? $"\"{name}\" deleted. Sprints now use \"{ActiveProfile.Name}\"."
+            : $"\"{name}\" deleted.");
         Log.Info($"blocklist profile deleted: \"{name}\"");
     }
 
@@ -377,15 +436,19 @@ public class BlockedAppsViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Rebuilds the visible list from the active profile and refreshes the page.
-    /// Public because a resumed sprint restores its own profile (F3 + F9).
+    /// Refreshes the page after the blocklist in use changed from outside it:
+    /// a resumed sprint restores its own profile (F3 + F9). The open blocklist
+    /// stays the open one.
     /// </summary>
-    public void ReloadActiveProfile()
+    public void ReloadActiveProfile() => ReloadEditedProfile();
+
+    /// <summary>Rebuilds the visible list from the edited blocklist and refreshes the page.</summary>
+    private void ReloadEditedProfile()
     {
         Apps.Clear();
-        foreach (var app in ActiveApps) Apps.Add(app);
+        foreach (var app in EditedApps) Apps.Add(app);
         Sites.Clear();
-        foreach (var site in ActiveProfile.Sites) Sites.Add(site);
+        foreach (var site in EditedProfile.Sites) Sites.Add(site);
         RefreshProfiles();
         RefreshStatus();
         ApplyFilter();
@@ -405,6 +468,10 @@ public class BlockedAppsViewModel : ViewModelBase
 
         Raise(nameof(ActiveProfile));
         Raise(nameof(ActiveProfileName));
+        Raise(nameof(EditedProfile));
+        Raise(nameof(EditedIsInUse));
+        Raise(nameof(CanUseEditedProfile));
+        Raise(nameof(EditedUseText));
         Raise(nameof(ProfileCaption));
         Raise(nameof(CanSwitchProfile));
         Raise(nameof(CanEditProfiles));
@@ -542,7 +609,7 @@ public class BlockedAppsViewModel : ViewModelBase
                 IsEnabled = true,
             };
             Apps.Add(app);
-            ActiveApps.Add(app);      // the selected profile only (F9)
+            EditedApps.Add(app);      // the open blocklist only (F9)
         }
 
         _main.SaveSettings();
@@ -681,7 +748,7 @@ public class BlockedAppsViewModel : ViewModelBase
         }
 
         Apps.Remove(app);
-        ActiveApps.RemoveAll(a =>
+        EditedApps.RemoveAll(a =>
             string.Equals(a.ProcessName, app.ProcessName, StringComparison.OrdinalIgnoreCase));
         _main.SaveSettings();
         RefreshStatus();
@@ -707,9 +774,13 @@ public class BlockedAppsViewModel : ViewModelBase
     {
         LimitText = $"{Apps.Count} blocked · no limit";
 
+        // Sealed holds every blocklist shut, so it names the one in use
+        // only when that is the one open.
         StatusText = IsSealed
-            ? $"Sealed — \"{ActiveProfile.Name}\" is locked until this sprint ends."
-            : $"{Apps.Count} app{(Apps.Count == 1 ? "" : "s")} on \"{ActiveProfile.Name}\".";
+            ? EditedIsInUse
+                ? $"Sealed — \"{ActiveProfile.Name}\" is locked until this sprint ends."
+                : "Sealed — blocklists are locked until this sprint ends."
+            : $"{Apps.Count} app{(Apps.Count == 1 ? "" : "s")} on \"{EditedProfile.Name}\".";
 
         Raise(nameof(IsSealed));
         Raise(nameof(IsEditable));
@@ -726,7 +797,7 @@ public class BlockedAppsViewModel : ViewModelBase
     // ------------------------------------------- websites (F10 interim)
 
     /// <summary>
-    /// The active profile's websites. Basalt can't block a site without a
+    /// The open blocklist's websites. Basalt can't block a site without a
     /// browser extension, so these get the notice when a browser tab's title
     /// names them, at every shield, and the browser is never closed.
     /// </summary>
@@ -754,19 +825,19 @@ public class BlockedAppsViewModel : ViewModelBase
             _main.Toast("That doesn't look like a website. Try something like youtube.com.");
             return;
         }
-        if (ActiveProfile.Sites.Contains(host, StringComparer.OrdinalIgnoreCase))
+        if (EditedProfile.Sites.Contains(host, StringComparer.OrdinalIgnoreCase))
         {
             _main.Toast($"{host} is already on this list.");
             NewSiteText = "";
             return;
         }
-        if (ActiveProfile.Sites.Count >= WebsiteTitleMatch.MaxSites)
+        if (EditedProfile.Sites.Count >= WebsiteTitleMatch.MaxSites)
         {
             _main.Toast($"A blocklist holds up to {WebsiteTitleMatch.MaxSites} websites.");
             return;
         }
 
-        ActiveProfile.Sites.Add(host);   // the selected profile only (F9)
+        EditedProfile.Sites.Add(host);   // the open blocklist only (F9)
         Sites.Add(host);
         NewSiteText = "";
         _main.SaveSettings();
@@ -782,7 +853,7 @@ public class BlockedAppsViewModel : ViewModelBase
             return;
         }
 
-        ActiveProfile.Sites.RemoveAll(s => string.Equals(s, host, StringComparison.OrdinalIgnoreCase));
+        EditedProfile.Sites.RemoveAll(s => string.Equals(s, host, StringComparison.OrdinalIgnoreCase));
         Sites.Remove(host);
         _main.SaveSettings();
         Log.Info($"blocked website removed: {host}");

@@ -66,8 +66,22 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Whether sprints use the open blocklist. Opening one to
+                     change it never puts it in use (overhaul item 16); this
+                     button and the rows' radio are the only ways. -->
+                <WrapPanel Margin="0,16,0,0">
+                    <TextBlock Text="{Binding EditedUseText}" Style="{StaticResource Body}" TextWrapping="Wrap"
+                               VerticalAlignment="Center" Margin="0,0,12,8"
+                               AutomationProperties.AutomationId="EditedBlocklistUseText"/>
+                    <Button Style="{StaticResource BtnGhost}" Content="Use for sprints" Padding="16,0" Margin="0,0,0,8"
+                            Command="{Binding UseEditedProfileCommand}"
+                            Visibility="{Binding CanUseEditedProfile, Converter={StaticResource BoolVis}}"
+                            AutomationProperties.AutomationId="UseEditedBlocklistButton"
+                            AutomationProperties.Name="Use this blocklist for sprints"/>
+                </WrapPanel>
+
                 <!-- status: the count, or the Sealed lock -->
-                <TextBlock Text="{Binding StatusText}" Style="{StaticResource Caption}" Margin="0,16,0,0"
+                <TextBlock Text="{Binding StatusText}" Style="{StaticResource Caption}" Margin="0,4,0,0"
                            TextWrapping="Wrap"
                            AutomationProperties.AutomationId="BlockedAppsStatusText"/>
 

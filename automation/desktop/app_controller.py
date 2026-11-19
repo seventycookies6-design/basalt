@@ -1114,6 +1114,14 @@ class DesktopController:
         self.click("NewProfileButton")
         time.sleep(0.5)
 
+    def use_open_blocklist(self) -> None:
+        """
+        Use for sprints, in the open blocklist. Opening or creating a blocklist
+        no longer puts it in use (overhaul item 16); this or its row's radio does.
+        """
+        self.click("UseEditedBlocklistButton")
+        time.sleep(0.4)
+
     def rename_profile(self, name: str) -> None:
         self.set_text("ProfileNameInput", name)
         self.click("RenameProfileButton")
