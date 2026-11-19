@@ -110,6 +110,7 @@ public class MainViewModel : ViewModelBase
         Scheduler.Ticked += (_, now) => Today.DropStaleHeadsUp(now);
         Scheduler.Ticked += (_, now) => Today.RefreshStatsOnNewDay(now);
         Scheduler.Ticked += (_, now) => Today.RefreshNow(now);
+        Scheduler.Ticked += (_, now) => OfferDeferredStart(now);
         Scheduler.Start();
         Schedule.TemplatesChanged += (_, _) => Today.RefreshTemplates();
         Schedule.TemplatesChanged += (_, _) => RebuildJumpList();
@@ -729,12 +730,15 @@ public class MainViewModel : ViewModelBase
             // A card for this start has nothing left to offer once its start is refused.
             if (action.Kind == ScheduleActionKind.Start && Today.HeadsUpIsFor(action)) Today.HideHeadsUp();
             Log.Info($"schedule {action.Kind} for {template.Name} skipped: busy or gated");
+            ReportRefusedStart(action, template);
             return;
         }
 
         switch (action.Kind)
         {
             case ScheduleActionKind.HeadsUp:
+                // Remembered, so a start refused after this card was answered stays quiet.
+                _cardShownFor = SchedulePlanner.HeadsUpKey(action.Schedule, action.StartUtc);
                 Today.ShowHeadsUp(action, template);
                 NotifyHeadsUp($"{template.Name} starts at {Today.HeadsUpTimeText}", "Start now or skip it on Today.");
                 break;
@@ -780,6 +784,68 @@ public class MainViewModel : ViewModelBase
                     Log.Info($"schedule start for {template.Name} waits on the open-apps question");
                 }
                 break;
+        }
+    }
+
+    /// <summary>The start whose heads-up card was last put on Today, as <see cref="SchedulePlanner.HeadsUpKey"/>.</summary>
+    private string? _cardShownFor;
+
+    /// <summary>A start refused because something was running, kept to offer when the way is clear.</summary>
+    private ScheduleAction? _deferredStart;
+
+    /// <summary>
+    /// A start that met a running sprint, a break or the open-apps question
+    /// used to leave a log line and nothing else (overhaul item 13b). The
+    /// customer is told in one sentence, through the scheduled-sprint
+    /// notification and its switch, and the start is kept to be offered.
+    /// The rules are <see cref="ScheduleRefusal"/>'s.
+    /// </summary>
+    private void ReportRefusedStart(ScheduleAction action, StudyTemplate template)
+    {
+        var reason = ScheduleRefusal.Why(
+            gated: IsLocked || TermsGateVisible || FirstRun.IsVisible,
+            sprintRunning: IsSprintRunning,
+            onBreak: Today.IsOnBreak,
+            openAppsQuestion: Today.RunningAppsPanelVisible);
+        var cardWasShown = _cardShownFor == SchedulePlanner.HeadsUpKey(action.Schedule, action.StartUtc);
+        if (!ScheduleRefusal.IsReported(action.Kind, reason, cardWasShown)) return;
+
+        var startLocal = TimeZoneInfo.ConvertTimeFromUtc(action.StartUtc, TimeZoneInfo.Local);
+        var sentence = ScheduleRefusal.Sentence(template.Name, startLocal, reason);
+        Notify(NotificationKind.ScheduledSprint, ScheduleRefusal.Title, sentence, NotificationAction.OpenToday);
+        _deferredStart = action;
+        Log.Info($"schedule start for {template.Name} refused ({reason}); kept to offer when free");
+    }
+
+    /// <summary>
+    /// On every scheduler tick: offers the refused start, as a missed start is
+    /// offered and never started, once no sprint, break or panel is in the
+    /// way and no other card is up. Dropped when its schedule is gone, off or
+    /// skipped for that day, or the late window has passed.
+    /// </summary>
+    private void OfferDeferredStart(DateTime nowUtc)
+    {
+        if (_deferredStart is not { } deferred) return;
+
+        var schedule = deferred.Schedule;
+        var startLocal = TimeZoneInfo.ConvertTimeFromUtc(deferred.StartUtc, TimeZoneInfo.Local);
+        var stillWanted = Settings.Schedules.Contains(schedule) && schedule.Enabled
+                          && !schedule.IsSkipped(startLocal.Date)
+                          && Settings.FindTemplate(schedule.TemplateId) is not null;
+        var busy = IsFocusInProgress || ModalPanelVisible || Today.HeadsUpVisible;
+
+        switch (ScheduleRefusal.Next(stillWanted, busy, deferred.StartUtc, nowUtc))
+        {
+            case DeferredStartStep.Wait:
+                return;
+            case DeferredStartStep.Drop:
+                _deferredStart = null;
+                Log.Info($"refused schedule start {schedule.Id} dropped: no longer wanted, or past the late window");
+                return;
+            default:
+                _deferredStart = null;
+                OnScheduleAction(new ScheduleAction(ScheduleActionKind.OfferMissed, schedule, deferred.StartUtc));
+                return;
         }
     }
 

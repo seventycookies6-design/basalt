@@ -11,6 +11,7 @@ internal static partial class Commands
     {
         "sleep-window-done" => SleepWindowDone(request),
         "log-files" => LogFileRules(request),
+        "schedule-refusal" => ScheduleRefusalRules(request),
         _ => null,
     };
 
@@ -62,4 +63,28 @@ internal static partial class Commands
     }
 
     private static void ThrowsDeep() => throw new FormatException("inner problem");
+
+    /// <summary>Whether a refused schedule action is reported, in what words, and what happens to it later.</summary>
+    private static JsonNode ScheduleRefusalRules(JsonObject request)
+    {
+        bool Flag(string name) => (bool?)request[name] ?? false;
+
+        var reason = ScheduleRefusal.Why(Flag("gated"), Flag("sprintRunning"), Flag("onBreak"), Flag("openAppsQuestion"));
+        var kind = Enum.Parse<ScheduleActionKind>((string?)request["kind"] ?? "Start");
+        var startLocal = LocalTime(request["startLocal"] ?? "2026-11-18T17:00:00");
+        var culture = CultureInfo.GetCultureInfo((string?)request["culture"] ?? "en-US");
+        var startUtc = Epoch;
+        var nowUtc = Epoch.AddMinutes((double?)request["minutesSinceStart"] ?? 0);
+
+        return new JsonObject
+        {
+            ["reason"] = reason.ToString(),
+            ["reported"] = ScheduleRefusal.IsReported(kind, reason, Flag("cardWasShown")),
+            ["title"] = ScheduleRefusal.Title,
+            ["sentence"] = ScheduleRefusal.Sentence((string?)request["template"] ?? "Homework evening",
+                                                    startLocal, reason, culture),
+            ["next"] = ScheduleRefusal.Next((bool?)request["stillWanted"] ?? true, Flag("busy"), startUtc, nowUtc).ToString(),
+            ["lateWindowMinutes"] = SchedulePlanner.LateWindow.TotalMinutes,
+        };
+    }
 }

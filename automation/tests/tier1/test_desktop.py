@@ -626,3 +626,57 @@ class TestLogFilesRollAndExpire:
         assert "FormatException: inner problem" in described, "the inner exception is usually the real cause"
         assert "   at " in described and "ThrowsDeep" in described, "the stack trace names the method"
 
+
+class TestARefusedScheduledStartSaysSo:
+    """
+    Overhaul item 13b: a scheduled start that met a running sprint, a break
+    or the open-apps question was dropped with a log line. It is now reported
+    in one sentence and kept to be offered once the way is clear. The real
+    rules (Models/ScheduleRefusal.cs) are run through ModelProbe.
+    """
+
+    def rules(self, **request):
+        from core.model_probe import probe
+        return probe({"cmd": "schedule-refusal", **request})
+
+    @pytest.mark.parametrize("state, reason, because", [
+        ({"sprintRunning": True}, "SprintRunning", "a sprint was already running"),
+        ({"onBreak": True}, "OnBreak", "a break was running"),
+        ({"openAppsQuestion": True}, "OpenAppsQuestion", "Basalt was waiting for your answer about open apps"),
+    ])
+    def test_the_sentence_names_the_template_the_time_and_the_reason(self, state, reason, because):
+        result = self.rules(kind="Start", template="Homework evening", **state)
+        assert result["reason"] == reason and result["reported"] is True
+        # .NET writes en-US times with a narrow no-break space before PM.
+        sentence = result["sentence"].replace("\u202f", " ")
+        assert sentence == f"Homework evening did not start at 5:00 PM because {because}."
+        assert "!" not in result["sentence"] and "!" not in result["title"]
+
+    def test_the_time_is_written_as_the_pc_writes_times(self):
+        result = self.rules(kind="Start", sprintRunning=True, culture="de-DE")
+        assert "did not start at 17:00 because" in result["sentence"]
+
+    def test_behind_a_gate_nothing_is_said(self):
+        result = self.rules(kind="Start", gated=True, sprintRunning=True)
+        assert result["reason"] == "Gated" and result["reported"] is False, \
+            "a copy whose trial has ended must not notify about sprints it cannot start"
+
+    def test_a_heads_up_or_a_missed_offer_is_not_reported(self):
+        for kind in ("HeadsUp", "OfferMissed"):
+            assert self.rules(kind=kind, sprintRunning=True)["reported"] is False
+
+    def test_a_start_whose_card_was_shown_stays_quiet(self):
+        """Start now on the card starts the sprint; the start that follows minutes later meets it."""
+        assert self.rules(kind="Start", sprintRunning=True, cardWasShown=True)["reported"] is False
+
+    def test_the_refused_start_waits_then_is_offered_within_the_late_window(self):
+        late = self.rules()["lateWindowMinutes"]
+        assert self.rules(busy=True, minutesSinceStart=10)["next"] == "Wait"
+        assert self.rules(busy=False, minutesSinceStart=10)["next"] == "Offer"
+        assert self.rules(busy=False, minutesSinceStart=late)["next"] == "Offer"
+        assert self.rules(busy=False, minutesSinceStart=late + 1)["next"] == "Drop"
+        assert self.rules(busy=True, minutesSinceStart=late + 1)["next"] == "Drop"
+
+    def test_a_schedule_deleted_switched_off_or_skipped_is_never_offered(self):
+        assert self.rules(busy=False, stillWanted=False, minutesSinceStart=1)["next"] == "Drop"
+
