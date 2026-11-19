@@ -589,6 +589,7 @@ public partial class MainWindow : Window
             oldVm.FirstRun.PropertyChanged -= OnFirstRunChanged;
             oldVm.SoftOverlayRequested -= OnSoftOverlayRequested;
             oldVm.SoftOverlayDismissRequested -= OnSoftOverlayDismissRequested;
+            oldVm.NoticeBandRequested -= OnNoticeBandRequested;
             oldVm.OpenAppsQuestionRaised -= OnOpenAppsQuestionRaised;
             oldVm.QuickStartRequested -= OnQuickStartRequested;
             oldVm.WindowVisibility = null;
@@ -603,6 +604,7 @@ public partial class MainWindow : Window
             newVm.FirstRun.PropertyChanged += OnFirstRunChanged;
             newVm.SoftOverlayRequested += OnSoftOverlayRequested;
             newVm.SoftOverlayDismissRequested += OnSoftOverlayDismissRequested;
+            newVm.NoticeBandRequested += OnNoticeBandRequested;
             newVm.OpenAppsQuestionRaised += OnOpenAppsQuestionRaised;
             newVm.QuickStartRequested += OnQuickStartRequested;
             // Whether anyone could see a card on Today right now (F6): not
@@ -720,6 +722,8 @@ public partial class MainWindow : Window
             };
 
             _softOverlay = overlay;
+            // The full-screen notice has the screen: the small band never sits over it.
+            _noticeBand?.Dismiss();
             overlay.Show();
         }
         catch (Exception ex)
@@ -742,6 +746,50 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             Log.Warn($"could not close the soft notice: {ex.Message}");
+        }
+    }
+
+    // ------------------------------------------ the on-screen band (item 24)
+
+    /// <summary>The small on-screen band. One instance, made when first needed, then shown and hidden.</summary>
+    private Views.NoticeBandWindow? _noticeBand;
+
+    /// <summary>
+    /// Shows the band: the close warning with its countdown, or the end of a
+    /// sprint or a break. Not with its switch off, and never while the
+    /// full-screen Soft notice is up. A click brings Basalt forward.
+    /// </summary>
+    private void OnNoticeBandRequested(object? sender, NoticeBandRequest request)
+    {
+        try
+        {
+            if (!NoticeBandPolicy.ShouldShow(Vm?.Settings.ShowNoticesOnScreen == true, _softOverlay is not null))
+                return;
+            if (_noticeBand is null)
+            {
+                _noticeBand = new Views.NoticeBandWindow();
+                _noticeBand.Clicked += (_, _) => BringToFront();
+            }
+            _noticeBand.Present(request, () => Vm?.Blocker.IsEnforcing == true);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("could not show the on-screen notice", ex);
+        }
+    }
+
+    private void CloseNoticeBand()
+    {
+        var band = _noticeBand;
+        _noticeBand = null;
+        if (band is null) return;
+        try
+        {
+            band.Close();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"could not close the on-screen notice: {ex.Message}");
         }
     }
 
@@ -1063,6 +1111,7 @@ public partial class MainWindow : Window
         try
         {
             CloseSoftOverlay();
+            CloseNoticeBand();
             if (Vm is { } currentVm)
             {
                 currentVm.Today.PropertyChanged -= OnTodayChanged;
@@ -1077,6 +1126,7 @@ public partial class MainWindow : Window
                 currentVm.QuickStartRequested -= OnQuickStartRequested;
                 currentVm.OpenAppsQuestionRaised -= OnOpenAppsQuestionRaised;
                 currentVm.NotificationRequested -= OnNotificationRequested;
+                currentVm.NoticeBandRequested -= OnNoticeBandRequested;
             }
             RememberPlacement();
             // Delete everything already removed these settings (#271).

@@ -540,6 +540,22 @@
                                     </StackPanel>
                                 </CheckBox>
                             </StackPanel>
+
+                            <Border Height="1" Background="{DynamicResource Divider}" Margin="0,16,0,16"/>
+
+                            <!-- Overhaul item 24: its own switch, outside the list the
+                                 Notifications switch turns off, because it is there for
+                                 when a Windows notification is not seen. -->
+                            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding ShowNoticesOnScreen}"
+                                      AutomationProperties.AutomationId="ShowNoticesOnScreenToggle"
+                                      AutomationProperties.Name="Show notices on screen">
+                                <StackPanel>
+                                    <TextBlock Text="Show notices on screen" Style="{StaticResource Label}"/>
+                                    <TextBlock Text="{Binding ShowNoticesOnScreenCaption}"
+                                               Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                               AutomationProperties.AutomationId="ShowNoticesOnScreenCaption"/>
+                                </StackPanel>
+                            </CheckBox>
                         </StackPanel>
                     </Border>
                 </inf:AdaptiveColumns>

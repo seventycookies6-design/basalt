@@ -1028,6 +1028,25 @@ public class SettingsViewModel : ViewModelBase
         set => SetNotification(NotificationKind.BreakOver, value);
     }
 
+    /// <summary>
+    /// The small on-screen band (overhaul item 24). Its own switch, not one of
+    /// the notification kinds: it is there for when a notification is not seen.
+    /// </summary>
+    public bool ShowNoticesOnScreen
+    {
+        get => _main.Settings.ShowNoticesOnScreen;
+        set
+        {
+            if (_main.Settings.ShowNoticesOnScreen == value) return;
+            _main.Settings.ShowNoticesOnScreen = value;
+            _main.SaveSettings();
+            Raise();
+        }
+    }
+
+    /// <summary>The switch's explanation, limit included: it says what the band cannot do rather than promise it.</summary>
+    public string ShowNoticesOnScreenCaption => NoticeBandCopy.SwitchCaption;
+
     /// <summary>A schedule's heads-up, a start without asking, and a missed start (F6).</summary>
     public bool NotifyScheduledSprint
     {

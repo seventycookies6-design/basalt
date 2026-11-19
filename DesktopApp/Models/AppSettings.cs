@@ -712,6 +712,14 @@ public class AppSettings
     public bool ShowSoftOverlayEnabled { get; set; } = true;
 
     /// <summary>
+    /// The small on-screen band (overhaul item 24): the warning before a
+    /// blocked app is closed, and the end of a sprint or a break, said in a
+    /// window of Basalt's own as well as in a Windows notification, which Do
+    /// Not Disturb can hide. On by default.
+    /// </summary>
+    public bool ShowNoticesOnScreen { get; set; } = true;
+
+    /// <summary>
     /// Which colour theme the app draws in (F21, DESIGN_SYSTEM.md §12).
     /// <see cref="AppTheme.System"/> by default: Basalt then follows
     /// Windows' own app theme and changes with it, without a restart. Stored
