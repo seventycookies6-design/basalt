@@ -742,3 +742,41 @@ class TestHistoryRecord:
         assert "InvariantCulture" not in helper, "the PC's format, not a fixed one"
         assert 'ToString("t"' in helper, "the short time pattern follows the PC's 12 or 24 hour clock"
         assert "HH" not in helper and "hh" not in helper
+
+    # ---------------------------------------------------------- week navigation
+
+    def test_the_week_card_keeps_its_ids_and_gains_the_navigation(self):
+        xaml = self._read(self.XAML)
+        for automation_id in ("WeekRangeText", "WeekFocusHours", "WeekSprintsValue",
+                              "WeekDistractionsValue", "WeekTitleText"):
+            assert f'AutomationProperties.AutomationId="{automation_id}"' in xaml, automation_id
+        for automation_id, name in (("WeekPreviousButton", "Previous week"),
+                                    ("WeekNextButton", "Next week"),
+                                    ("WeekThisWeekButton", "Back to this week")):
+            button = re.search(
+                r'<Button\b(?=[^>]*AutomationProperties\.AutomationId="' + automation_id + r'")[^>]*>',
+                xaml, re.S)
+            assert button, f"{automation_id} must be a real button"
+            assert f'AutomationProperties.Name="{name}"' in button.group(0), \
+                "an icon button has to say what it does"
+            assert 'IsTabStop="False"' not in button.group(0)
+
+    def test_next_week_is_disabled_on_this_week_and_previous_on_the_first(self):
+        xaml = self._read(self.XAML)
+        nxt = re.search(r'<Button\b(?=[^>]*AutomationId="WeekNextButton")[^>]*>', xaml, re.S).group(0)
+        prev = re.search(r'<Button\b(?=[^>]*AutomationId="WeekPreviousButton")[^>]*>', xaml, re.S).group(0)
+        back = re.search(r'<Button\b(?=[^>]*AutomationId="WeekThisWeekButton")[^>]*>', xaml, re.S).group(0)
+        assert 'IsEnabled="{Binding CanShowNextWeek}"' in nxt
+        assert 'IsEnabled="{Binding CanShowPreviousWeek}"' in prev
+        assert "{Binding CanShowNextWeek, Converter={StaticResource BoolVis}}" in back, \
+            "the way back shows only while an earlier week is on screen"
+        vm = self._read(self.VM)
+        assert "CanShowNextWeek = _weeksBack > 0;" in vm
+        assert "CanShowPreviousWeek = _weeksBack < _weeksBackLimit;" in vm
+        assert "Math.Clamp(weeksBack, 0, _weeksBackLimit)" in vm, \
+            "a week before the first sprint, or one not started, is never shown"
+
+    def test_a_visit_opens_on_this_week(self):
+        vm = self._read(self.VM)
+        refresh = vm.split("public void Refresh()", 1)[1]
+        assert "ShowWeek(0);" in refresh, "History always opens on the current week"

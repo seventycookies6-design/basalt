@@ -44,16 +44,51 @@
                                           AutomationProperties.Name="How momentum works"/>
                         </StackPanel>
 
-                        <!-- this week -->
+                        <!-- this week, or an earlier one -->
+                        <!-- Item 26: Previous week and Next week step through
+                             every week since the first sprint. Next is disabled
+                             on this week and Previous on the first one; "Back to
+                             this week" shows only while an earlier week does. -->
                         <StackPanel>
-                            <WrapPanel>
-                                <TextBlock Text="This week" Style="{StaticResource CardTitle}" Margin="0,0,10,0"
-                                           VerticalAlignment="Bottom"/>
-                                <TextBlock Text="{Binding WeekRangeText}" Style="{StaticResource Caption}"
-                                           VerticalAlignment="Bottom" Margin="0,0,0,1"
-                                           Typography.NumeralAlignment="Tabular"
-                                           AutomationProperties.AutomationId="WeekRangeText"/>
-                            </WrapPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <WrapPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding WeekTitleText}" Style="{StaticResource CardTitle}" Margin="0,0,10,0"
+                                               VerticalAlignment="Bottom"
+                                               AutomationProperties.AutomationId="WeekTitleText"/>
+                                    <TextBlock Text="{Binding WeekRangeText}" Style="{StaticResource Caption}"
+                                               VerticalAlignment="Bottom" Margin="0,0,0,1"
+                                               Typography.NumeralAlignment="Tabular"
+                                               AutomationProperties.AutomationId="WeekRangeText"/>
+                                </WrapPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="8,-6,0,0">
+                                    <Button Style="{StaticResource BtnIcon}"
+                                            Command="{Binding PreviousWeekCommand}"
+                                            IsEnabled="{Binding CanShowPreviousWeek}"
+                                            ToolTip="Previous week"
+                                            AutomationProperties.AutomationId="WeekPreviousButton"
+                                            AutomationProperties.Name="Previous week">
+                                        <TextBlock Style="{StaticResource IconSmall}" Text="{StaticResource IconChevronLeft}"/>
+                                    </Button>
+                                    <Button Style="{StaticResource BtnIcon}" Margin="6,0,0,0"
+                                            Command="{Binding NextWeekCommand}"
+                                            IsEnabled="{Binding CanShowNextWeek}"
+                                            ToolTip="Next week"
+                                            AutomationProperties.AutomationId="WeekNextButton"
+                                            AutomationProperties.Name="Next week">
+                                        <TextBlock Style="{StaticResource IconSmall}" Text="{StaticResource IconChevronRight}"/>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                            <Button Style="{StaticResource BtnQuiet}" Content="Back to this week"
+                                    HorizontalAlignment="Left" Height="28" Padding="8,0" Margin="-8,2,0,0"
+                                    Command="{Binding ThisWeekCommand}"
+                                    Visibility="{Binding CanShowNextWeek, Converter={StaticResource BoolVis}}"
+                                    AutomationProperties.AutomationId="WeekThisWeekButton"
+                                    AutomationProperties.Name="Back to this week"/>
 
                             <!-- Three figures, each with its unit beside it. "Blocked",
                                  never "caught" (#434). -->

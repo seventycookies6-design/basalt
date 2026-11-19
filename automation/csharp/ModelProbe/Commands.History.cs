@@ -15,6 +15,7 @@ internal static partial class Commands
     private static JsonNode? HistoryAreaCommands(string cmd, JsonObject request) => cmd switch
     {
         "history-dates" => HistoryDateText(request),
+        "history-week-back" => HistoryWeekBack(request),
         _ => null,
     };
 
@@ -43,6 +44,29 @@ internal static partial class Commands
             ["day"] = HistoryDates.Day(when, now, culture),
             ["day_time"] = HistoryDates.DayTime(when, now, culture),
             ["range"] = HistoryDates.Range(when, end, now, culture),
+        };
+    }
+
+    /// <summary>
+    /// {"sessions", "now", "weeks_back"} -> that week's figures, what the card
+    /// calls it, and how far back Previous week can go.
+    /// </summary>
+    private static JsonNode HistoryWeekBack(JsonObject request)
+    {
+        var sessions = HistorySessions(request);
+        var now = HistoryLocal(request, "now");
+        var back = (int?)request["weeks_back"] ?? 0;
+        var week = HistoryStats.ForWeekBack(sessions, now, back);
+        return new JsonObject
+        {
+            ["start"] = week.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ["end"] = week.End.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ["minutes"] = week.FocusMinutes,
+            ["completed"] = week.SprintsCompleted,
+            ["blocks"] = week.Distractions,
+            ["turned_back"] = week.TurnedBack,
+            ["title"] = HistoryStats.WeekTitle(back),
+            ["limit"] = HistoryStats.WeeksBackToFirst(sessions, now),
         };
     }
 }

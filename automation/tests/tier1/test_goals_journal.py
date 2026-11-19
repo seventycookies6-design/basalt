@@ -644,3 +644,81 @@ class TestHistoryDatesFollowThePc:
         text = self._dates("en-GB", when="2025-12-29T00:00:00", end="2026-01-04T00:00:00",
                            now="2026-01-02T09:00:00")
         assert "2025" in text["range"] and "2026" in text["range"]
+
+
+# ===================================== History: any week, not only this one
+
+def _sprint(started_utc: str, minutes: float = 25, planned: int = 25, completed: bool = True,
+            blocks: int = 0, turned_back: int = 0) -> dict:
+    """A sprint as the settings file holds it. Noon UTC stays on its day in every time zone."""
+    from datetime import datetime
+    ended = datetime.fromisoformat(started_utc.replace("Z", "+00:00")) + timedelta(minutes=minutes)
+    return {"StartedUtc": started_utc, "EndedUtc": ended.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "PlannedMinutes": planned, "Shield": 1, "Completed": completed,
+            "BlocksEnforced": blocks, "TurnedBack": turned_back}
+
+
+class TestHistoryWeekNavigation:
+    """
+    Item 26: Previous week and Next week. An earlier week is counted by the
+    same rules as this one (Monday to Sunday, a sprint on the day it started,
+    minutes from sprints ended early included).
+    """
+
+    NOW = "2026-11-18T09:00:00"       # a Wednesday; its week is Mon 16 to Sun 22
+
+    SESSIONS = [
+        _sprint("2026-11-17T12:00:00Z"),                                       # this week
+        _sprint("2026-11-10T12:00:00Z", blocks=3, turned_back=2),              # last week
+        _sprint("2026-11-12T12:00:00Z", minutes=12, completed=False, blocks=1),  # last week, ended early
+        _sprint("2026-10-27T12:00:00Z", minutes=50, planned=50),               # three weeks ago
+    ]
+
+    def _week(self, back, sessions=None, now=None):
+        return probe({"cmd": "history-week-back", "now": now or self.NOW, "weeks_back": back,
+                      "sessions": self.SESSIONS if sessions is None else sessions})
+
+    def test_zero_weeks_back_is_this_week(self):
+        week = self._week(0)
+        assert (week["start"], week["end"]) == ("2026-11-16", "2026-11-22")
+        assert (week["minutes"], week["completed"]) == (25, 1)
+        assert week["title"] == "This week"
+
+    def test_last_week_counts_only_its_own_sprints(self):
+        week = self._week(1)
+        assert (week["start"], week["end"]) == ("2026-11-09", "2026-11-15")
+        assert week["minutes"] == 37, "the sprint ended early still counts its 12 minutes"
+        assert week["completed"] == 1, "but it is not a completed sprint"
+        assert week["blocks"] == 4 and week["turned_back"] == 2
+        assert week["title"] == "Last week"
+
+    def test_an_empty_week_in_between_is_zero_not_skipped(self):
+        week = self._week(2)
+        assert (week["start"], week["end"]) == ("2026-11-02", "2026-11-08")
+        assert (week["minutes"], week["completed"], week["blocks"]) == (0, 0, 0)
+        assert week["title"] == "2 weeks ago"
+
+    def test_previous_stops_at_the_week_of_the_first_sprint(self):
+        assert self._week(0)["limit"] == 3
+        assert self._week(3)["minutes"] == 50
+
+    def test_with_no_sprints_there_is_no_earlier_week_to_go_to(self):
+        assert self._week(0, sessions=[])["limit"] == 0
+
+    def test_a_first_sprint_this_week_leaves_nowhere_to_go_back_to(self):
+        assert self._week(0, sessions=[_sprint("2026-11-17T12:00:00Z")])["limit"] == 0
+
+    def test_a_week_that_has_not_started_is_never_shown(self):
+        week = self._week(-2)
+        assert week["start"] == "2026-11-16" and week["title"] == "This week"
+
+    def test_a_sunday_belongs_to_the_week_that_ends_on_it(self):
+        # Sunday 22 November: still the week of Monday 16.
+        week = self._week(1, now="2026-11-22T23:00:00")
+        assert (week["start"], week["end"]) == ("2026-11-09", "2026-11-15")
+
+    def test_weeks_step_across_new_year(self):
+        week = self._week(1, now="2026-01-02T09:00:00",
+                          sessions=[_sprint("2025-12-23T12:00:00Z")])
+        assert (week["start"], week["end"]) == ("2025-12-22", "2025-12-28")
+        assert week["completed"] == 1

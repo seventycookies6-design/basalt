@@ -111,6 +111,9 @@ public class HistoryViewModel : ViewModelBase
             // AutomationId F17 shipped.
             _main.CurrentPage = AppPage.Settings;
         });
+        PreviousWeekCommand = new RelayCommand(() => ShowWeek(_weeksBack + 1));
+        NextWeekCommand = new RelayCommand(() => ShowWeek(_weeksBack - 1));
+        ThisWeekCommand = new RelayCommand(() => ShowWeek(0));
         Refresh();
     }
 
@@ -166,7 +169,58 @@ public class HistoryViewModel : ViewModelBase
     /// <summary>The rule in plain words, straight from the model that applies it, a paragraph a line.</summary>
     public string MomentumExplanationText => string.Join("\n\n", MomentumTrend.Explanation);
 
-    // ------------------------------------------------------------- this week
+    // ---------------------------------------------- this week, or an earlier one
+
+    // Item 26: the week card can step back through every week since the first
+    // sprint. It always opens on this week; the figures are HistoryStats'
+    // for whichever week is chosen.
+
+    private int _weeksBack;
+    private int _weeksBackLimit;
+
+    /// <summary>One week earlier. Stops at the week of the first sprint.</summary>
+    public RelayCommand PreviousWeekCommand { get; }
+
+    /// <summary>One week later. Stops at this week.</summary>
+    public RelayCommand NextWeekCommand { get; }
+
+    /// <summary>Straight back to this week from any earlier one.</summary>
+    public RelayCommand ThisWeekCommand { get; }
+
+    private string _weekTitleText = "This week";
+    /// <summary>"This week", "Last week", "3 weeks ago".</summary>
+    public string WeekTitleText { get => _weekTitleText; private set => Set(ref _weekTitleText, value); }
+
+    private bool _canShowPreviousWeek;
+    /// <summary>False on the week of the first sprint: nothing is stored before it.</summary>
+    public bool CanShowPreviousWeek
+    {
+        get => _canShowPreviousWeek;
+        private set => Set(ref _canShowPreviousWeek, value);
+    }
+
+    private bool _canShowNextWeek;
+    /// <summary>False on this week. True on any earlier one, which also shows "Back to this week".</summary>
+    public bool CanShowNextWeek { get => _canShowNextWeek; private set => Set(ref _canShowNextWeek, value); }
+
+    private void ShowWeek(int weeksBack)
+    {
+        var now = DateTime.Now;
+        _weeksBackLimit = HistoryStats.WeeksBackToFirst(S.Sessions, now);
+        _weeksBack = Math.Clamp(weeksBack, 0, _weeksBackLimit);
+        var week = HistoryStats.ForWeekBack(S.Sessions, now, _weeksBack);
+
+        WeekTitleText = HistoryStats.WeekTitle(_weeksBack);
+        WeekRangeText = HistoryDates.Range(week.Start, week.End, now);
+        WeekFocusText = (week.FocusMinutes / 60).ToString("0.0");
+        WeekSprintsText = week.SprintsCompleted.ToString("0");
+        WeekDistractionsText = week.Distractions.ToString("0");
+        _weekBlocks = week.Distractions;
+        WeekTurnedBackText = HistoryStats.TurnedBackText(week.TurnedBack);
+        CanShowPreviousWeek = _weeksBack < _weeksBackLimit;
+        CanShowNextWeek = _weeksBack > 0;
+        Raise(nameof(MostBlockedNoteText));
+    }
 
     private string _weekRangeText = "";
     public string WeekRangeText { get => _weekRangeText; private set => Set(ref _weekRangeText, value); }
@@ -283,19 +337,13 @@ public class HistoryViewModel : ViewModelBase
     public void Refresh()
     {
         var now = DateTime.Now;
-        var week = HistoryStats.ForWeek(S.Sessions, now);
 
-        WeekRangeText = HistoryDates.Range(week.Start, week.End, now);
-        WeekFocusText = (week.FocusMinutes / 60).ToString("0.0");
-        WeekSprintsText = week.SprintsCompleted.ToString("0");
-        WeekDistractionsText = week.Distractions.ToString("0");
-        _weekBlocks = week.Distractions;
-        WeekTurnedBackText = HistoryStats.TurnedBackText(week.TurnedBack);
         // Every profile, not only the active one: "all the time you have been
         // blocking" would otherwise change its answer when a profile is
         // switched, which is the scope-mixing the note below warns against.
         MostBlockedText = HistoryStats.MostBlocked(S.Profiles.SelectMany(p => p.Apps));
-        Raise(nameof(MostBlockedNoteText));
+        // A visit always opens on this week, whichever week was left showing.
+        ShowWeek(0);
 
         MomentumText = S.MomentumScore.ToString("0");
         MomentumWeekText = HistoryStats.MomentumWeekText(HistoryStats.MomentumChangeThisWeek(S, now));

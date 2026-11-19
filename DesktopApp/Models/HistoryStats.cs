@@ -93,6 +93,46 @@ public static class HistoryStats
             inWeek.Sum(s => s.TurnedBack));
     }
 
+    // ------------------------------------------------------- any other week
+
+    /// <summary>
+    /// The week <paramref name="weeksBack"/> weeks before the one containing
+    /// <paramref name="nowLocal"/> (item 26): 0 is this week, 1 is last week.
+    /// The same figures by the same rules as <see cref="ForWeek"/>, so a week
+    /// reads the same whether it is looked at while it runs or a year later.
+    /// A negative number is this week: History never shows a week that has
+    /// not started.
+    /// </summary>
+    public static Week ForWeekBack(IEnumerable<FocusSession> sessions, DateTime nowLocal, int weeksBack) =>
+        ForWeek(sessions, WeekStart(nowLocal).AddDays(-7 * Math.Max(0, weeksBack)));
+
+    /// <summary>
+    /// How many weeks back the week of the first stored sprint is: the furthest
+    /// Previous week goes, because every week before it is empty. 0 with no
+    /// sprints, or when the first one is this week (or, on a PC whose clock
+    /// was put back, after it).
+    /// </summary>
+    public static int WeeksBackToFirst(IEnumerable<FocusSession> sessions, DateTime nowLocal)
+    {
+        DateTime? first = null;
+        foreach (var s in sessions)
+        {
+            var day = DayOf(s);
+            if (first is null || day < first) first = day;
+        }
+        if (first is null) return 0;
+        var weeks = (WeekStart(nowLocal) - WeekStart(first.Value)).Days / 7;
+        return Math.Max(0, weeks);
+    }
+
+    /// <summary>What the week being shown is called: "This week", "Last week", "3 weeks ago".</summary>
+    public static string WeekTitle(int weeksBack) => weeksBack switch
+    {
+        <= 0 => "This week",
+        1 => "Last week",
+        _ => $"{weeksBack} weeks ago",
+    };
+
     /// <summary>
     /// "Turned back 4 times", for the summary card and History alike, or an
     /// empty string at zero so both hide the line rather than print a zero.
