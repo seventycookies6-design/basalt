@@ -954,12 +954,17 @@ public class TodayViewModel : ViewModelBase
         ContinueCycleOrIdle();
     }
 
-    /// <summary>Straight into the next sprint, whether or not a break is running.</summary>
+    /// <summary>
+    /// Straight into the next sprint, whether or not a break is running.
+    ///
+    /// The break is not ended here. StartSprint ends it at the moment the
+    /// sprint really starts, which is after the open-apps question when that
+    /// is asked. Ending it first meant "Not now" on the question gave back a
+    /// Today with the break, or the offer of one, already gone.
+    /// </summary>
     private void StartNextSprint()
     {
         if (!BreakOfferVisible && !IsOnBreak) return;
-        EndBreak(notify: false);
-        BreakOfferVisible = false;
         StartSprint();
     }
 
