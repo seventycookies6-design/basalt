@@ -7,14 +7,18 @@
              x:Name="Root">
     <!-- Plans' Schedules and Templates sections (#433), which replaced the
          Schedule page. Side by side when there is room, stacked when there is
-         not. Each row has its Edit; editing opens under the rows, in the same
-         section, with Delete inside the editor rather than on every row. No
+         not. Each row has its Edit; editing opens in the same section (a
+         schedule under the rows, a template under the header), with Delete
+         inside the editor rather than on every row. No
          Primary button anywhere on Plans: saving is a secondary action here.
          The page scrolls (PlansView); nothing in here scrolls on its own. -->
     <inf:AdaptiveColumns MinColumnWidth="400" MaxColumns="2" Spacing="24">
 
         <!-- ============================================================ schedules -->
-        <Border x:Name="SchedulesCard" Style="{StaticResource Card}" Padding="20,16,20,16">
+        <!-- Top-aligned, as the Templates card is: side by side, the shorter
+             card keeps its own height instead of stretching to match the one
+             with an editor open (overhaul item 29). -->
+        <Border x:Name="SchedulesCard" Style="{StaticResource Card}" Padding="20,16,20,16" VerticalAlignment="Top">
             <StackPanel>
                 <Grid Margin="0,0,0,4">
                     <Grid.ColumnDefinitions>
@@ -25,7 +29,7 @@
                         <TextBlock Text="Schedules" Style="{StaticResource CardTitle}" VerticalAlignment="Center" Margin="0,0,12,0"/>
                         <TextBlock Text="Start by themselves." Style="{StaticResource Body}" VerticalAlignment="Center"/>
                     </WrapPanel>
-                    <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Height="36" Padding="14,0" Margin="12,0,0,0"
+                    <Button Grid.Column="1" Style="{StaticResource BtnCompact}" Margin="12,0,0,0"
                             Command="{Binding AddScheduleCommand}"
                             AutomationProperties.AutomationId="AddScheduleButton"
                             AutomationProperties.Name="Add schedule">
@@ -54,7 +58,7 @@
                         <TextBlock Text="{Binding RowDetail}" Style="{StaticResource Caption}" TextWrapping="Wrap"
                                    AutomationProperties.AutomationId="SleepWindowText"/>
                     </StackPanel>
-                    <Button Grid.Column="2" Style="{StaticResource BtnGhost}" Height="36" Padding="14,0" Margin="12,0,0,0"
+                    <Button Grid.Column="2" Style="{StaticResource BtnCompact}" Margin="12,0,0,0"
                             VerticalAlignment="Center"
                             Command="{Binding DataContext.EditSleepCommand, ElementName=Root}"
                             AutomationProperties.AutomationId="EditSleepBlockingButton"
@@ -96,7 +100,7 @@
                                                    AutomationProperties.AutomationId="{Binding Id, StringFormat=ScheduleRow_{0}}"
                                                    AutomationProperties.Name="{Binding Summary}"/>
                                     </StackPanel>
-                                    <Button Grid.Column="2" Style="{StaticResource BtnGhost}" Height="36" Padding="14,0" Margin="12,0,0,0"
+                                    <Button Grid.Column="2" Style="{StaticResource BtnCompact}" Margin="12,0,0,0"
                                             VerticalAlignment="Center"
                                             Command="{Binding DataContext.EditScheduleCommand, ElementName=Root}"
                                             CommandParameter="{Binding}"
@@ -160,17 +164,30 @@
                             <TextBlock Text="Ask five minutes before" Style="{StaticResource Body}"/>
                         </CheckBox>
 
+                        <!-- Every editor on Plans ends the same way (overhaul item
+                             29): Save, a quiet Cancel, the reason a disabled Save
+                             is disabled, and Delete at the far end. -->
                         <Grid Margin="0,16,0,0">
-                            <StackPanel Orientation="Horizontal">
-                                <Button Style="{StaticResource BtnGhost}" Content="Save schedule"
-                                        Command="{Binding SaveScheduleCommand}"
-                                        AutomationProperties.AutomationId="SaveScheduleButton"/>
-                                <Button Style="{StaticResource BtnQuiet}" Content="Cancel" Margin="12,0,0,0"
-                                        Command="{Binding CancelScheduleCommand}"
-                                        AutomationProperties.AutomationId="CancelScheduleButton"/>
-                            </StackPanel>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Style="{StaticResource BtnGhost}" Content="Save schedule"
+                                    Command="{Binding SaveScheduleCommand}"
+                                    AutomationProperties.AutomationId="SaveScheduleButton"
+                                    AutomationProperties.HelpText="{Binding ScheduleSaveReason}"/>
+                            <Button Grid.Column="1" Style="{StaticResource BtnQuiet}" Content="Cancel" Margin="12,0,0,0"
+                                    Command="{Binding CancelScheduleCommand}"
+                                    AutomationProperties.AutomationId="CancelScheduleButton"/>
+                            <TextBlock Grid.Column="2" Text="{Binding ScheduleSaveReason}" Style="{StaticResource Caption}"
+                                       VerticalAlignment="Center" Margin="12,0,12,0" TextWrapping="Wrap"
+                                       Visibility="{Binding ScheduleSaveReason, Converter={StaticResource NonEmptyVis}}"
+                                       AutomationProperties.AutomationId="ScheduleSaveReason"
+                                       AutomationProperties.LiveSetting="Polite"/>
                             <!-- Delete lives here, not on every row (#433). -->
-                            <Button Style="{StaticResource BtnQuiet}" Content="Delete schedule" HorizontalAlignment="Right"
+                            <Button Grid.Column="3" Style="{StaticResource BtnQuiet}" Content="Delete schedule" HorizontalAlignment="Right"
                                     Margin="0,0,-12,0"
                                     Visibility="{Binding CanDeleteEditedSchedule, Converter={StaticResource BoolVis}}"
                                     Command="{Binding DeleteScheduleCommand}"
@@ -188,7 +205,7 @@
         </Border>
 
         <!-- ============================================================ templates -->
-        <Border x:Name="TemplatesCard" Style="{StaticResource Card}" Padding="20,16,20,16">
+        <Border x:Name="TemplatesCard" Style="{StaticResource Card}" Padding="20,16,20,16" VerticalAlignment="Top">
             <StackPanel>
                 <Grid Margin="0,0,0,4">
                     <Grid.ColumnDefinitions>
@@ -197,7 +214,7 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="Templates" Style="{StaticResource CardTitle}" VerticalAlignment="Center"/>
-                    <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Height="36" Padding="14,0" Margin="12,0,0,0"
+                    <Button Grid.Column="1" Style="{StaticResource BtnCompact}" Margin="12,0,0,0"
                             Command="{Binding NewTemplateCommand}"
                             AutomationProperties.AutomationId="NewTemplateButton"
                             AutomationProperties.Name="New template">
@@ -225,72 +242,11 @@
                     </Button>
                 </Grid>
 
-                <ItemsControl ItemsSource="{Binding Templates}" IsTabStop="False" Margin="0,8,0,0" AlternationCount="1000">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Grid>
-                                <Border Height="1" VerticalAlignment="Top" Background="{DynamicResource Edge}" x:Name="Divider"/>
-                                <Grid Margin="0,10,0,10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
-                                        <TextBlock Text="{Binding Name}" Style="{StaticResource Body}" Foreground="{DynamicResource Ink}"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   AutomationProperties.AutomationId="{Binding Name, StringFormat=TemplateRow_{0}}"/>
-                                        <!-- a Grid, not a horizontal StackPanel, so the detail can wrap -->
-                                        <Grid Margin="0,2,0,0">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Image Source="{Binding Shield, Converter={StaticResource ShieldGlyph}}"
-                                                   Width="12" Height="12" Stretch="Uniform" Margin="0,3,6,0" VerticalAlignment="Top"/>
-                                            <TextBlock Grid.Column="1" Text="{Binding PlansDetail}" Style="{StaticResource Caption}"
-                                                       VerticalAlignment="Center" TextWrapping="Wrap"
-                                                       AutomationProperties.AutomationId="{Binding Name, StringFormat=TemplateDetail_{0}}"/>
-                                        </Grid>
-                                    </StackPanel>
-                                    <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Height="36" Padding="14,0"
-                                            VerticalAlignment="Center"
-                                            Command="{Binding DataContext.StartTemplateCommand, ElementName=Root}"
-                                            CommandParameter="{Binding}"
-                                            AutomationProperties.AutomationId="{Binding Name, StringFormat=PlansTemplateStart_{0}}"
-                                            AutomationProperties.Name="{Binding Name, StringFormat=Start {0}}">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Style="{StaticResource IconSmall}" FontSize="11" Text="{StaticResource IconPlay}"
-                                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                            <TextBlock Text="Start" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </Button>
-                                    <Button Grid.Column="2" Style="{StaticResource BtnGhost}" Height="36" Padding="14,0" Margin="8,0,0,0"
-                                            VerticalAlignment="Center"
-                                            Command="{Binding DataContext.EditTemplateCommand, ElementName=Root}"
-                                            CommandParameter="{Binding}"
-                                            AutomationProperties.AutomationId="{Binding Name, StringFormat=EditTemplate_{0}}"
-                                            AutomationProperties.Name="{Binding Name, StringFormat=Edit {0}}">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Style="{StaticResource IconSmall}" Text="{StaticResource IconEdit}" FontSize="12"
-                                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                            <TextBlock Text="Edit" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </Button>
-                                </Grid>
-                            </Grid>
-                            <DataTemplate.Triggers>
-                                <DataTrigger Binding="{Binding (ItemsControl.AlternationIndex),
-                                                       RelativeSource={RelativeSource AncestorType=ContentPresenter}}" Value="0">
-                                    <Setter TargetName="Divider" Property="Visibility" Value="Collapsed"/>
-                                </DataTrigger>
-                            </DataTemplate.Triggers>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-
-                <!-- template editor -->
-                <Border x:Name="TemplateEditor" Margin="0,8,0,0" BorderBrush="{DynamicResource Edge}" BorderThickness="0,1,0,0" Padding="0,16,0,0"
+                <!-- The template editor opens here, directly under the header
+                     and its New template button, with the rows below it
+                     (overhaul item 29). It used to open under the last row,
+                     a card's length from the button that opened it. -->
+                <Border x:Name="TemplateEditor" Margin="0,12,0,8" BorderBrush="{DynamicResource Edge}" BorderThickness="0,1,0,1" Padding="0,16,0,16"
                         Visibility="{Binding TemplateEditorVisible, Converter={StaticResource BoolVis}}">
                     <StackPanel>
                         <TextBlock Text="Name" Style="{StaticResource FieldLabel}"/>
@@ -369,17 +325,30 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
+                        <!-- Every editor on Plans ends the same way (overhaul item
+                             29): Save, a quiet Cancel, the reason a disabled Save
+                             is disabled, and Delete at the far end. -->
                         <Grid Margin="0,16,0,0">
-                            <StackPanel Orientation="Horizontal">
-                                <Button Style="{StaticResource BtnGhost}" Content="Save template"
-                                        Command="{Binding SaveTemplateCommand}"
-                                        AutomationProperties.AutomationId="SaveTemplateButton"/>
-                                <Button Style="{StaticResource BtnQuiet}" Content="Cancel" Margin="12,0,0,0"
-                                        Command="{Binding CancelTemplateCommand}"
-                                        AutomationProperties.AutomationId="CancelTemplateButton"/>
-                            </StackPanel>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Style="{StaticResource BtnGhost}" Content="Save template"
+                                    Command="{Binding SaveTemplateCommand}"
+                                    AutomationProperties.AutomationId="SaveTemplateButton"
+                                    AutomationProperties.HelpText="{Binding TemplateSaveReason}"/>
+                            <Button Grid.Column="1" Style="{StaticResource BtnQuiet}" Content="Cancel" Margin="12,0,0,0"
+                                    Command="{Binding CancelTemplateCommand}"
+                                    AutomationProperties.AutomationId="CancelTemplateButton"/>
+                            <TextBlock Grid.Column="2" Text="{Binding TemplateSaveReason}" Style="{StaticResource Caption}"
+                                       VerticalAlignment="Center" Margin="12,0,12,0" TextWrapping="Wrap"
+                                       Visibility="{Binding TemplateSaveReason, Converter={StaticResource NonEmptyVis}}"
+                                       AutomationProperties.AutomationId="TemplateSaveReason"
+                                       AutomationProperties.LiveSetting="Polite"/>
                             <!-- Delete lives here, not on every row (#433). -->
-                            <Button Style="{StaticResource BtnQuiet}" Content="Delete template" HorizontalAlignment="Right"
+                            <Button Grid.Column="3" Style="{StaticResource BtnQuiet}" Content="Delete template" HorizontalAlignment="Right"
                                     Margin="0,0,-12,0"
                                     Visibility="{Binding CanDeleteEditedTemplate, Converter={StaticResource BoolVis}}"
                                     Command="{Binding DeleteTemplateCommand}"
@@ -389,6 +358,70 @@
                         </Grid>
                     </StackPanel>
                 </Border>
+
+                <ItemsControl ItemsSource="{Binding Templates}" IsTabStop="False" Margin="0,8,0,0" AlternationCount="1000">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid>
+                                <Border Height="1" VerticalAlignment="Top" Background="{DynamicResource Edge}" x:Name="Divider"/>
+                                <Grid Margin="0,10,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <TextBlock Text="{Binding Name}" Style="{StaticResource Body}" Foreground="{DynamicResource Ink}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   AutomationProperties.AutomationId="{Binding Name, StringFormat=TemplateRow_{0}}"/>
+                                        <!-- a Grid, not a horizontal StackPanel, so the detail can wrap -->
+                                        <Grid Margin="0,2,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Image Source="{Binding Shield, Converter={StaticResource ShieldGlyph}}"
+                                                   Width="12" Height="12" Stretch="Uniform" Margin="0,3,6,0" VerticalAlignment="Top"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding PlansDetail}" Style="{StaticResource Caption}"
+                                                       VerticalAlignment="Center" TextWrapping="Wrap"
+                                                       AutomationProperties.AutomationId="{Binding Name, StringFormat=TemplateDetail_{0}}"/>
+                                        </Grid>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Style="{StaticResource BtnCompact}"
+                                            VerticalAlignment="Center"
+                                            Command="{Binding DataContext.StartTemplateCommand, ElementName=Root}"
+                                            CommandParameter="{Binding}"
+                                            AutomationProperties.AutomationId="{Binding Name, StringFormat=PlansTemplateStart_{0}}"
+                                            AutomationProperties.Name="{Binding Name, StringFormat=Start {0}}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource IconSmall}" FontSize="11" Text="{StaticResource IconPlay}"
+                                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                            <TextBlock Text="Start" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Grid.Column="2" Style="{StaticResource BtnCompact}" Margin="8,0,0,0"
+                                            VerticalAlignment="Center"
+                                            Command="{Binding DataContext.EditTemplateCommand, ElementName=Root}"
+                                            CommandParameter="{Binding}"
+                                            AutomationProperties.AutomationId="{Binding Name, StringFormat=EditTemplate_{0}}"
+                                            AutomationProperties.Name="{Binding Name, StringFormat=Edit {0}}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource IconSmall}" Text="{StaticResource IconEdit}" FontSize="12"
+                                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                            <TextBlock Text="Edit" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+                            </Grid>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding (ItemsControl.AlternationIndex),
+                                                       RelativeSource={RelativeSource AncestorType=ContentPresenter}}" Value="0">
+                                    <Setter TargetName="Divider" Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
 
                 <TextBlock Text="{Binding TemplateStatusText}" Style="{StaticResource Caption}" TextWrapping="Wrap"
                            Margin="0,12,0,0" AutomationProperties.AutomationId="TemplateStatusText"

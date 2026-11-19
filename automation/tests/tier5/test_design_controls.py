@@ -1646,3 +1646,108 @@ class TestTheCopyPass:
         assert "This page expects" not in checkout and "<code>session_id</code>" not in checkout
         index = (self.REPO / "Website" / "index.html").read_text(encoding="utf-8")
         assert "process name" not in index
+
+
+class TestPlansButtonsComeFromNamedStyles:
+    """
+    Overhaul item 29: Plans' row and header buttons were hand-built
+    (Height="36" Padding="14,0", with 32 and 28 px strays) beside standard 40 px
+    ones on the same cards. They now use BtnCompact, the reference design's
+    small button at this app's scale, and no button on Plans sets its own
+    size.
+    """
+
+    VIEWS = Path(DESKTOP_DIR) / "Views"
+    THEME = (Path(DESKTOP_DIR) / "Styles" / "Theme.xaml").read_text(encoding="utf-8")
+    PLANS = ("BlockedAppsView.xaml", "ScheduleView.xaml", "PlansView.xaml", "SleepBlockingView.xaml")
+
+    @staticmethod
+    def button_tags(xaml: str) -> list[str]:
+        xaml = re.sub(r"<!--.*?-->", "", xaml, flags=re.S)
+        return re.findall(r"<(?:Button|ToggleButton)\b[^>]*>", xaml)
+
+    def test_the_compact_button_is_one_style_at_the_icon_buttons_height(self):
+        compact = self.THEME.split('<Style x:Key="BtnCompact"')[1].split("</Style>")[0]
+        assert 'BasedOn="{StaticResource BtnBase}"' in compact
+        assert '<Setter Property="Height" Value="36"/>' in compact
+        assert '<Setter Property="Padding" Value="14,0"/>' in compact
+        icon = self.THEME.split('<Style x:Key="BtnIcon"')[1].split("</Style>")[0]
+        assert '<Setter Property="Height" Value="36"/>' in icon, \
+            "New template and the More button beside it must stay the same height"
+
+    @pytest.mark.parametrize("view", PLANS)
+    def test_no_button_on_plans_sets_its_own_height_or_padding(self, view):
+        for tag in self.button_tags((self.VIEWS / view).read_text(encoding="utf-8")):
+            for attribute in (" Height=", " Padding=", " Width=", " MinHeight=", " FontSize="):
+                assert attribute not in tag.replace("\n", " "), f"{view}: {tag[:120]}"
+
+    @pytest.mark.parametrize("view,auto_id", [
+        ("BlockedAppsView.xaml", "NewProfileButton"),
+        ("BlockedAppsView.xaml", "{Binding Name, StringFormat=EditBlocklist_{0}}"),
+        ("ScheduleView.xaml", "AddScheduleButton"),
+        ("ScheduleView.xaml", "EditSleepBlockingButton"),
+        ("ScheduleView.xaml", "NewTemplateButton"),
+        ("ScheduleView.xaml", "{Binding Name, StringFormat=EditTemplate_{0}}"),
+        ("ScheduleView.xaml", "{Binding Name, StringFormat=PlansTemplateStart_{0}}"),
+    ])
+    def test_row_and_header_buttons_use_the_compact_style(self, view, auto_id):
+        xaml = (self.VIEWS / view).read_text(encoding="utf-8")
+        tag = xaml.split(f'AutomationProperties.AutomationId="{auto_id}"')[0].rsplit("<Button", 1)[1]
+        assert 'Style="{StaticResource BtnCompact}"' in tag
+
+    def test_history_uses_the_same_compact_style(self):
+        xaml = (self.VIEWS / "HistoryView.xaml").read_text(encoding="utf-8")
+        assert 'Height="36" Padding="14,0"' not in xaml
+        assert xaml.count('Style="{StaticResource BtnCompact}"') == 3
+
+
+class TestEveryOverlayIsOnTheRedesignsSurfaces:
+    """
+    Overhaul item 29: first run and the trial-ended screen were raised cards in
+    sentence case, while the terms gate and the activation prompt kept the
+    plain card with a capital eyebrow, and the toast kept pre-redesign tokens
+    and a shadow of its own.
+    """
+
+    WINDOW = (Path(DESKTOP_DIR) / "MainWindow.xaml").read_text(encoding="utf-8-sig")
+
+    def block(self, start: str, end: str) -> str:
+        return self.WINDOW.split(start, 1)[1].split(end, 1)[0]
+
+    def overlays(self) -> dict[str, str]:
+        return {
+            "activation prompt": self.block("activation link (1.4) -->", "terms gate (legal 2.3) -->"),
+            "terms gate": self.block("terms gate (legal 2.3) -->", "<!-- toast -->"),
+        }
+
+    def test_the_gate_and_the_prompt_are_raised_cards_like_first_run(self):
+        first_run = self.block("first run (F18) -->", "activation link (1.4) -->")
+        assert 'Style="{StaticResource CardRaised}" Padding="32,24"' in first_run, "the pattern these follow"
+        for name, xaml in self.overlays().items():
+            assert 'Style="{StaticResource CardRaised}" Padding="32,24"' in xaml, name
+            assert 'Style="{StaticResource Card}"' not in xaml, name
+
+    def test_no_overlay_shouts_in_capitals(self):
+        for name, xaml in self.overlays().items():
+            assert 'Style="{StaticResource Eyebrow}"' not in xaml, name
+            for text in re.findall(r'\bText="([^"{]+)"', xaml):
+                assert text != text.upper(), (name, text)
+                assert "!" not in text, (name, text)
+
+    def test_the_terms_gate_still_has_no_default_button(self):
+        """Enter must never agree to the terms: it takes a deliberate click, or Tab and Space."""
+        gate = self.overlays()["terms gate"]
+        assert "IsDefault" not in gate
+        for auto_id in ("TermsGatePanel", "TermsDataLossText", "TermsAgreementText", "OpenTermsButton",
+                        "OpenPrivacyButton", "TermsVersionText", "AcceptTermsButton"):
+            assert f'AutomationProperties.AutomationId="{auto_id}"' in self.WINDOW, auto_id
+        for auto_id in ("ActivationLinkKey", "ConfirmActivationButton", "DismissActivationButton"):
+            assert f'AutomationProperties.AutomationId="{auto_id}"' in self.WINDOW, auto_id
+
+    def test_the_toast_is_the_e3_surface_with_no_colours_of_its_own(self):
+        toast = self.WINDOW.split("<!-- toast -->", 1)[1]
+        tag = toast.split("<Border", 1)[1].split(">", 1)[0]
+        assert 'Style="{StaticResource Flyout}"' in tag
+        assert "Background=" not in tag and "BorderBrush=" not in tag
+        assert "DropShadowEffect" not in toast, "the shadow is the style's ShadowE3"
+        assert 'AutomationProperties.AutomationId="ToastText"' in toast

@@ -1107,12 +1107,14 @@ class DesktopController:
 
     def new_profile(self, name: str) -> None:
         """
-        Add a profile that starts as a copy of the list on screen, which is what
-        New profile does — a profile is a named blocklist, not an empty page.
+        Add a blocklist that starts as a copy of the one open, under this name:
+        Duplicate, then Rename. New blocklist itself starts an empty one since
+        overhaul item 29; the suite's profile tests want "this list with a few
+        apps changed", which is what Duplicate is for.
         """
-        self.set_text("ProfileNameInput", name)
-        self.click("NewProfileButton")
+        self.click("DuplicateProfileButton")
         time.sleep(0.5)
+        self.rename_profile(name)
 
     def use_open_blocklist(self) -> None:
         """

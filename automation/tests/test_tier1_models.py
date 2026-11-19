@@ -1644,7 +1644,12 @@ class TestWebsiteNoticeWiring:
         assert "_main.SaveSettings();" in add
         remove = vm.split("private void RemoveSite(", 1)[1].split("\n    }", 1)[0]
         assert "if (IsSealed)" in remove
-        assert "AddProfile(wanted, EditedApps, EditedProfile.Sites)" in vm
+        # A copy carries the websites with the apps. Since overhaul item 29
+        # the copy is Duplicate's alone (New blocklist starts empty).
+        assert "_main.Settings.DuplicateProfile(source.Id)" in vm
+        model = (DESKTOP / "Models" / "BlocklistProfile.cs").read_text(encoding="utf-8")
+        copy = model.split("public BlocklistProfile Copy(string name)", 1)[1].split("};", 1)[0]
+        assert "Sites = Sites.ToList()," in copy
         reload = vm.split("private void ReloadEditedProfile()", 1)[1].split("\n    }", 1)[0]
         assert "foreach (var site in EditedProfile.Sites) Sites.Add(site);" in reload
 

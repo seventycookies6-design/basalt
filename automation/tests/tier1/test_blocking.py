@@ -1572,3 +1572,106 @@ class TestAWholeLibraryEntryFollowsTheLibrary:
         assert self.rule(self.NEW_GAME + "\\explorer.exe", self.SAVED, today, process="explorer")["blockedBy"] is None
         assert self.rule(self.NEW_GAME + "\\FlowShield.exe", self.SAVED, today, process="FlowShield")["blockedBy"] is None
 
+
+
+class TestPlansEditorsBehaveOneWay:
+    """
+    Overhaul item 29: Plans' four inline editors (a blocklist, the sleep
+    window, a schedule, a template) share their rules. PlanEditors, run for
+    real through ModelProbe.
+    """
+
+    @staticmethod
+    def ask(request):
+        from core.model_probe import probe
+        return probe(request)
+
+    # ---- the name field holds the blocklist's own name
+
+    @pytest.mark.parametrize("typed,current,can", [
+        ("School", "School", False),         # the name it already has
+        ("  School  ", "School", False),     # spaces alone are not a change
+        ("", "School", False),
+        ("   ", "School", False),
+        ("Weekend", "School", True),
+        ("school", "School", True),          # a change of capitals is a rename
+        ("x" * 60, "x" * 40, False),         # cut to the length cap, it is the same name
+    ])
+    def test_rename_waits_for_a_name_the_blocklist_does_not_have(self, typed, current, can):
+        assert self.ask({"cmd": "plans-can-rename", "typed": typed, "current": current})["can"] is can
+
+    # ---- New starts empty, Duplicate copies: each label is true
+
+    def test_new_blocklist_is_empty_and_duplicate_is_a_copy(self):
+        answer = self.ask({"cmd": "plans-new-blocklist", "apps": ["steam", "discord"], "sites": ["youtube.com"]})
+        assert answer["new"] == {"name": "New blocklist", "apps": [], "sites": []}
+        assert answer["duplicate"]["apps"] == ["steam", "discord"]
+        assert answer["duplicate"]["sites"] == ["youtube.com"]
+        assert answer["duplicate"]["name"] == "Default copy"
+        assert answer["inUse"] == "Default", "neither is put in use (overhaul item 16)"
+
+    # ---- a disabled Save always has its reason
+
+    def test_save_schedule_says_why_it_is_disabled(self):
+        def reason(has_template, days):
+            return self.ask({"cmd": "plans-save-reason", "hasTemplate": has_template, "days": days,
+                             "name": "x"})["schedule"]
+        assert reason(True, 0) == "Pick at least one day"
+        assert reason(False, 3) == "Make a template first"
+        assert reason(False, 0) == "Make a template first"
+        assert reason(True, 1) == ""
+
+    @pytest.mark.parametrize("name,reason", [
+        ("", "Give the template a name"),
+        ("   ", "Give the template a name"),
+        ("Homework", ""),
+    ])
+    def test_save_template_says_why_it_is_disabled(self, name, reason):
+        answer = self.ask({"cmd": "plans-save-reason", "hasTemplate": True, "days": 1, "name": name})
+        assert answer["template"] == reason
+
+    def test_the_reasons_follow_the_house_style(self):
+        answer = self.ask({"cmd": "plans-save-reason", "hasTemplate": True, "days": 0, "name": ""})
+        for text in (answer["schedule"], answer["template"]):
+            assert "!" not in text and not text.endswith(".")
+
+    # ---- one inline editor at a time
+
+    @pytest.mark.parametrize("opening,open_now,close", [
+        ("Template", [], []),
+        ("Template", ["Template"], []),                       # reopening on another row
+        ("Template", ["Schedule"], ["Schedule"]),
+        ("Blocklist", ["Sleep", "Schedule", "Template"], ["Sleep", "Schedule", "Template"]),
+        ("Sleep", ["Blocklist"], ["Blocklist"]),
+        ("Schedule", ["Schedule", "Blocklist"], ["Blocklist"]),
+    ])
+    def test_opening_an_editor_closes_every_other(self, opening, open_now, close):
+        answer = self.ask({"cmd": "plans-editors-to-close", "opening": opening, "open": open_now})
+        assert answer["close"] == close
+
+    # ---- an opened editor is not cut off under its card's header
+
+    @staticmethod
+    def scroll(offset, viewport, card_top, editor_top, editor_height):
+        from core.model_probe import probe
+        return probe({"cmd": "plans-editor-scroll", "offset": offset, "viewport": viewport,
+                      "cardTop": card_top, "editorTop": editor_top, "editorHeight": editor_height})["offset"]
+
+    def test_a_tall_editor_under_the_header_keeps_the_header(self):
+        # The blocklist editor: 900 tall in a 600 viewport, 60 under its card's top.
+        assert self.scroll(0, 600, 0, 60, 900) == 0
+        assert self.scroll(400, 600, 300, 360, 900) == 300, "the card's top, not the editor's first pixel"
+
+    def test_a_tall_editor_far_down_its_card_shows_its_own_top(self):
+        # Eight rows above it: the header cannot stay, the name field must.
+        offset = self.scroll(0, 600, 0, 500, 900)
+        assert offset == 488
+        assert offset <= 500, "the editor's top is never above the view"
+
+    def test_an_editor_that_fits_moves_the_page_as_little_as_possible(self):
+        assert self.scroll(100, 600, 150, 200, 300) == 100, "already in view: the page stays put"
+        assert self.scroll(0, 600, 500, 560, 300) == 260, "below the view: just far enough to show its end"
+        assert self.scroll(700, 600, 500, 560, 300) == 500, "above the view: back to the card's top"
+
+    def test_the_page_never_scrolls_above_its_top(self):
+        assert self.scroll(0, 600, 0, 4, 2000) == 0

@@ -1346,3 +1346,140 @@ class TestARefusedScheduledStartIsReportedAndOffered:
         source = self.MAIN.read_text(encoding="utf-8")
         assert "Scheduler.Ticked += (_, now) => OfferDeferredStart(now);" in source
 
+
+
+class TestTheTemplateEditorOpensByItsButton:
+    """
+    Overhaul item 29: New template opened its editor under the last template
+    row, a card's length from the button, while the Schedules card beside it
+    stretched to the same height with nothing in it.
+    """
+
+    XAML = (Path(DESKTOP_DIR) / "Views" / "ScheduleView.xaml").read_text(encoding="utf-8")
+
+    def test_the_editor_sits_between_the_new_template_button_and_the_rows(self):
+        button = self.XAML.index('AutomationProperties.AutomationId="NewTemplateButton"')
+        editor = self.XAML.index('x:Name="TemplateEditor"')
+        rows = self.XAML.index('ItemsSource="{Binding Templates}"')
+        assert button < editor < rows
+
+    def test_neither_card_stretches_to_match_the_other(self):
+        for card in ("SchedulesCard", "TemplatesCard"):
+            tag = self.XAML.split(f'x:Name="{card}"')[1].split(">")[0]
+            assert 'VerticalAlignment="Top"' in tag, f"{card} must keep its own height"
+
+
+class TestPlansEditorsCloseOneWay:
+    """
+    Overhaul item 29: the blocklist, sleep, schedule and template editors each
+    end with Save (Done where edits apply at once) then a quiet Cancel; a
+    disabled Save says why beside it; Cancel clears the editor's error line;
+    and only one of them is open at a time. The rules themselves are
+    PlanEditors (tier 1); these pin that the view models go through them.
+    """
+
+    VIEWS = Path(DESKTOP_DIR) / "Views"
+    VMS = Path(DESKTOP_DIR) / "ViewModels"
+    SCHEDULE_XAML = (VIEWS / "ScheduleView.xaml").read_text(encoding="utf-8")
+    SLEEP_XAML = (VIEWS / "SleepBlockingView.xaml").read_text(encoding="utf-8")
+    BLOCKED_XAML = (VIEWS / "BlockedAppsView.xaml").read_text(encoding="utf-8")
+    VM = (VMS / "ScheduleViewModel.cs").read_text(encoding="utf-8")
+    BLOCKED_VM = (VMS / "BlockedAppsViewModel.cs").read_text(encoding="utf-8")
+
+    def body(self, signature: str) -> str:
+        return self.VM.split(signature, 1)[1].split("\n    }", 1)[0]
+
+    @pytest.mark.parametrize("xaml_name,save,cancel", [
+        ("SCHEDULE_XAML", "SaveScheduleButton", "CancelScheduleButton"),
+        ("SCHEDULE_XAML", "SaveTemplateButton", "CancelTemplateButton"),
+        ("SLEEP_XAML", "SaveSleepWindowButton", "SleepEditorDoneButton"),
+    ])
+    def test_save_comes_first_and_cancel_is_the_quiet_button(self, xaml_name, save, cancel):
+        xaml = getattr(self, xaml_name)
+        save_at = xaml.index(f'AutomationProperties.AutomationId="{save}"')
+        cancel_at = xaml.index(f'AutomationProperties.AutomationId="{cancel}"')
+        assert save_at < cancel_at
+        cancel_tag = xaml[:cancel_at].rsplit("<Button", 1)[1]
+        assert 'Style="{StaticResource BtnQuiet}"' in cancel_tag and 'Content="Cancel"' in cancel_tag
+
+    def test_the_blocklist_has_done_and_no_cancel(self):
+        """Its edits apply at once: there is nothing to save and nothing a Cancel could undo."""
+        done = self.BLOCKED_XAML.split('AutomationProperties.AutomationId="BlocklistDoneButton"')[0].rsplit("<Button", 1)[1]
+        assert 'Content="Done"' in done
+        editor = self.BLOCKED_XAML.split('x:Key="BlocklistEditor"')[1].split("</DataTemplate>\n    </UserControl.Resources>")[0]
+        assert 'Content="Cancel"' not in editor
+
+    @pytest.mark.parametrize("kind", ["Schedule", "Template"])
+    def test_a_disabled_save_shows_its_reason_beside_it(self, kind):
+        reason = self.SCHEDULE_XAML.split(f'AutomationProperties.AutomationId="{kind}SaveReason"')[0].rsplit("<TextBlock", 1)[1]
+        assert f'Text="{{Binding {kind}SaveReason}}"' in reason
+        assert self.SCHEDULE_XAML.index(f'AutomationId="Save{kind}Button"') \
+            < self.SCHEDULE_XAML.index(f'AutomationId="{kind}SaveReason"')
+        # The reason and the disabled state come from the one rule.
+        assert f"PlanEditors.{kind}SaveReason(" in self.VM.split(f"public string {kind}SaveReason =>")[1].split(";")[0]
+        assert f"PlanEditors.{kind}SaveReason(" in self.VM.split(f"private bool CanSave{kind} =>")[1].split(";")[0]
+
+    def test_save_template_is_refused_without_a_name_in_the_view_model_too(self):
+        assert "SaveTemplateCommand = new RelayCommand(SaveTemplate, () => CanSaveTemplate);" in self.VM
+        assert "if (!EnsureCanEdit() || !CanSaveTemplate) return;" in self.body("private void SaveTemplate()")
+
+    def test_cancel_clears_the_editors_error_line(self):
+        template = self.body("private void CancelTemplate()")
+        assert 'TemplateStatusText = "";' in template, "the template editor used to keep its error after Cancel"
+        assert "TemplateEditorVisible = false;" in template
+        schedule = self.body("private void CancelSchedule()")
+        assert 'if (StatusText != SealedText) StatusText = "";' in schedule, \
+            "the error goes; the Sealed notice on the same line stays"
+        assert "CancelTemplateCommand = new RelayCommand(CancelTemplate);" in self.VM
+        assert "CancelScheduleCommand = new RelayCommand(CancelSchedule);" in self.VM
+
+    def test_cancel_saves_nothing(self):
+        for signature in ("private void CancelTemplate()", "private void CancelSchedule()", "private void CancelSleep()"):
+            assert "SaveSettings" not in self.body(signature)
+
+    @pytest.mark.parametrize("signature,kind", [
+        ("private void OpenScheduleEditor(ScheduleRow? row)", "Schedule"),
+        ("private void OpenTemplateEditor(StudyTemplate? template)", "Template"),
+    ])
+    def test_opening_an_editor_closes_the_others_first(self, signature, kind):
+        body = self.body(signature)
+        assert f"Opening(PlanEditor.{kind});" in body
+        assert body.index("EnsureCanEdit()") < body.index(f"Opening(PlanEditor.{kind});"), \
+            "a refused open must not close what is already open"
+
+    def test_the_sleep_and_blocklist_editors_join_the_same_rule(self):
+        sleep = self.VM.split("EditSleepCommand = new RelayCommand(")[1].split("});")[0]
+        assert "Opening(PlanEditor.Sleep);" in sleep
+        opened = self.BLOCKED_VM.split("private void OpenForEditing(BlocklistProfile profile, EditorFocus focus)")[1].split("\n    }")[0]
+        assert "_main.Schedule?.CloseEditorsForBlocklist();" in opened
+        opening = self.body("private void Opening(PlanEditor editor)")
+        assert "PlanEditors.ToClose(editor, OpenEditors())" in opening
+        for close in ("_main.BlockedApps.ShowBlocklistInUse();", "CancelSleep();", "CancelSchedule();", "CancelTemplate();"):
+            assert close in opening
+
+
+class TestPlansSpeaksTheProductsWords:
+    """
+    Overhaul item 29: the template editor offered "Active profile", a word the
+    product uses nowhere else, and Add by name asked for a "process name".
+    """
+
+    VM = (Path(DESKTOP_DIR) / "ViewModels" / "ScheduleViewModel.cs").read_text(encoding="utf-8")
+    BLOCKED_XAML = (Path(DESKTOP_DIR) / "Views" / "BlockedAppsView.xaml").read_text(encoding="utf-8")
+
+    def test_the_template_editor_says_the_blocklist_in_use(self):
+        assert 'new Choice<BlocklistProfile?>(null, "The blocklist in use", profile is null)' in self.VM
+        assert '"Active profile"' not in self.VM
+        assert 'AutomationId = "TemplateProfileActive"' in self.VM, "the id the suite drives is kept"
+
+    def test_no_customer_text_on_plans_says_profile_or_process(self):
+        views = Path(DESKTOP_DIR) / "Views"
+        for name in ("BlockedAppsView.xaml", "ScheduleView.xaml", "SleepBlockingView.xaml"):
+            xaml = re.sub(r"<!--.*?-->", "", (views / name).read_text(encoding="utf-8"), flags=re.S)
+            shown = re.findall(r'(?:\bText|Content|Header|AutomationProperties\.Name|AutomationProperties\.HelpText)="([^{"][^"]*)"', xaml)
+            for text in shown:
+                assert "process" not in text.lower(), f"{name}: {text!r}"
+                assert "profile" not in text.lower(), f"{name}: {text!r}"
+
+    def test_add_by_name_explains_itself_in_plain_words(self):
+        assert "the name of its program file (“steam” for steam.exe), or the full path to that file." in self.BLOCKED_XAML

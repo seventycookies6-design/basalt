@@ -48,17 +48,6 @@
                              AutomationProperties.AutomationId="SleepEndInput"
                              AutomationProperties.Name="Sleep block end time"/>
                 </StackPanel>
-
-                <Button Style="{StaticResource BtnGhost}" Content="Save window"
-                        VerticalAlignment="Bottom" Margin="0,8,12,0" Command="{Binding SaveCommand}"
-                        AutomationProperties.AutomationId="SaveSleepWindowButton"
-                        AutomationProperties.Name="Save sleep window"/>
-                <Button Style="{StaticResource BtnQuiet}" Content="Done"
-                        VerticalAlignment="Bottom" Margin="0,8,0,0"
-                        Command="{Binding DataContext.CloseSleepEditorCommand,
-                                  RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=2}}"
-                        AutomationProperties.AutomationId="SleepEditorDoneButton"
-                        AutomationProperties.Name="Done editing sleep blocking"/>
             </WrapPanel>
 
             <TextBlock Text="{Binding TimeHintText}" Style="{StaticResource Caption}" Margin="0,8,0,0"/>
@@ -73,6 +62,26 @@
             <TextBlock Text="{Binding StatusText}" Style="{StaticResource Caption}" Margin="0,12,0,0" TextWrapping="Wrap"
                        Foreground="{DynamicResource InkDim}"
                        AutomationProperties.AutomationId="SleepStatusText"/>
+
+            <!-- Save and a quiet Cancel, where the schedule and template
+                 editors have theirs (overhaul item 29). Save window saves and
+                 closes, or stays open with the reason above; Cancel puts the
+                 saved window back. Both commands are the page's, which owns
+                 whether this editor is open. SleepEditorDoneButton keeps its
+                 id from when this button was Done. -->
+            <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                <Button Style="{StaticResource BtnGhost}" Content="Save window"
+                        IsEnabled="{Binding HasAccess}"
+                        Command="{Binding DataContext.SaveSleepCommand,
+                                  RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=2}}"
+                        AutomationProperties.AutomationId="SaveSleepWindowButton"
+                        AutomationProperties.Name="Save sleep window"/>
+                <Button Style="{StaticResource BtnQuiet}" Content="Cancel" Margin="12,0,0,0"
+                        Command="{Binding DataContext.CloseSleepEditorCommand,
+                                  RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=2}}"
+                        AutomationProperties.AutomationId="SleepEditorDoneButton"
+                        AutomationProperties.Name="Cancel editing sleep blocking"/>
+            </StackPanel>
         </StackPanel>
     </Border>
 </UserControl>

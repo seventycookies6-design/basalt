@@ -583,14 +583,25 @@ class TestSleepEditorDoneSavesOrReverts:
             "the status and the Plans row describe what is saved, never what is being typed"
         assert "_main.Settings.SleepBlockStartTime" in refresh and "_main.Settings.SleepBlockEndTime" in refresh
 
-    def test_done_goes_through_the_rule_before_the_editor_closes(self):
+    def test_closing_the_editor_never_leaves_typed_times_in_the_boxes(self):
+        """
+        Item 18's promise, under item 29's buttons. Done (save or revert, and
+        say which) became Save window and Cancel, like every other editor on
+        Plans: Save closes only when it saved, and Cancel, or another editor
+        opening, puts the saved window back before the editor hides.
+        """
         root = Path(SERVER_DIR).parent / "DesktopApp" / "ViewModels"
         schedule = (root / "ScheduleViewModel.cs").read_text(encoding="utf-8")
-        done = schedule.split("CloseSleepEditorCommand = new RelayCommand(")[1].split("});")[0]
-        assert done.index("Sleep.FinishEditing();") < done.index("SleepEditorVisible = false;")
+        save = schedule.split("SaveSleepCommand = new RelayCommand(")[1].split("});")[0]
+        assert "if (Sleep.TrySave()) SleepEditorVisible = false;" in save
+        assert "CloseSleepEditorCommand = new RelayCommand(CancelSleep);" in schedule
+        cancel = schedule.split("private void CancelSleep()")[1].split("\n    }")[0]
+        assert cancel.index("Sleep.CancelEditing();") < cancel.index("SleepEditorVisible = false;")
         sleep = (root / "SleepBlockingViewModel.cs").read_text(encoding="utf-8")
-        finish = sleep.split("public void FinishEditing()")[1].split("\n    }")[0]
-        assert "SleepWindowEdit.OnDone(" in finish and "_main.Toast(result.Message)" in finish
+        assert "public void CancelEditing() => ShowSaved();" in sleep
+        try_save = sleep.split("public bool TrySave()")[1].split("\n    }")[0]
+        assert try_save.index("SleepWindowEdit.Problem(") < try_save.index("Apply(start, end);")
+        assert "EditProblemText = problem;" in try_save and "return false;" in try_save
 
 
 class TestLogFilesRollAndExpire:

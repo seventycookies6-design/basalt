@@ -35,29 +35,31 @@ public class ScheduleViewModel : ViewModelBase
         EditScheduleCommand = new RelayCommand(p => OpenScheduleEditor(p as ScheduleRow), _ => CanEdit);
         DeleteScheduleCommand = new RelayCommand(p => DeleteSchedule(p as ScheduleRow), _ => CanEdit);
         SaveScheduleCommand = new RelayCommand(SaveSchedule, () => CanSaveSchedule);
-        CancelScheduleCommand = new RelayCommand(() => ScheduleEditorVisible = false);
+        CancelScheduleCommand = new RelayCommand(CancelSchedule);
 
         NewTemplateCommand = new RelayCommand(() => OpenTemplateEditor(null), () => CanEdit);
         EditTemplateCommand = new RelayCommand(p => OpenTemplateEditor((p as TemplateRow)?.Template), _ => CanEdit);
         DeleteTemplateCommand = new RelayCommand(p => DeleteTemplate((p as TemplateRow)?.Template), _ => CanEdit);
         RestoreTemplatesCommand = new RelayCommand(RestoreTemplates, () => CanEdit);
-        SaveTemplateCommand = new RelayCommand(SaveTemplate, () => CanEdit && TemplateEditorVisible);
-        CancelTemplateCommand = new RelayCommand(() => TemplateEditorVisible = false);
+        SaveTemplateCommand = new RelayCommand(SaveTemplate, () => CanSaveTemplate);
+        CancelTemplateCommand = new RelayCommand(CancelTemplate);
 
         // Plans (#433): the sleep row's Edit opens the sleep window's own
         // settings, and a template's Start starts it from here as Today's does.
         EditSleepCommand = new RelayCommand(() =>
         {
+            Opening(PlanEditor.Sleep);
             SleepEditorVisible = true;
             EditorOpened?.Invoke(this, PlansEditor.Sleep);
         });
-        // Done saves valid edits or puts the saved window back, and says
-        // which (item 18); it used to hide the editor with the edits in it.
-        CloseSleepEditorCommand = new RelayCommand(() =>
+        // The sleep editor closes the way the others do (overhaul item 29):
+        // Save saves and closes, staying open with the reason when the times
+        // cannot be saved; Cancel puts the saved window back and closes.
+        SaveSleepCommand = new RelayCommand(() =>
         {
-            Sleep.FinishEditing();
-            SleepEditorVisible = false;
+            if (Sleep.TrySave()) SleepEditorVisible = false;
         });
+        CloseSleepEditorCommand = new RelayCommand(CancelSleep);
         StartTemplateCommand = new RelayCommand(p => StartTemplate(p as TemplateRow), p => p is TemplateRow);
 
         Refresh();
@@ -81,7 +83,10 @@ public class ScheduleViewModel : ViewModelBase
     /// <summary>Edit on the sleep-blocking row.</summary>
     public RelayCommand EditSleepCommand { get; }
 
-    /// <summary>Done, under the sleep window's settings.</summary>
+    /// <summary>Save window, under the sleep window's settings: saves, and closes when it saved.</summary>
+    public RelayCommand SaveSleepCommand { get; }
+
+    /// <summary>Cancel, under the sleep window's settings.</summary>
     public RelayCommand CloseSleepEditorCommand { get; }
 
     /// <summary>Start on a template's row: the same start as Today's template cards.</summary>
@@ -98,6 +103,68 @@ public class ScheduleViewModel : ViewModelBase
     {
         get => _sleepEditorVisible;
         private set => Set(ref _sleepEditorVisible, value);
+    }
+
+    // ------------------------------------- one inline editor at a time (item 29)
+
+    /// <summary>Every inline editor open on Plans, the blocklist's included.</summary>
+    private List<PlanEditor> OpenEditors()
+    {
+        var open = new List<PlanEditor>();
+        if (_main.BlockedApps?.IsEditing == true) open.Add(PlanEditor.Blocklist);
+        if (SleepEditorVisible) open.Add(PlanEditor.Sleep);
+        if (ScheduleEditorVisible) open.Add(PlanEditor.Schedule);
+        if (TemplateEditorVisible) open.Add(PlanEditor.Template);
+        return open;
+    }
+
+    /// <summary>
+    /// Called as an editor opens: every other one closes, as its Cancel closes
+    /// it, saving nothing. Two open at once left two Saves on the page and
+    /// typed edits out of sight above or below the one being used.
+    /// </summary>
+    private void Opening(PlanEditor editor)
+    {
+        foreach (var other in PlanEditors.ToClose(editor, OpenEditors()))
+        {
+            switch (other)
+            {
+                case PlanEditor.Blocklist: _main.BlockedApps.ShowBlocklistInUse(); break;
+                case PlanEditor.Sleep: CancelSleep(); break;
+                case PlanEditor.Schedule: CancelSchedule(); break;
+                case PlanEditor.Template: CancelTemplate(); break;
+            }
+        }
+    }
+
+    /// <summary>A blocklist is opening (BlockedAppsViewModel): this section's editors close.</summary>
+    public void CloseEditorsForBlocklist() => Opening(PlanEditor.Blocklist);
+
+    private void CancelSleep()
+    {
+        Sleep.CancelEditing();
+        SleepEditorVisible = false;
+    }
+
+    /// <summary>Cancel on the schedule editor: nothing is saved, and its error line goes with it.</summary>
+    private void CancelSchedule()
+    {
+        ScheduleEditorVisible = false;
+        _editingSchedule = null;
+        if (StatusText != SealedText) StatusText = "";
+        RaiseEditing();
+    }
+
+    /// <summary>
+    /// Cancel on the template editor. It used to leave its "Sprint length"
+    /// error on the card after the editor it described had gone.
+    /// </summary>
+    private void CancelTemplate()
+    {
+        TemplateEditorVisible = false;
+        _editingTemplate = null;
+        TemplateStatusText = "";
+        RaiseEditing();
     }
 
     /// <summary>The schedule being edited, for its Delete inside the editor; null for a new one.</summary>
@@ -183,8 +250,8 @@ public class ScheduleViewModel : ViewModelBase
 
         // An editor must not outlive what it edits: deleting a template takes
         // its schedules with it, and either row can be deleted mid-edit.
-        if (_editingSchedule is not null && !S.Schedules.Contains(_editingSchedule)) ScheduleEditorVisible = false;
-        if (_editingTemplate is not null && !S.Templates.Contains(_editingTemplate)) TemplateEditorVisible = false;
+        if (_editingSchedule is not null && !S.Schedules.Contains(_editingSchedule)) CancelSchedule();
+        if (_editingTemplate is not null && !S.Templates.Contains(_editingTemplate)) CancelTemplate();
         if (ScheduleEditorVisible) RebuildTemplateChoices(EditorTemplate?.Id);
 
         NextUpText = BuildNextUp(DateTime.UtcNow, TimeZoneInfo.Local);
@@ -194,6 +261,8 @@ public class ScheduleViewModel : ViewModelBase
         RaiseEditing();
 
         Raise(nameof(CanEdit));
+        Raise(nameof(ScheduleSaveReason));
+        Raise(nameof(TemplateSaveReason));
         CommandManager.InvalidateRequerySuggested();
     }
 
@@ -237,7 +306,12 @@ public class ScheduleViewModel : ViewModelBase
     public bool ScheduleEditorVisible
     {
         get => _scheduleEditorVisible;
-        private set { if (Set(ref _scheduleEditorVisible, value)) CommandManager.InvalidateRequerySuggested(); }
+        private set
+        {
+            if (!Set(ref _scheduleEditorVisible, value)) return;
+            Raise(nameof(ScheduleSaveReason));
+            CommandManager.InvalidateRequerySuggested();
+        }
     }
 
     /// <summary>The template picker: one chip per template, the one Save would use checked.</summary>
@@ -254,12 +328,22 @@ public class ScheduleViewModel : ViewModelBase
     private bool _editorAskFirst = true;
     public bool EditorAskFirst { get => _editorAskFirst; set => Set(ref _editorAskFirst, value); }
 
-    private bool CanSaveSchedule =>
-        CanEdit && ScheduleEditorVisible && EditorTemplate is not null && EditorDays.Any(d => d.IsChosen);
+    /// <summary>
+    /// Why Save schedule is disabled, on the line beside it ("Pick at least
+    /// one day"); empty when it can save. A greyed Save with no reason left
+    /// people hunting for what was missing (overhaul item 29).
+    /// </summary>
+    public string ScheduleSaveReason => ScheduleEditorVisible && CanEdit
+        ? PlanEditors.ScheduleSaveReason(EditorTemplate is not null, EditorDays.Count(d => d.IsChosen))
+        : "";
+
+    private bool CanSaveSchedule => CanEdit && ScheduleEditorVisible
+        && PlanEditors.ScheduleSaveReason(EditorTemplate is not null, EditorDays.Count(d => d.IsChosen)).Length == 0;
 
     private void OpenScheduleEditor(ScheduleRow? row)
     {
         if (!EnsureCanEdit()) return;
+        Opening(PlanEditor.Schedule);
 
         _editingSchedule = row?.Schedule;
         var source = row?.Schedule ?? new SprintSchedule();   // a new one starts from the model's defaults
@@ -280,6 +364,7 @@ public class ScheduleViewModel : ViewModelBase
         EditorAskFirst = source.AskFirst;
         StatusText = "";
         ScheduleEditorVisible = true;
+        Raise(nameof(ScheduleSaveReason));
         RaiseEditing();
         EditorOpened?.Invoke(this, PlansEditor.Schedule);
     }
@@ -297,10 +382,14 @@ public class ScheduleViewModel : ViewModelBase
         }
     }
 
-    /// <summary>Save's enabled state follows the chips, which change without a keystroke to requery it.</summary>
-    private static Choice<T> Watch<T>(Choice<T> choice)
+    /// <summary>Save's enabled state and its reason follow the chips, which change without a keystroke to requery it.</summary>
+    private Choice<T> Watch<T>(Choice<T> choice)
     {
-        choice.Changed += (_, _) => CommandManager.InvalidateRequerySuggested();
+        choice.Changed += (_, _) =>
+        {
+            Raise(nameof(ScheduleSaveReason));
+            CommandManager.InvalidateRequerySuggested();
+        };
         return choice;
     }
 
@@ -323,6 +412,7 @@ public class ScheduleViewModel : ViewModelBase
 
         _main.SaveSettings();
         ScheduleEditorVisible = false;
+        _editingSchedule = null;
         StatusText = "";
         Refresh();
         _main.Toast("Schedule saved.");
@@ -375,11 +465,33 @@ public class ScheduleViewModel : ViewModelBase
     public bool TemplateEditorVisible
     {
         get => _templateEditorVisible;
-        private set { if (Set(ref _templateEditorVisible, value)) CommandManager.InvalidateRequerySuggested(); }
+        private set
+        {
+            if (!Set(ref _templateEditorVisible, value)) return;
+            Raise(nameof(TemplateSaveReason));
+            CommandManager.InvalidateRequerySuggested();
+        }
     }
 
     private string _templateName = "";
-    public string TemplateName { get => _templateName; set => Set(ref _templateName, value); }
+    public string TemplateName
+    {
+        get => _templateName;
+        set
+        {
+            if (!Set(ref _templateName, value)) return;
+            Raise(nameof(TemplateSaveReason));
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    /// <summary>Why Save template is disabled, on the line beside it; empty when it can save.</summary>
+    public string TemplateSaveReason => TemplateEditorVisible && CanEdit
+        ? PlanEditors.TemplateSaveReason(TemplateName)
+        : "";
+
+    private bool CanSaveTemplate => CanEdit && TemplateEditorVisible
+        && PlanEditors.TemplateSaveReason(TemplateName).Length == 0;
 
     private string _templateMinutes = "";
     public string TemplateMinutes { get => _templateMinutes; set => Set(ref _templateMinutes, value); }
@@ -403,7 +515,11 @@ public class ScheduleViewModel : ViewModelBase
     public string BreakMinutesLabel =>
         $"Break minutes ({CycleState.MinBreakMinutes}\u2013{CycleState.MaxBreakMinutes})";
 
-    /// <summary>"Active profile" first (a null value: whichever is active when it starts), then each blocklist.</summary>
+    /// <summary>
+    /// "The blocklist in use" first (a null value: whichever sprints use when
+    /// it starts), then each blocklist. It read Active profile, which is
+    /// not a word the product uses anywhere else (overhaul item 29).
+    /// </summary>
     public ObservableCollection<Choice<BlocklistProfile?>> TemplateProfiles { get; } = new();
 
     private string _templateStatusText = "";
@@ -413,6 +529,7 @@ public class ScheduleViewModel : ViewModelBase
     private void OpenTemplateEditor(StudyTemplate? template)
     {
         if (!EnsureCanEdit()) return;
+        Opening(PlanEditor.Template);
 
         _editingTemplate = template;
         var source = template ?? new StudyTemplate();   // a new one starts from the model's defaults
@@ -424,11 +541,11 @@ public class ScheduleViewModel : ViewModelBase
 
         var profile = S.FindProfile(source.ProfileId);
         TemplateProfiles.Clear();
-        TemplateProfiles.Add(new Choice<BlocklistProfile?>(null, "Active profile", profile is null)
+        TemplateProfiles.Add(new Choice<BlocklistProfile?>(null, "The blocklist in use", profile is null)
         {
             // Not TemplateProfile_{name}: a profile called "Active" would collide.
             AutomationId = "TemplateProfileActive",
-            AccessibleName = "Use whichever blocklist is active",
+            AccessibleName = "Use whichever blocklist sprints use when it starts",
         });
         foreach (var p in S.Profiles)
         {
@@ -447,7 +564,7 @@ public class ScheduleViewModel : ViewModelBase
 
     private void SaveTemplate()
     {
-        if (!EnsureCanEdit() || !TemplateEditorVisible) return;
+        if (!EnsureCanEdit() || !CanSaveTemplate) return;
 
         if (!int.TryParse(TemplateMinutes, NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes)
             || minutes < StudyTemplate.MinSprintMinutes || minutes > StudyTemplate.MaxSprintMinutes)
@@ -478,6 +595,7 @@ public class ScheduleViewModel : ViewModelBase
 
         _main.SaveSettings();
         TemplateEditorVisible = false;
+        _editingTemplate = null;
         TemplateStatusText = "";
         Refresh();
         TemplatesChanged?.Invoke(this, EventArgs.Empty);
