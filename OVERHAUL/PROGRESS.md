@@ -47,25 +47,30 @@ Verified in the VM after item 4: build clean, fast tests **1929 passed**, the th
 
 ## In progress
 
-**Keenan hit its 5-hour limit a second time (about 14:50 CST, reset 18:00).** Build round 1 died with it: the blocking agent had saved nothing, history had 1 commit, licence 2 commits plus uncommitted server edits. Round 2 was launched at 18:10 CST.
+**Build round 2 finished and is merged (2026-11-18, about 19:00 CST).** All five agents completed every item on their lists; the five branches merged into `overhaul/competitive-pass` with no textual conflicts (merge commits f555043 history, 97918f3 shell, a29b3f9 blocking, c476521 sprint, 7dadb1a licence). After the merge: Linux compile clean, VM build clean, VM fast tests **2501 passed** (one pinned-text test updated, c09f493).
 
-**Build round 2 (workflow `wf_f2c1da61-69a`, task `w1g916cm1`): five agents, each in its own worktree and branch, committing after every item.** All five worktrees already contain `overhaul/competitive-pass` up to the ModelProbe change.
+Items now in the branch (implemented, fast-tested, NOT yet reviewed or clicked through): 5, 6, 7a, 7b, 8, 10a-e, 11a, 11b, 12, 13a, 13b, 14, 15, 16, 17, 18, 19, 22, 25, 26, 28, 31.
 
-| Worktree | Branch | Plan items (in its order) | State when launched |
-| --- | --- | --- | --- |
-| `/home/miles/flowshield-ov-blocking` | `overhaul/wip-blocking` | 16, 15, 19, 5, 25 | nothing yet |
-| `/home/miles/flowshield-ov-history` | `overhaul/wip-history` | 26 (6 done: 019dbb7) | streak fix committed |
-| `/home/miles/flowshield-ov-licence` | `overhaul/wip-licence` | 10b, 10a, 10c, 10d, 10e (11a 5ea7153, 11b b41435f done) | uncommitted server edits for 10 |
-| `/home/miles/flowshield-ov-sprint` | `overhaul/wip-sprint` | 14, 7a, 7b, 8, 22 | new |
-| `/home/miles/flowshield-ov-shell` | `overhaul/wip-shell` | 13a, 18, 31, 17, 13b, 12, 28 | new |
+**Running now:**
+1. Review round (workflow `wf_28773ddd-d1a`, task `wa05of2b0`): one fresh reviewer per area, in the same five sub-worktrees (each fast-forwarded to c09f493), confirming bugs in that area's diff and committing fixes on `overhaul/wip-<slug>`. Collect as before: `git -C <worktree> log --oneline overhaul/competitive-pass..HEAD`, then `git merge --no-ff overhaul/wip-<slug>` here and `OVERHAUL/tools/vm-check.sh`.
+2. The full UI tier in the VM (`pytest automation/tests -m "ui and not stripe"`), bash task `b8dog7jgq`; its log is also in `C:\basalt\runs\` on the VM if this session is cut off. The agents rewrote several tier 3 tests for new behaviour, so failures here need reading, not assuming.
 
-**To collect a branch (whether or not the workflow finished):** `git -C <worktree> log --oneline overhaul/competitive-pass..HEAD`, read the diff, then in this worktree `git merge --no-ff overhaul/wip-<slug>`, resolve, `OVERHAUL/tools/vm-check.sh`, fix what fails, and tick the items here. Uncommitted work in a sub-worktree after a cut-off is unfinished: relaunch that agent (the round 2 script tells agents to check `git log` and `git status` and continue) rather than merging it. When a branch is fully merged: `git worktree remove <path>` and `git branch -d overhaul/wip-<slug>`.
+**Things the agents flagged for the lead (not done yet):**
+- Privacy text: the app now also sends `nextDeviceId` and stores a server-issued seat token; `Website/legal.html` line 207 and the in-app "what leaves this PC" text must match (the licence reviewer was asked to fix this).
+- Deploy order at go-live: the licence server must be deployed before a build with the new seat flows ships.
+- `ConfirmDeleteDialog` says the seat "is freed for another device first"; offline it is not. `DeactivateAsync` now returns `SeatReleased` for Delete everything to use.
+- `Models/AppAddresses.cs` earlier-default lists are empty on purpose; add the current two addresses at the host move (#166).
+- Sealed wait grows with early ends at any shield (30, 60, 120, 240, 300 s). Owner may prefer Sealed-only.
+- Docs still describing the old Sealed exit: `LAUNCH_FEATURE_CHECKLIST.md:243`, `Website/changelog.html:188`.
+- Break countdown still follows the PC clock (only sprint time is monotonic).
+- `$4.99` still in `Views/SleepBlockingView.xaml:23` and the trial-ending notification (item 9 will fix).
+- Cannot be checked on the VM: Steam/Epic discovery and a launcher-started game; an elevated blocked app (can be done: start charmap elevated).
 
 ## Next 3 items
 
-1. Collect and merge the five round 2 branches (order: history, shell, blocking, sprint, licence), VM fast tests after each, then the click-through (`OVERHAUL/tools/walkthrough.py`).
-2. Item 9 (price): cherry-pick PR #443's commits from `origin/feat/442-early-adopter-price` after the licence branch is in, resolve against the redesign. Then items 20 and 21 (one time format, copy pass) across the merged tree.
-3. Items 24 and 23 (on-screen band, mini timer), 27 (self-restart) if safe, then batch 5 polish and Phase 5.
+1. Collect the review round's fixes (merge the five wip branches again), VM fast tests, read the UI tier result and fix what is real, then the click-through (`OVERHAUL/tools/walkthrough.py`, extend it for the new flows).
+2. Item 9 (price $14.99 from one constant: cherry-pick PR #443 from `origin/feat/442-early-adopter-price`, resolve against the redesign), then items 20 and 21 (one time format, copy pass) across the merged tree, then 24 and 23 (on-screen band, mini timer).
+3. Batch 5 polish (29, 30, 32, 34), item 27 if safe, then Phase 5: clean build, all tests, click-through, `04-summary.md`.
 
 ## Gotchas
 
