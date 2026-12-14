@@ -343,7 +343,7 @@
 
                     <!-- running: the plan at full contrast, Details, End -->
                     <StackPanel Visibility="{Binding RunningVisible, Converter={StaticResource BoolVis}}">
-                        <TextBlock Text="Focus sprint" Style="{StaticResource H2}" Margin="0,0,0,20" HorizontalAlignment="Center"
+                        <TextBlock Text="Focus sprint" Style="{StaticResource H2}" FontSize="24" LineHeight="30" Margin="0,4,0,20" HorizontalAlignment="Center"
                                    Visibility="{Binding IntentionDisplayVisible, Converter={StaticResource InvBoolVis}}"/>
                         <StackPanel Visibility="{Binding IntentionDisplayVisible, Converter={StaticResource BoolVis}}"
                                     Margin="0,0,0,20">
