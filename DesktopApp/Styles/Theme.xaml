@@ -687,10 +687,6 @@
         <Setter Property="Margin" Value="0,0,0,4"/>
         <Setter Property="Template">
             <Setter.Value>
-                <!-- The selected item is raised to E2 (Part A, Depth): its surface
-                     with the top highlight and a hairline, plus the teal bar, so
-                     selection never rests on the fill's tone alone. The hairline
-                     is always there, transparent, so selecting moves nothing. -->
                 <ControlTemplate TargetType="Button">
                     <Grid>
                         <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="{StaticResource RadiusControl}"
@@ -706,7 +702,7 @@
                             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
                         </Trigger>
                         <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
-                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource Elev2Surface}"/>
+                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource PrimarySoft}"/>
                             <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Hairline}"/>
                             <Setter TargetName="bar" Property="Opacity" Value="1"/>
                             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
@@ -735,7 +731,7 @@
         <Setter Property="Padding" Value="12,8"/>
         <Setter Property="Template">
             <Setter.Value>
-                <!-- Drawn like the main rail's NavButton (#406): the raised E2
+                <!-- Drawn like the main rail's NavButton (#406): the tinted
                      item and a pill-shaped Primary bar, so the two rails mark
                      "you are here" the same way. -->
                 <ControlTemplate TargetType="RadioButton">
@@ -755,7 +751,7 @@
                             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource Elev2Surface}"/>
+                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource PrimarySoft}"/>
                             <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Hairline}"/>
                             <Setter TargetName="bar" Property="Opacity" Value="1"/>
                             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>

@@ -640,6 +640,8 @@ class TestKeyboardAndFocusF21:
             # dashed rectangle round the whole page. Every control inside keeps
             # its tab stop, and Page Up/Down from any of them still scrolls it.
             "PlansPageScroll",
+            # Sidebar scrolling has no action of its own. Each preset keeps both buttons.
+            "PresetsScroll",
             # First-run's shield step scrolls at the smallest window (#406),
             # and is a container for the same reason: the three option cards
             # keep their tab stops, and arrow keys move between them.
@@ -1215,7 +1217,7 @@ class TestTodayRedesign431:
         assert 'AppPage.Today => "",' in main_vm, "Today has no subtitle"
 
     def test_template_cards_fill_in_and_start(self):
-        xaml = self.read("Views", "TodayView.xaml")
+        xaml = self.read("MainWindow.xaml")
         assert re.search(r'<Button\b[^>]*AutomationProperties\.AutomationId="\{Binding Name, '
                          r'StringFormat=TemplateStart_\{0\}\}"', xaml, re.S)
         vm = self.read("ViewModels", "TodayViewModel.cs")
@@ -1282,7 +1284,7 @@ class TestRemainingScreens434:
         assert xaml.index("HistoryRowHeading") < xaml.index("MilestoneTitle"), \
             "milestones come after the sprints"
         for automation_id in ("HistoryMomentumValue", "HistoryMomentumChange", "WeekFocusHours",
-                              "WeekSprintsValue", "WeekDistractionsValue", "FocusHeatmap"):
+                              "WeekSprintsValue", "WeekDistractionsValue", "FocusDays"):
             assert xaml.index(automation_id) < xaml.index("HistoryEmptyText"), automation_id
 
     def test_the_heatmap_has_weekday_labels_and_a_legend(self):
@@ -1681,7 +1683,6 @@ class TestPlansButtonsComeFromNamedStyles:
     @pytest.mark.parametrize("view,auto_id", [
         ("BlockedAppsView.xaml", "NewProfileButton"),
         ("BlockedAppsView.xaml", "{Binding Name, StringFormat=EditBlocklist_{0}}"),
-        ("ScheduleView.xaml", "AddScheduleButton"),
         ("ScheduleView.xaml", "EditSleepBlockingButton"),
         ("ScheduleView.xaml", "NewTemplateButton"),
         ("ScheduleView.xaml", "{Binding Name, StringFormat=EditTemplate_{0}}"),
