@@ -1398,6 +1398,43 @@
         </Setter>
     </Style>
 
+    <!-- A page's section tabs (#368): text on the page, the chosen one in
+         Ink with a primary underline that sits on the row's rule. Plans'
+         Schedules / Presets / Blocklists. Not a segmented control: these
+         change what the page shows, they don't set a value. -->
+    <Style x:Key="PageTab" TargetType="RadioButton">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusVisual}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FontFamily" Value="{StaticResource FontStack}"/>
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="Foreground" Value="{DynamicResource InkDim}"/>
+        <Setter Property="Margin" Value="0,0,28,0"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Grid Background="Transparent">
+                        <ContentPresenter Margin="0,6,0,12" VerticalAlignment="Center"/>
+                        <Border x:Name="underline" Height="2" VerticalAlignment="Bottom"
+                                Background="{DynamicResource Primary}" Opacity="0" IsHitTestVisible="False"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                            <Setter Property="FontWeight" Value="SemiBold"/>
+                            <Setter TargetName="underline" Property="Opacity" Value="1"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Disclosure: shows more in place (Part A, Information hierarchy), such
          as a running sprint's Details. A raised button whose chevron turns to
          point up while open. A ToggleButton, so UI Automation reports open and

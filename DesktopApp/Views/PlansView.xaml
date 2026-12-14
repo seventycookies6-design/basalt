@@ -3,9 +3,11 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="clr-namespace:FlowShield.Views">
     <DockPanel>
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,18">
+        <!-- Section tabs on a rule, as in the #368 mockup. -->
+        <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Edge}" BorderThickness="0,0,0,1" Margin="0,0,0,20">
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,-1">
             <StackPanel.Resources>
-                <Style x:Key="SectionTab" TargetType="RadioButton" BasedOn="{StaticResource SegmentItem}">
+                <Style x:Key="SectionTab" TargetType="RadioButton" BasedOn="{StaticResource PageTab}">
                     <Setter Property="GroupName" Value="PlansSection"/>
                     <EventSetter Event="Checked" Handler="OnSectionChecked"/>
                 </Style>
@@ -14,6 +16,7 @@
             <RadioButton Style="{StaticResource SectionTab}" x:Name="TemplatesTab" Content="Presets" AutomationProperties.AutomationId="PlansPresetsTab"/>
             <RadioButton Style="{StaticResource SectionTab}" x:Name="BlocklistsTab" Content="Blocklists" AutomationProperties.AutomationId="PlansBlocklistsTab"/>
         </StackPanel>
+        </Border>
         <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       Focusable="False"
                       AutomationProperties.AutomationId="PlansPageScroll">

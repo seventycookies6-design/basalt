@@ -35,7 +35,7 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border Margin="2,0" Padding="3,12" CornerRadius="{StaticResource RadiusControl}"
+                            <Border Margin="3,0" Padding="4,14" CornerRadius="{StaticResource RadiusControl}"
                                     Background="{DynamicResource Control}" BorderThickness="1">
                                 <Border.Style>
                                     <Style TargetType="Border">
@@ -48,7 +48,8 @@
                                 </Border.Style>
                                 <StackPanel>
                                     <TextBlock Text="{Binding Weekday}" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="{Binding Date}" Style="{StaticResource Label}" HorizontalAlignment="Center" Margin="0,6,0,8"/>
+                                    <TextBlock Text="{Binding Date}" Style="{StaticResource Label}" FontSize="18" HorizontalAlignment="Center" Margin="0,6,0,10"
+                                               Typography.NumeralAlignment="Tabular"/>
                                     <ItemsControl ItemsSource="{Binding Starts}" IsTabStop="False" MinHeight="46">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
@@ -68,21 +69,16 @@
                 <!-- sleep blocking: the nightly window, as a row like the others -->
                 <Grid Margin="0,12,0,12" DataContext="{Binding Sleep}">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <CheckBox Grid.Column="0" Style="{StaticResource SwitchStated}" VerticalAlignment="Center" Margin="0,0,16,0"
-                              IsChecked="{Binding IsEnabled}"
-                              IsEnabled="{Binding HasAccess}"
-                              AutomationProperties.AutomationId="SleepBlockToggle"
-                              AutomationProperties.Name="Sleep blocking"/>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock Text="Sleep blocking" Style="{StaticResource Body}" Foreground="{DynamicResource Ink}"/>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <TextBlock Text="Sleep blocking" Style="{StaticResource Body}" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"/>
                         <TextBlock Text="{Binding RowDetail}" Style="{StaticResource Caption}" TextWrapping="Wrap"
                                    AutomationProperties.AutomationId="SleepWindowText"/>
                     </StackPanel>
-                    <Button Grid.Column="2" Style="{StaticResource BtnCompact}" Margin="12,0,0,0"
+                    <Button Grid.Column="1" Style="{StaticResource BtnCompact}" Margin="12,0,16,0"
                             VerticalAlignment="Center"
                             Command="{Binding DataContext.EditSleepCommand, ElementName=Root}"
                             AutomationProperties.AutomationId="EditSleepBlockingButton"
@@ -93,6 +89,11 @@
                             <TextBlock Text="Edit" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
+                    <CheckBox Grid.Column="2" Style="{StaticResource SwitchStated}" VerticalAlignment="Center"
+                              IsChecked="{Binding IsEnabled}"
+                              IsEnabled="{Binding HasAccess}"
+                              AutomationProperties.AutomationId="SleepBlockToggle"
+                              AutomationProperties.Name="Sleep blocking"/>
                 </Grid>
 
                 <!-- the sleep window's own settings, under its row -->
@@ -108,23 +109,18 @@
                                 <Border Height="1" VerticalAlignment="Top" Background="{DynamicResource Edge}"/>
                                 <Grid Margin="0,12,0,12">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <CheckBox Grid.Column="0" Style="{StaticResource SwitchStated}" VerticalAlignment="Center" Margin="0,0,16,0"
-                                              IsChecked="{Binding Enabled, Mode=TwoWay}"
-                                              IsEnabled="{Binding DataContext.CanEdit, ElementName=Root}"
-                                              AutomationProperties.AutomationId="{Binding Id, StringFormat=ScheduleEnabled_{0}}"
-                                              AutomationProperties.Name="{Binding TemplateName, StringFormat=The {0} schedule}"/>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding TemplateName}" Style="{StaticResource Body}" Foreground="{DynamicResource Ink}"
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding TemplateName}" Style="{StaticResource Body}" Foreground="{DynamicResource Ink}" FontWeight="SemiBold"
                                                    TextTrimming="CharacterEllipsis"/>
                                         <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" TextWrapping="Wrap"
                                                    AutomationProperties.AutomationId="{Binding Id, StringFormat=ScheduleRow_{0}}"
                                                    AutomationProperties.Name="{Binding Summary}"/>
                                     </StackPanel>
-                                    <Button Grid.Column="2" Style="{StaticResource BtnCompact}" Margin="12,0,0,0"
+                                    <Button Grid.Column="1" Style="{StaticResource BtnCompact}" Margin="12,0,16,0"
                                             VerticalAlignment="Center"
                                             Command="{Binding DataContext.EditScheduleCommand, ElementName=Root}"
                                             CommandParameter="{Binding}"
@@ -136,6 +132,11 @@
                                             <TextBlock Text="Edit" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
+                                    <CheckBox Grid.Column="2" Style="{StaticResource SwitchStated}" VerticalAlignment="Center"
+                                              IsChecked="{Binding Enabled, Mode=TwoWay}"
+                                              IsEnabled="{Binding DataContext.CanEdit, ElementName=Root}"
+                                              AutomationProperties.AutomationId="{Binding Id, StringFormat=ScheduleEnabled_{0}}"
+                                              AutomationProperties.Name="{Binding TemplateName, StringFormat=The {0} schedule}"/>
                                 </Grid>
                             </Grid>
                         </DataTemplate>

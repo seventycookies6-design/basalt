@@ -67,37 +67,32 @@
                                     AutomationProperties.AutomationId="WeekThisWeekButton"
                                     AutomationProperties.Name="Back to this week"/>
 
-                            <!-- Three figures, each with its unit beside it. "Blocked",
-                                 never "caught" (#434). -->
-                            <Grid Margin="0,12,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
-                                </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Text="{Binding WeekFocusText}" Style="{StaticResource Label}"
-                                           FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right"
+                            <!-- The week's time focused leads, large, as in the #368
+                                 mockup; the other two figures follow on one line,
+                                 each with its unit beside it. "Blocked", never
+                                 "caught" (#434). -->
+                            <WrapPanel Margin="0,14,0,0">
+                                <TextBlock Text="{Binding WeekFocusText}" Style="{StaticResource Stat}"
+                                           VerticalAlignment="Bottom"
                                            Typography.NumeralAlignment="Tabular"
                                            AutomationProperties.AutomationId="WeekFocusHours"/>
-                                <TextBlock Grid.Row="0" Grid.Column="1" Text="hours focused" Style="{StaticResource Body}"
-                                           Margin="8,0,0,0" VerticalAlignment="Center"/>
-                                <TextBlock Grid.Row="1" Text="{Binding WeekSprintsText}" Style="{StaticResource Label}"
-                                           FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" Margin="0,6,0,0"
+                                <TextBlock Text="hours focused" Style="{StaticResource Body}"
+                                           Margin="10,0,0,6" VerticalAlignment="Bottom"/>
+                            </WrapPanel>
+                            <WrapPanel Margin="0,6,0,0">
+                                <TextBlock Text="{Binding WeekSprintsText}" Style="{StaticResource Label}"
+                                           FontWeight="SemiBold" VerticalAlignment="Center"
                                            Typography.NumeralAlignment="Tabular"
                                            AutomationProperties.AutomationId="WeekSprintsValue"/>
-                                <TextBlock Grid.Row="1" Grid.Column="1" Text="sprints completed" Style="{StaticResource Body}"
-                                           Margin="8,6,0,0" VerticalAlignment="Center"/>
-                                <TextBlock Grid.Row="2" Text="{Binding WeekDistractionsText}" Style="{StaticResource Label}"
-                                           FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" Margin="0,6,0,0"
+                                <TextBlock Text="sprints completed" Style="{StaticResource Body}"
+                                           Margin="6,0,20,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding WeekDistractionsText}" Style="{StaticResource Label}"
+                                           FontWeight="SemiBold" VerticalAlignment="Center"
                                            Typography.NumeralAlignment="Tabular"
                                            AutomationProperties.AutomationId="WeekDistractionsValue"/>
-                                <TextBlock Grid.Row="2" Grid.Column="1" Text="times the shield blocked an app" Style="{StaticResource Body}"
-                                           Margin="8,6,0,0" VerticalAlignment="Center"/>
-                            </Grid>
+                                <TextBlock Text="times the shield blocked an app" Style="{StaticResource Body}"
+                                           Margin="6,0,0,0" VerticalAlignment="Center"/>
+                            </WrapPanel>
                             <TextBlock Text="Sprints you ended early still count their minutes."
                                        Style="{StaticResource Caption}" Margin="0,8,0,0"/>
                             <!-- 1.0.10: Close or Back to work on the Soft notice,
@@ -131,7 +126,7 @@
                                         <StackPanel VerticalAlignment="Bottom" ToolTip="{Binding Description}">
                                             <TextBlock Text="{Binding Minutes}" Style="{StaticResource Caption}" HorizontalAlignment="Center"
                                                        AutomationProperties.Name="{Binding Description}"/>
-                                            <Border Width="28" Height="{Binding Height}" Margin="0,5" CornerRadius="{StaticResource RadiusChip}" Background="{DynamicResource Primary}">
+                                            <Border Width="34" Height="{Binding Height}" Margin="0,6" CornerRadius="{StaticResource RadiusChip}" Background="{DynamicResource Primary}">
                                                 <Border.Style>
                                                     <Style TargetType="Border">
                                                         <Setter Property="Opacity" Value="0.52"/>
