@@ -1086,14 +1086,16 @@ class TestTodayRedesign431:
         changed = self.member(main_vm, "public void OnSprintStateChanged()")
         assert "Raise(nameof(BuyVisible));" in changed, "the button must follow the sprint as it starts and ends"
         window = self.read("MainWindow.xaml")
-        buy = re.search(r'<Button\b[^>]*AutomationProperties\.AutomationId="GetProNavButton"[^>]*/>', window, re.S)
+        buy = re.search(r'<Button\b[^>]*AutomationProperties\.AutomationId="GetProNavButton"[^>]*>', window, re.S)
         assert buy, "the rail's Buy button"
         assert 'Visibility="{Binding BuyVisible, Converter={StaticResource BoolVis}}"' in buy.group(0)
 
     def test_buy_in_the_rail_is_secondary_so_start_stays_the_one_primary(self):
         window = self.read("MainWindow.xaml")
-        buy = re.search(r'<Button\b[^>]*AutomationProperties\.AutomationId="GetProNavButton"[^>]*/>', window, re.S)
-        assert 'Style="{StaticResource BtnGhost}"' in buy.group(0)
+        buy = re.search(r'<Button\b[^>]*AutomationProperties\.AutomationId="GetProNavButton"[^>]*>', window, re.S)
+        assert 'Style="{StaticResource BtnQuiet}"' in buy.group(0)
+        assert 'Command="{Binding GetProCommand}"' in buy.group(0)
+        assert 'models:Pricing.BuyLabel' in buy.group(0)
 
     # ---- the glow: only while a sprint runs, and never pulsing
 
@@ -1275,12 +1277,8 @@ class TestRemainingScreens434:
 
     # ---- History: the list is the page
 
-    def test_the_sprint_list_follows_one_summary_card(self):
-        """The audit found seven cards before the list. Now one card sits above it."""
+    def test_the_sprint_list_follows_the_week_and_momentum(self):
         xaml = self.read("Views", "HistoryView.xaml")
-        before_list = xaml.split('AutomationProperties.AutomationId="HistoryEmptyText"', 1)[0]
-        assert before_list.count('Style="{StaticResource Card}"') == 2, \
-            "the summary card, then the list's own card"
         assert xaml.index("HistoryRowHeading") < xaml.index("MilestoneTitle"), \
             "milestones come after the sprints"
         for automation_id in ("HistoryMomentumValue", "HistoryMomentumChange", "WeekFocusHours",

@@ -857,6 +857,22 @@ public class TodayViewModel : ViewModelBase
     /// <summary>"End break", while one runs: the old Skip break's mid-break use (#431).</summary>
     public bool EndBreakVisible => IsOnBreak;
 
+    public string StartBreakLabel
+    {
+        get
+        {
+            var minutes = OfferedBreakMinutes;
+            var article = minutes is 8 or 11 or 18 ? "an" : "a";
+            return $"Take {article} {minutes} min break";
+        }
+    }
+
+    public void RefreshBreakOffer()
+    {
+        Raise(nameof(StartBreakLabel));
+        Raise(nameof(BreakPanelText));
+    }
+
     public string BreakPanelTitle => IsOnBreak ? "On a break"
         : CyclePaused ? BreakCopy.PausedTitle
         : "Take a break";
@@ -2580,7 +2596,7 @@ public class TodayViewModel : ViewModelBase
     {
         Raise(nameof(CycleProgressText));
         Raise(nameof(CycleProgressVisible));
-        Raise(nameof(BreakPanelText));
+        RefreshBreakOffer();
 
         if (CycleState.OffersBreak(completed))
         {

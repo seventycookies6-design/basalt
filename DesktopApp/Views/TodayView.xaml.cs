@@ -80,11 +80,15 @@ public partial class TodayView : UserControl
                     Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => MomentumCard.BringIntoView());
                 break;
             case nameof(TodayViewModel.JournalPromptVisible):
+            case nameof(TodayViewModel.BreakPanelVisible):
                 PlaceBreakSection(vm);
                 break;
-            case nameof(TodayViewModel.BreakPanelVisible):
             case nameof(TodayViewModel.IsOnBreak):
                 PlaceBreakSection(vm);
+                // The offer can be below the fold. Let the new ring replace
+                // the summary mark before bringing the countdown into view.
+                if (vm.IsOnBreak)
+                    Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () => PageScroll.ScrollToTop());
                 break;
             case nameof(TodayViewModel.RunningAppsPanelVisible):
                 // "Not now" (or Escape) collapses the button that had focus.
@@ -166,6 +170,8 @@ public partial class TodayView : UserControl
     /// </summary>
     private void PlaceBreakSection(TodayViewModel vm)
     {
+        // After the journal closes, Start sprint becomes the primary action again.
+        StartBreakButton.SetResourceReference(StyleProperty, vm.JournalPromptVisible ? "BtnPrimary" : "BtnGhost");
         var inCard = vm.IsOnBreak && !vm.JournalPromptVisible;
         var host = inCard ? BreakHostInCard : BreakHostBelow;
         if (!ReferenceEquals(host.Content, BreakSection))
@@ -203,6 +209,13 @@ public partial class TodayView : UserControl
         Glow.Margin = new Thickness(-size * .25);
         NowCard.Margin = new Thickness(0, compact ? 0 : running ? 42 : 12, 0, 0);
         NowSide.Margin = new Thickness(0, compact ? 8 : 20, 0, 0);
+        // Keep the break offer in reach on short screens. The result is
+        // still announced by SessionStateText and the minutes heading.
+        LitMark.Height = compact ? 0 : 96;
+        LitMark.Margin = new Thickness(0, compact ? 0 : 16, 0, 0);
+        SummaryStats.Margin = compact ? new Thickness(0, 8, 0, 4) : new Thickness(0, 24, 0, 12);
+        BreakCard.Margin = new Thickness(0, compact ? 8 : 24, 0, 0);
+        BreakCard.Padding = new Thickness(20, compact ? 8 : 16, 20, compact ? 8 : 16);
         StartButton.Height = compact ? 40 : 50;
     }
 }

@@ -18,22 +18,22 @@
     </UserControl.Resources>
     <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="0,0,8,8">
-            <Border x:Name="MomentumCard" Style="{StaticResource Card}" Padding="20,16">
-                <StackPanel>
-                    <inf:AdaptiveColumns MinColumnWidth="376" MaxColumns="2" Spacing="32">
+            <inf:AdaptiveColumns MinColumnWidth="400" MaxColumns="2" Spacing="16">
+                <Border Style="{StaticResource Card}" Padding="20,16">
                         <!-- this week, or an earlier one -->
                         <!-- Item 26: Previous week and Next week step through
                              every week since the first sprint. Next is disabled
                              on this week and Previous on the first one; "Back to
                              this week" shows only while an earlier week does. -->
                         <StackPanel>
+                            <TextBlock Text="Time focused" Style="{StaticResource CardTitle}" Margin="0,0,0,8"/>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <WrapPanel VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding WeekTitleText}" Style="{StaticResource CardTitle}" Margin="0,0,10,0"
+                                    <TextBlock Text="{Binding WeekTitleText}" Style="{StaticResource Label}" Margin="0,0,10,0"
                                                VerticalAlignment="Bottom"
                                                AutomationProperties.AutomationId="WeekTitleText"/>
                                     <TextBlock Text="{Binding WeekRangeText}" Style="{StaticResource Caption}"
@@ -143,7 +143,22 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                            <!-- Item 26: the whole record in one line, and the best week
+                                 in another. Both are empty, and so hidden, until there
+                                 is a sprint to count. -->
+                            <TextBlock Text="{Binding AllTimeText}" Style="{StaticResource Body}"
+                                       Margin="0,16,0,0"
+                                       Typography.NumeralAlignment="Tabular"
+                                       Visibility="{Binding AllTimeText, Converter={StaticResource NonEmptyVis}}"
+                                       AutomationProperties.AutomationId="AllTimeText"/>
+                            <TextBlock Text="{Binding BestWeekText}" Style="{StaticResource Caption}"
+                                       Margin="0,2,0,0"
+                                       Typography.NumeralAlignment="Tabular"
+                                       Visibility="{Binding BestWeekText, Converter={StaticResource NonEmptyVis}}"
+                                       AutomationProperties.AutomationId="BestWeekText"/>
                         </StackPanel>
+                </Border>
+                <Border x:Name="MomentumCard" Style="{StaticResource Card}" Padding="20,16">
                         <!-- momentum and its trend -->
                         <StackPanel>
                             <TextBlock Text="Momentum" Style="{StaticResource CardTitle}"/>
@@ -167,31 +182,16 @@
                                           IsChecked="{Binding ExplainerVisible}"
                                           AutomationProperties.AutomationId="MomentumExplainerButton"
                                           AutomationProperties.Name="How momentum works"/>
+                            <!-- The rule, opened in place under the summary. One TextBlock,
+                                 not an ItemsControl: no AutomationId sits on an
+                                 ItemsControl on this page. -->
+                            <TextBlock Text="{Binding MomentumExplanationText}" Style="{StaticResource Body}"
+                                       Margin="0,16,0,0" MaxWidth="760" HorizontalAlignment="Left"
+                                       Visibility="{Binding ExplainerVisible, Converter={StaticResource BoolVis}}"
+                                       AutomationProperties.AutomationId="MomentumExplainerText"/>
                         </StackPanel>
-                    </inf:AdaptiveColumns>
-                    <!-- Item 26: the whole record in one line, and the best week
-                         in another. Both are empty, and so hidden, until there
-                         is a sprint to count. -->
-                    <TextBlock Text="{Binding AllTimeText}" Style="{StaticResource Body}"
-                               Margin="0,16,0,0"
-                               Typography.NumeralAlignment="Tabular"
-                               Visibility="{Binding AllTimeText, Converter={StaticResource NonEmptyVis}}"
-                               AutomationProperties.AutomationId="AllTimeText"/>
-                    <TextBlock Text="{Binding BestWeekText}" Style="{StaticResource Caption}"
-                               Margin="0,2,0,0"
-                               Typography.NumeralAlignment="Tabular"
-                               Visibility="{Binding BestWeekText, Converter={StaticResource NonEmptyVis}}"
-                               AutomationProperties.AutomationId="BestWeekText"/>
-
-                    <!-- The rule, opened in place under the summary. One TextBlock,
-                         not an ItemsControl: no AutomationId sits on an
-                         ItemsControl on this page. -->
-                    <TextBlock Text="{Binding MomentumExplanationText}" Style="{StaticResource Body}"
-                               Margin="0,16,0,0" MaxWidth="760" HorizontalAlignment="Left"
-                               Visibility="{Binding ExplainerVisible, Converter={StaticResource BoolVis}}"
-                               AutomationProperties.AutomationId="MomentumExplainerText"/>
-                </StackPanel>
-            </Border>
+                </Border>
+            </inf:AdaptiveColumns>
 
             <!-- =============================================== every sprint -->
             <Border Style="{StaticResource Card}" Padding="20,16,20,8" Margin="0,16,0,0">

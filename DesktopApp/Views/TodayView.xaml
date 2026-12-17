@@ -360,22 +360,23 @@
                              The label follows the shield and the grace period (F2). -->
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
                                     Visibility="{Binding EndButtonVisible, Converter={StaticResource BoolVis}}">
-                            <ToggleButton Style="{StaticResource Disclosure}" Content="Details"
-                                          IsChecked="{Binding SprintDetailsOpen}"
-                                          AutomationProperties.AutomationId="SprintDetailsToggle"
-                                          AutomationProperties.Name="Sprint details"/>
-                            <Button Style="{StaticResource BtnGhost}" Content="{Binding EndButtonLabel}"
+                            <Button Style="{StaticResource BtnGhost}"
+                                    Content="{x:Static models:MiniTimerCopy.OpenLabel}"
+                                    Command="{Binding ShowMiniTimerCommand}"
+                                    AutomationProperties.AutomationId="MiniTimerButton"
+                                    AutomationProperties.Name="{x:Static models:MiniTimerCopy.OpenLabel}"/>
+                            <Button Style="{StaticResource BtnQuiet}" Content="{Binding EndButtonLabel}"
                                     Command="{Binding StopCommand}" Margin="12,0,0,0"
                                     AutomationProperties.AutomationId="StopSprintButton"
                                     AutomationProperties.Name="{Binding EndButtonLabel}"/>
-                            <!-- Overhaul item 23: the small always-on-top countdown.
-                                 Quiet, so the row still has no Primary. -->
-                            <Button Style="{StaticResource BtnQuiet}"
-                                    Content="{x:Static models:MiniTimerCopy.OpenLabel}"
-                                    Command="{Binding ShowMiniTimerCommand}" Margin="4,0,0,0"
-                                    AutomationProperties.AutomationId="MiniTimerButton"
-                                    AutomationProperties.Name="{x:Static models:MiniTimerCopy.OpenLabel}"/>
                         </StackPanel>
+                        <ToggleButton Style="{StaticResource Disclosure}" Content="Details"
+                                      HorizontalAlignment="Center" Margin="0,6,0,0"
+                                      Background="Transparent" BorderThickness="0" Foreground="{DynamicResource InkDim}"
+                                      Visibility="{Binding EndButtonVisible, Converter={StaticResource BoolVis}}"
+                                      IsChecked="{Binding SprintDetailsOpen}"
+                                      AutomationProperties.AutomationId="SprintDetailsToggle"
+                                      AutomationProperties.Name="Sprint details"/>
 
                         <!-- Details, in place (Part A: a disclosure shows more where it is). -->
                         <StackPanel Margin="0,16,0,0"
@@ -507,7 +508,7 @@
                                    Visibility="{Binding SummaryStoppedVisible, Converter={StaticResource BoolVis}}"
                                    AutomationProperties.AutomationId="SummaryStoppedList"/>
 
-                        <UniformGrid Columns="3" Margin="0,24,0,12">
+                        <UniformGrid x:Name="SummaryStats" Columns="3" Margin="0,24,0,12">
                             <StackPanel>
                                 <TextBlock Text="{Binding SummaryChange}" Style="{StaticResource H2}" HorizontalAlignment="Center"/>
                                 <TextBlock Text="Momentum" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
@@ -540,7 +541,7 @@
                             </StackPanel>
                         </StackPanel>
 
-                        <!-- journal prompt (F13): "You planned: …. What moved?" and the note, the view's Primary. -->
+                        <!-- journal prompt (F13): "You planned: …. What moved?" and the optional note. -->
                         <TextBlock TextAlignment="Center" Text="{Binding JournalPromptTitle}" Style="{StaticResource Body}"
                                    Margin="0,20,0,8" TextWrapping="Wrap"
                                    AutomationProperties.AutomationId="JournalPromptTitle"/>
@@ -555,7 +556,7 @@
                                      AutomationProperties.AutomationId="JournalInput"
                                      AutomationProperties.HelpText="What got done?"
                                      AutomationProperties.Name="Session journal"/>
-                            <Button Grid.Column="2" Style="{StaticResource BtnPrimary}" Content="Save note"
+                            <Button Grid.Column="2" Style="{StaticResource BtnGhost}" Content="Save note"
                                     Command="{Binding SaveJournalCommand}" Padding="22,0"
                                     AutomationProperties.AutomationId="SaveJournalButton"
                                     AutomationProperties.Name="Save note"/>
@@ -620,11 +621,11 @@
                                        AutomationProperties.AutomationId="BreakPanelText"/>
                         </StackPanel>
                         <WrapPanel x:Name="BreakButtons" Grid.Column="1" VerticalAlignment="Center">
-                            <Button Style="{StaticResource BtnGhost}" Content="Start break"
+                            <Button x:Name="StartBreakButton" Content="{Binding StartBreakLabel}"
                                     Command="{Binding StartBreakCommand}" Margin="0,4,12,4"
                                     Visibility="{Binding StartBreakVisible, Converter={StaticResource BoolVis}}"
                                     AutomationProperties.AutomationId="StartBreakButton"
-                                    AutomationProperties.Name="Start break"/>
+                                    AutomationProperties.Name="{Binding StartBreakLabel}"/>
                             <Button Style="{StaticResource BtnGhost}" Content="Start next sprint"
                                     Command="{Binding StartNextSprintCommand}" Margin="0,4,12,4"
                                     AutomationProperties.AutomationId="StartNextSprintButton"
