@@ -72,14 +72,14 @@
                             Visibility="{Binding BuyVisible, Converter={StaticResource BoolVis}}">
                         <TextBlock Style="{StaticResource IconSmall}" Text="{StaticResource IconChevronRight}"/>
                     </Button>
-                    <StackPanel Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center"
-                                IsHitTestVisible="False">
+                    <DockPanel Margin="10,0,32,0" VerticalAlignment="Center" IsHitTestVisible="False">
                         <Ellipse Width="6" Height="6" VerticalAlignment="Center"
                                  Fill="{Binding TierBadgeDotKey, Converter={StaticResource ResourceKeyToBrush}}"
                                  AutomationProperties.AutomationId="TierBadgeDot" Margin="0,0,8,0"/>
                         <TextBlock Text="{Binding TierBadge}" Style="{StaticResource Caption}"
+                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                    AutomationProperties.AutomationId="TierBadge" Foreground="{DynamicResource InkDim}"/>
-                    </StackPanel>
+                    </DockPanel>
                 </Grid>
 
                 <!-- tabs -->
@@ -223,7 +223,8 @@
                             <Viewbox Width="22" Height="22" Margin="0,0,10,0" Visibility="{Binding Today.GoalVisible, Converter={StaticResource BoolVis}}">
                                 <Grid Width="222" Height="222">
                                     <Ellipse Stroke="{DynamicResource Track}" StrokeThickness="16"/>
-                                    <Path Data="{Binding Today.GoalFraction, Converter={StaticResource ProgressArc}}" Stroke="{DynamicResource Primary}"
+                                    <Path Data="{Binding Today.GoalFraction, Converter={StaticResource ProgressArc}}"
+                                          Visibility="{Binding Today.GoalFraction, Converter={StaticResource PositiveVis}}" Stroke="{DynamicResource Primary}"
                                           StrokeThickness="16" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                                 </Grid>
                             </Viewbox>

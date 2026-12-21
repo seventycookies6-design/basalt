@@ -1035,6 +1035,11 @@ class TestRedesignControls430:
         assert '<RotateTransform Angle="180"/>' in block
         assert "FocusVisual" in block
 
+    def test_borderless_disclosures_hide_both_raised_edges(self):
+        flat = self.style("Disclosure").partition('<Trigger Property="BorderThickness" Value="0">')[2]
+        for edge in ("lit", "under"):
+            assert f'TargetName="{edge}" Property="Visibility" Value="Collapsed"' in flat.partition("</Trigger>")[0]
+
     def test_the_field_keeps_its_hint_and_shows_focus_on_its_bottom_line(self):
         block = self.style("Field")
         assert "{DynamicResource Well}" in block and "{DynamicResource WellLine}" in block
@@ -1075,6 +1080,16 @@ class TestTodayRedesign431:
     def member(self, code, signature):
         start = code.index(signature)
         return code[start:start + 900]
+
+    @pytest.mark.parametrize("view,source", [
+        ("MainWindow.xaml", "Today.GoalFraction"),
+        ("Views/SoftOverlayWindow.xaml", "RingRemaining"),
+    ])
+    def test_empty_progress_rings_hide_the_round_cap(self, view, source):
+        path = next(tag for tag in re.findall(r"<Path\b[^>]+>", self.read(view))
+                    if "ProgressArc" in tag and source in tag)
+        binding = re.search(r'Data="([^"]+)"', path).group(1)
+        assert f'Visibility="{binding.replace("ProgressArc", "PositiveVis")}"' in path
 
     # ---- Buy steps out of the way while a sprint runs
 

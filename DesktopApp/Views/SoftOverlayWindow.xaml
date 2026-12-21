@@ -114,6 +114,7 @@
                                 <Grid Width="222" Height="222">
                                     <Ellipse Stroke="{DynamicResource Track}" StrokeThickness="20"/>
                                     <Path Data="{Binding RingRemaining, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource ProgressArc}}"
+                                          Visibility="{Binding RingRemaining, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource PositiveVis}}"
                                           Stroke="{DynamicResource Primary}" StrokeThickness="20" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                                 </Grid>
                             </Viewbox>

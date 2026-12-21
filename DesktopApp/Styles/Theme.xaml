@@ -1481,6 +1481,10 @@
                                 CornerRadius="{StaticResource RadiusCard}" Margin="-4" Opacity="0" IsHitTestVisible="False"/>
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="BorderThickness" Value="0">
+                            <Setter TargetName="lit" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="under" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="chevron" Property="RenderTransform">
                                 <Setter.Value>
