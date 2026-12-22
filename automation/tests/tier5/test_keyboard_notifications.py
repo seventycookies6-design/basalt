@@ -444,7 +444,7 @@ class TestTheWarningDoesNotDependOnANotification:
     def test_the_countdown_is_the_policys_not_the_windows(self):
         code = self.read("Views", "NoticeBandWindow.xaml.cs")
         tick = code.split("private void OnTick()")[1].split("\n    }")[0]
-        assert "NoticeBandPolicy.Countdown(left, _appRunning, _enforcing?.Invoke() != false)" in tick
+        assert "NoticeBandPolicy.Countdown(left, _stillClosing?.Invoke(shown.AppName) != false, _enforcing?.Invoke() != false)" in tick
         assert "Environment.TickCount64" in tick, "the monotonic clock: a wall-clock change cannot stretch it"
         assert "DateTime.Now" not in code and "DateTime.UtcNow" not in code
 
