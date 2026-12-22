@@ -1,11 +1,20 @@
-//! Basalt for Linux.
+//! Basalt for Linux and Windows. The files under `windows/` stand in for the
+//! ones of the same name here.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg_attr(windows, path = "windows/catalog.rs")]
 mod catalog;
 mod engine;
 mod icons;
 mod kit;
+#[cfg(not(windows))]
+mod launcher_icons;
+#[cfg_attr(windows, path = "windows/notify.rs")]
 mod notify;
+#[cfg_attr(windows, path = "windows/processes.rs")]
 mod processes;
+#[cfg_attr(windows, path = "windows/system.rs")]
+mod system;
 mod theme;
 mod ui;
 
@@ -15,15 +24,12 @@ use std::process::ExitCode;
 
 use basalt_core::store::{LoadError, Store};
 use engine::{Engine, Shared};
-use notify::Notifier;
 
 fn main() -> ExitCode {
     match start() {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            // Started from a launcher there is no terminal to read this in.
-            notify::Desktop::default().show("start", "Basalt", &message, false);
-            eprintln!("{message}");
+            system::could_not_start(&message);
             ExitCode::FAILURE
         }
     }
@@ -104,17 +110,8 @@ fn args() -> Result<Args, String> {
             _ => return Err(format!("Basalt doesn't know {}.", a.to_string_lossy())),
         }
     }
-    let set = |name| {
-        std::env::var_os(name)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
     let dir = dir
-        .or_else(|| {
-            set("XDG_DATA_HOME")
-                .or_else(|| set("HOME").map(|h| h.join(".local/share")))
-                .map(|d| d.join("basalt"))
-        })
+        .or_else(system::data_dir)
         .ok_or("Basalt couldn't find your home folder.")?;
     Ok(Args { dir, minimized })
 }

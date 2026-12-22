@@ -17,18 +17,29 @@ use basalt_core::sprint::{self, Outcome, StartError};
 use basalt_core::store::{Loaded, Store};
 use basalt_core::text;
 use chrono::{DateTime, Duration, Local, NaiveDateTime, Timelike, Utc};
-use rustix::time::{ClockId, clock_gettime};
 
-use crate::notify::Notifier;
 use crate::processes;
+pub use crate::system::mono_ms;
 
 const HEARTBEAT_SECONDS: i64 = 30;
 const TOAST_SECONDS: i64 = 4;
 
-/// Milliseconds since the computer started, time asleep included.
-pub fn mono_ms() -> i64 {
-    let t = clock_gettime(ClockId::Boottime);
-    t.tv_sec * 1000 + t.tv_nsec / 1_000_000
+/// Shows notifications. `false` means nobody saw it.
+pub trait Notifier: Send {
+    fn show(&mut self, about: &str, title: &str, body: &str, urgent: bool) -> bool;
+
+    /// Whether notifications are being held back, as far as the system says.
+    fn paused(&mut self) -> bool {
+        false
+    }
+}
+
+fn new_watch() -> Watch {
+    if cfg!(windows) {
+        Watch::that_ends_apps()
+    } else {
+        Watch::default()
+    }
 }
 
 fn now_local() -> NaiveDateTime {
@@ -177,7 +188,7 @@ impl Engine {
             settings,
             clock: None,
             break_clock: None,
-            watch: Watch::default(),
+            watch: new_watch(),
             enforcing: None,
             end_panel: None,
             quit_after: false,
@@ -1134,7 +1145,7 @@ impl Engine {
 
     fn stop_enforcing(&mut self) {
         self.clock = None;
-        self.watch = Watch::default();
+        self.watch = new_watch();
         self.enforcing = None;
         self.end_panel = None;
         self.resumed = false;
@@ -1221,7 +1232,7 @@ impl Engine {
         let shield = self.shield_up();
         if shield.map(Shield::closes_apps) != self.enforcing.map(Shield::closes_apps) {
             // Soft turning into Firm at bedtime must warn from the start.
-            self.watch = Watch::default();
+            self.watch = new_watch();
         }
         self.enforcing = shield;
         let Some(shield) = shield else {
@@ -1230,7 +1241,7 @@ impl Engine {
         // Nobody would see a warning, so nothing is on its way to closing. When
         // notifications come back, open apps are warned from the start.
         if self.paused && shield.closes_apps() {
-            self.watch = Watch::default();
+            self.watch = new_watch();
             return Vec::new();
         }
         self.watch
@@ -1240,6 +1251,7 @@ impl Engine {
                 let (Event::Notice(i)
                 | Event::Warning(i)
                 | Event::Close(i, _)
+                | Event::End(i, _)
                 | Event::Closed(i)
                 | Event::StillOpen(i)) = event;
                 (apps[i].clone(), event)
@@ -1358,7 +1370,7 @@ impl Shared {
                         ));
                     }
                 }
-                Event::Close(_, processes) => {
+                Event::Close(_, ref processes) | Event::End(_, ref processes) => {
                     // The sprint may have ended since the sweep.
                     let e = self.lock();
                     let wanted = e.shield_up().is_some_and(Shield::closes_apps)
@@ -1368,8 +1380,10 @@ impl Shared {
                             .iter()
                             .any(|a| !a.off && a.key() == key);
                     if wanted {
-                        for p in &processes {
-                            processes::ask_to_close(p);
+                        if matches!(event, Event::End(..)) {
+                            processes::end(processes);
+                        } else {
+                            processes::ask_to_close(processes);
                         }
                     }
                 }

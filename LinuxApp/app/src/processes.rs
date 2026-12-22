@@ -123,10 +123,20 @@ fn snap_name(exe: &Path) -> Option<String> {
     )
 }
 
-/// Asks one process to close (SIGTERM). Never SIGKILL. The pidfd and the start
+/// Asks processes to close (SIGTERM).
+pub fn ask_to_close(processes: &[Process]) {
+    for p in processes {
+        ask(p);
+    }
+}
+
+/// Nothing is ever forced here: see CLAUDE.md. The rules never ask for it.
+pub fn end(_: &[Process]) {}
+
+/// Never SIGKILL. The pidfd and the start
 /// time make sure it is the process that was identified, not a later one that
 /// was given the same number.
-pub fn ask_to_close(process: &Process) -> bool {
+fn ask(process: &Process) -> bool {
     if process.pid <= 1 {
         return false;
     }
@@ -161,10 +171,10 @@ mod tests {
             start_time: found.start_time + 1,
             ..found.clone()
         };
-        assert!(!ask_to_close(&reused));
+        assert!(!ask(&reused));
         assert!(child.try_wait().unwrap().is_none());
 
-        assert!(ask_to_close(&found));
+        assert!(ask(&found));
         assert!(!child.wait().unwrap().success());
     }
 

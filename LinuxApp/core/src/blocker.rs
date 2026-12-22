@@ -240,6 +240,55 @@ const PROTECTED: &[&str] = &[
     "wineserver",
     "wine-preloader",
     "wine64-preloader",
+    // Windows. Everything on `AppBlockerService.CriticalProcesses` is here or
+    // above; a test holds the two together.
+    "flowshield",
+    "system",
+    "registry",
+    "idle",
+    "smss",
+    "csrss",
+    "wininit",
+    "winlogon",
+    "logonui",
+    "lockapp",
+    "services",
+    "lsass",
+    "svchost",
+    "dwm",
+    "explorer",
+    "fontdrvhost",
+    "sihost",
+    "taskhostw",
+    "dllhost",
+    "ctfmon",
+    "textinputhost",
+    "runtimebroker",
+    "shellexperiencehost",
+    "startmenuexperiencehost",
+    "searchhost",
+    "audiodg",
+    "applicationframehost",
+    "taskmgr",
+    "mmc",
+    "regedit",
+    "msiexec",
+    "msmpeng",
+    "securityhealthsystray",
+    "narrator",
+    "nvda",
+    "magnify",
+    "osk",
+    "conhost",
+    "openconsole",
+    "windowsterminal",
+    "cmd",
+    "powershell",
+    "pwsh",
+    "wsl",
+    "wslhost",
+    "msbuild",
+    "devenv",
 ];
 
 const PROTECTED_IDS: &[&str] = &[
@@ -261,7 +310,7 @@ const PROTECTED_IDS: &[&str] = &[
 /// Programs that run other programs. Seen as themselves they say nothing about
 /// which app is running, so they are never matched.
 const INTERPRETERS: &[&str] = &[
-    "python", "pypy", "perl", "ruby", "gjs", "node", "bash", "sh", "dash",
+    "python", "pythonw", "pypy", "perl", "ruby", "gjs", "node", "bash", "sh", "dash",
 ];
 
 pub fn is_interpreter(program: &str) -> bool {
@@ -336,8 +385,16 @@ pub fn roots(open: &[Process]) -> Vec<Process> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
     Noticed,
-    Warned { at: i64 },
-    Asked { at: i64 },
+    Warned {
+        at: i64,
+    },
+    Asked {
+        at: i64,
+    },
+    /// Windows only: it ignored the request, so it was ended.
+    Ended {
+        at: i64,
+    },
     LeftOpen,
 }
 
@@ -388,8 +445,10 @@ pub enum Event {
     Warning(usize),
     /// Ask these processes to close.
     Close(usize, Vec<Process>),
+    /// End these processes. Only from a `Watch` that ends apps.
+    End(usize, Vec<Process>),
     Closed(usize),
-    /// It was asked and is still open. It is not forced.
+    /// It is still open after everything Basalt does about it.
     StillOpen(usize),
 }
 
@@ -397,9 +456,20 @@ pub enum Event {
 #[derive(Debug, Default)]
 pub struct Watch {
     stages: HashMap<String, (String, Stage)>,
+    ends_apps: bool,
 }
 
 impl Watch {
+    /// For Windows, where the close request goes to an app's windows. Any of
+    /// its processes may own them, so all are asked. An app that ignores the
+    /// request or hides in the tray, as many do, is then ended.
+    pub fn that_ends_apps() -> Self {
+        Self {
+            ends_apps: true,
+            ..Self::default()
+        }
+    }
+
     /// Seconds left on the warnings that are up, by app name.
     pub fn warnings(&self, now: i64) -> Vec<(String, i64)> {
         let mut list: Vec<_> = self
@@ -442,7 +512,8 @@ impl Watch {
                 .unwrap_or_default();
             if ours.is_empty() {
                 // Only an app Basalt asked to close was closed by Basalt.
-                if stage.is_some_and(|s| matches!(s.step, Step::Asked { .. })) {
+                if stage.is_some_and(|s| matches!(s.step, Step::Asked { .. } | Step::Ended { .. }))
+                {
                     events.push(Event::Closed(i));
                 }
                 stage = None;
@@ -461,10 +532,15 @@ impl Watch {
             });
             match stage.step {
                 Step::Warned { at } if now - at >= GRACE_SECONDS => {
-                    events.push(Event::Close(i, roots(&ours)));
+                    let asked = if self.ends_apps { ours } else { roots(&ours) };
+                    events.push(Event::Close(i, asked));
                     stage.step = Step::Asked { at: now };
                 }
-                Step::Asked { at } if now - at >= CLOSE_SECONDS => {
+                Step::Asked { at } if self.ends_apps && now - at >= CLOSE_SECONDS => {
+                    events.push(Event::End(i, ours));
+                    stage.step = Step::Ended { at: now };
+                }
+                Step::Asked { at } | Step::Ended { at } if now - at >= CLOSE_SECONDS => {
                     events.push(Event::StillOpen(i));
                     stage.step = Step::LeftOpen;
                 }
@@ -599,6 +675,45 @@ mod tests {
         );
         for t in 21..200 {
             assert!(w.sweep(t, Shield::Sealed, &apps, &open).is_empty());
+        }
+    }
+
+    #[test]
+    fn on_windows_an_app_that_ignores_the_request_is_ended_then_reported() {
+        let helper = Process {
+            parent: 9,
+            ..process(10, "steam")
+        };
+        let (mut w, apps) = (Watch::that_ends_apps(), [app("Steam", "steam")]);
+        let open = [process(9, "steam"), helper];
+        assert_eq!(w.sweep(0, Shield::Firm, &apps, &open), [Event::Warning(0)]);
+        assert!(w.sweep(9, Shield::Firm, &apps, &open).is_empty());
+        let (close, end) = (Event::Close(0, open.to_vec()), Event::End(0, open.to_vec()));
+        assert_eq!(w.sweep(10, Shield::Firm, &apps, &open), [close]);
+        assert!(w.sweep(19, Shield::Firm, &apps, &open).is_empty());
+        assert_eq!(w.sweep(20, Shield::Firm, &apps, &open), [end]);
+        assert_eq!(
+            w.sweep(30, Shield::Firm, &apps, &open),
+            [Event::StillOpen(0)]
+        );
+        for t in 31..200 {
+            assert!(w.sweep(t, Shield::Firm, &apps, &open).is_empty());
+        }
+    }
+
+    #[test]
+    fn everything_the_windows_app_never_closes_is_protected() {
+        let source = include_str!("../../../DesktopApp/Services/AppBlockerService.cs");
+        let list = source.split_once("CriticalProcesses = new").unwrap().1;
+        let list = list.split_once("};").unwrap().0;
+        let names: Vec<_> = list
+            .lines()
+            .filter_map(|l| l.split("//").next())
+            .flat_map(|l| l.split('"').skip(1).step_by(2))
+            .collect();
+        assert!(names.len() > 30);
+        for name in names {
+            assert!(is_protected(name), "{name}");
         }
     }
 

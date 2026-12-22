@@ -3,15 +3,7 @@ use std::collections::HashMap;
 use notify_rust::{Notification, Urgency};
 use zbus::{Connection, Proxy, block_on};
 
-/// Desktop notifications. `false` means nobody saw it.
-pub trait Notifier: Send {
-    fn show(&mut self, about: &str, title: &str, body: &str, urgent: bool) -> bool;
-
-    /// Whether notifications are being held back, as far as the desktop says.
-    fn paused(&mut self) -> bool {
-        false
-    }
-}
+use crate::engine::Notifier;
 
 /// One notification per app, replaced as things change rather than piled up.
 #[derive(Default)]

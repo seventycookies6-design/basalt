@@ -387,7 +387,7 @@ impl App {
         if shield == Shield::Sealed {
             ui.add_space(10.0);
             kit::text(ui, T::Caption, end::sealed_cost(e.ended_early_recently()));
-            if !super::settings::autostart_on() {
+            if !crate::system::autostart_on() {
                 ui.add_space(10.0);
                 let note = "If Basalt closes, a Sealed sprint picks up again when it reopens. \
                             After a reboot that only happens by itself if Basalt starts when you \

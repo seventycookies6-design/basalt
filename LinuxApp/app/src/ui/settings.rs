@@ -12,6 +12,7 @@ use egui::{Margin, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 use super::{Action, App, Question, overlays};
 use crate::engine::Engine;
 use crate::kit::{self, T, glyph};
+use crate::system;
 use crate::theme::{self, Palette, regular, semibold};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -72,70 +73,10 @@ impl Default for State {
     }
 }
 
-// ---- starting at sign-in ----
-
-fn autostart_file() -> Option<PathBuf> {
-    let set = |n| {
-        std::env::var_os(n)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
-    let config = set("XDG_CONFIG_HOME").or_else(|| set("HOME").map(|h| h.join(".config")))?;
-    Some(config.join("autostart/basalt.desktop"))
-}
-
-pub fn autostart_on() -> bool {
-    autostart_file().is_some_and(|f| f.is_file())
-}
-
-pub fn set_autostart(on: bool) -> std::io::Result<()> {
-    let Some(file) = autostart_file() else {
-        return Ok(());
-    };
-    if !on {
-        return std::fs::remove_file(file);
-    }
-    let exe = std::env::current_exe()?;
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let exe = exe
-        .display()
-        .to_string()
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"");
-    std::fs::write(
-        file,
-        format!(
-            "[Desktop Entry]\nType=Application\nName=Basalt\nExec=\"{exe}\" --minimized\n\
-             Icon=basalt\n"
-        ),
-    )
-}
-
-/// The person's Documents folder, or their home.
-fn documents() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from)?;
-    let config = std::env::var_os("XDG_CONFIG_HOME").map_or(home.join(".config"), PathBuf::from);
-    let named = std::fs::read_to_string(config.join("user-dirs.dirs"))
-        .ok()
-        .and_then(|t| {
-            let line = t
-                .lines()
-                .find_map(|l| l.strip_prefix("XDG_DOCUMENTS_DIR="))?;
-            Some(PathBuf::from(
-                line.trim_matches('"').replace("$HOME", home.to_str()?),
-            ))
-        });
-    let named = named.unwrap_or_else(|| home.join("Documents"));
-    Some(if named.is_dir() { named } else { home })
-}
-
 /// Saves under this name in Documents. A file already there is never replaced.
 fn save(name: &str, extension: &str, contents: &str) -> std::io::Result<PathBuf> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let dir = documents().ok_or(std::io::ErrorKind::NotFound)?;
+    let dir = system::documents().ok_or(std::io::ErrorKind::NotFound)?;
     let mut n = 1;
     loop {
         let suffix = if n == 1 {
@@ -144,11 +85,10 @@ fn save(name: &str, extension: &str, contents: &str) -> std::io::Result<PathBuf>
             format!(" ({n})")
         };
         let path = dir.join(format!("{name}{suffix}.{extension}"));
-        let new = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path);
+        let mut options = std::fs::OpenOptions::new();
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let new = options.write(true).create_new(true).open(&path);
         match new {
             Ok(mut f) => {
                 f.write_all(contents.as_bytes())?;
@@ -451,10 +391,12 @@ impl App {
     fn app_group(&mut self, ui: &mut Ui, e: &mut Engine) {
         card(ui, "Preferences", |ui| {
             ui.add_space(8.0);
-            let on = autostart_on();
+            let on = system::autostart_on();
             let note =
                 "Opens minimized, so schedules, sleep blocking and a sprint survive a restart.";
-            if setting(ui, on, "Start when you sign in", note) && set_autostart(!on).is_err() {
+            if setting(ui, on, "Start when you sign in", note)
+                && system::set_autostart(!on).is_err()
+            {
                 e.toast("Basalt couldn't change that. Check the autostart folder in ~/.config.");
             }
             divider(ui);
@@ -475,7 +417,11 @@ impl App {
             }
         });
         card(ui, "Appearance", |ui| {
-            let line = "System follows your desktop's light or dark setting, and changes with it.";
+            let line = if cfg!(windows) {
+                "System follows the light or dark setting in Windows, and changes with it."
+            } else {
+                "System follows your desktop's light or dark setting, and changes with it."
+            };
             kit::text(ui, T::Caption, line);
             ui.add_space(16.0);
             let themes = [Theme::System, Theme::Dark, Theme::Light];
@@ -666,7 +612,7 @@ impl App {
             kit::text(
                 ui,
                 T::LabelBold,
-                format!("Version {version}, Linux preview"),
+                format!("Version {version}, {}", system::PREVIEW),
             );
             ui.add_space(8.0);
             kit::text(

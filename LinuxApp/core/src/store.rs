@@ -1,8 +1,9 @@
 //! The settings file. A save replaces the file in one step and keeps the one
 //! before it; a damaged file is set aside, never overwritten.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
@@ -33,10 +34,11 @@ pub struct Store {
 
 impl Store {
     pub fn open(dir: &Path) -> io::Result<Self> {
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)?;
+        // Windows already keeps other people out of a profile folder.
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        builder.mode(0o700);
+        builder.recursive(true).create(dir)?;
         Ok(Self {
             dir: dir.to_owned(),
         })
@@ -129,19 +131,20 @@ impl Store {
             self.keep_a_copy()?;
         }
         let new = self.dir.join("settings.json.new");
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&new)?;
+        let mut options = OpenOptions::new();
+        #[cfg(unix)]
+        options.mode(0o600);
+        let mut file = options.write(true).create(true).truncate(true).open(&new)?;
         file.write_all(&serde_json::to_vec_pretty(settings)?)?;
         file.sync_all()?;
         if self.file().exists() {
             fs::rename(self.file(), self.backup())?;
         }
         fs::rename(&new, self.file())?;
-        File::open(&self.dir)?.sync_all()
+        // Windows has no way to flush a folder.
+        #[cfg(unix)]
+        fs::File::open(&self.dir)?.sync_all()?;
+        Ok(())
     }
 
     /// Removes every file Basalt keeps here, and nothing else.
@@ -189,7 +192,6 @@ fn read(path: &Path) -> Result<Read, LoadError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     fn store(name: &str) -> Store {
         let dir = std::env::temp_dir().join(format!("basalt-test-{}-{name}", std::process::id()));
@@ -210,10 +212,12 @@ mod tests {
         assert_eq!(s.load().unwrap().1, Loaded::Fresh);
         s.save(&with_momentum(12.5)).unwrap();
         assert_eq!(s.load().unwrap(), (with_momentum(12.5), Loaded::Ok));
-        assert_eq!(
-            fs::metadata(s.file()).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(s.file()).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
         fs::remove_dir_all(s.dir()).unwrap();
     }
 

@@ -1,11 +1,11 @@
-name: Linux
+name: Rust app
 
 on:
   pull_request:
-    paths: ['LinuxApp/**', 'design/tokens.json', '.github/workflows/linux.yml']
+    paths: ['LinuxApp/**', 'design/tokens.json', 'DesktopApp/Data/app_suggestions.json', 'DesktopApp/Services/AppBlockerService.cs', '.github/workflows/linux.yml']
   push:
     branches: [main]
-    paths: ['LinuxApp/**', 'design/tokens.json', '.github/workflows/linux.yml']
+    paths: ['LinuxApp/**', 'design/tokens.json', 'DesktopApp/Data/app_suggestions.json', 'DesktopApp/Services/AppBlockerService.cs', '.github/workflows/linux.yml']
   workflow_dispatch:
 
 concurrency:
@@ -40,3 +40,18 @@ jobs:
           name: basalt-linux
           path: LinuxApp/basalt-linux.tar.gz
           if-no-files-found: error
+
+  # The same app on Windows. Nothing is uploaded: it isn't for customers yet.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: LinuxApp
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+        shell: bash
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked --release

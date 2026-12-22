@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use basalt_core::blocker::{BlockedApp, is_interpreter, is_protected};
 
+pub use crate::launcher_icons::icon;
+
 pub struct Listed {
     pub app: BlockedApp,
     /// Its launcher is a shell script and the program it starts wasn't found,
@@ -70,6 +72,13 @@ pub fn installed() -> Vec<Listed> {
         }
     }
     apps.into_values().collect()
+}
+
+pub const NO_WEBSITES: &str = "Websites can't be blocked on Linux.";
+
+/// The program named by what someone typed, which can be a path.
+pub fn program_name(typed: &str) -> String {
+    typed.rsplit('/').next().unwrap_or_default().to_owned()
 }
 
 /// An app from the name of its program, if there is such a program: running

@@ -14,6 +14,7 @@ use super::{Action, App, Question};
 use crate::catalog::{self, Listed};
 use crate::engine::Engine;
 use crate::kit::{self, T, glyph};
+use crate::system;
 use crate::theme::{Palette, regular, semibold};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Debug)]
@@ -1219,7 +1220,8 @@ fn block(e: &mut Engine, l: &Profile, app: &BlockedApp) {
 
 fn by_name(typed: &str) -> Result<BlockedApp, String> {
     let typed = typed.trim();
-    let program = typed.rsplit('/').next().unwrap_or_default();
+    let program = catalog::program_name(typed);
+    let program = program.as_str();
     if program.is_empty() {
         return Err("Type a program's name first, such as steam.".into());
     }
@@ -1231,15 +1233,16 @@ fn by_name(typed: &str) -> Result<BlockedApp, String> {
     catalog::by_name(program).ok_or_else(|| {
         format!(
             "Basalt can't find a program called “{program}”. Open the app first, then add it. \
-             Websites can't be blocked on Linux."
+             {}",
+            catalog::NO_WEBSITES
         )
     })
 }
 
 fn protected_line(name: &str) -> String {
     format!(
-        "Basalt never closes your desktop, system processes, terminals or common developer tools, \
-         and “{name}” is one of them."
+        "Basalt never closes {}, and “{name}” is one of them.",
+        system::PROTECTED
     )
 }
 

@@ -24,6 +24,10 @@ impl Shield {
     pub fn promise(self) -> &'static str {
         match self {
             Shield::Soft => "Notes distractions and nudges you.",
+            Shield::Firm if cfg!(windows) => "Warns you, then closes blocked apps.",
+            Shield::Sealed if cfg!(windows) => {
+                "Closes blocked apps and locks the list until the sprint ends."
+            }
             Shield::Firm => "Warns you, then asks blocked apps to close.",
             Shield::Sealed => {
                 "Asks blocked apps to close, and locks the list until the sprint ends."

@@ -18,9 +18,10 @@ use chrono::Local;
 use egui::{Key, Modifiers, Rect, Ui, UiBuilder, ViewportCommand, pos2, vec2};
 
 use crate::catalog::{self, Listed};
+use crate::engine::Notifier;
 use crate::engine::{Engine, Shared, mono_ms};
 use crate::kit::{self, T, glyph};
-use crate::notify::{Desktop, Notifier};
+use crate::notify::Desktop;
 use crate::theme::{self, Palette};
 
 const PAGE_MAX: f32 = 1280.0;
@@ -558,6 +559,4 @@ impl App {
     }
 }
 
-pub fn open_outside(what: &str) {
-    let _ = std::process::Command::new("xdg-open").arg(what).spawn();
-}
+pub use crate::system::open_outside;

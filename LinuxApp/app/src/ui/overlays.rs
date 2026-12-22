@@ -5,10 +5,11 @@ use basalt_core::blocker::BlockedApp;
 use basalt_core::shield::Shield;
 use egui::{Margin, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2};
 
-use super::{App, Page, settings};
+use super::{App, Page};
 use crate::catalog::Listed;
 use crate::engine::Engine;
 use crate::kit::{self, T};
+use crate::system;
 use crate::theme::{Palette, regular, semibold};
 
 pub struct Welcome {
@@ -33,7 +34,7 @@ impl Welcome {
             ticked: often.map(|x| x.app.clone()).collect(),
             shield: Shield::Firm,
             minutes: 25,
-            autostart: settings::autostart_on(),
+            autostart: system::autostart_on(),
             fresh: true,
         }
     }
@@ -79,22 +80,34 @@ pub fn terms(ui: &mut Ui, e: &mut Engine, body: Rect) {
         kit::text(
             ui,
             T::Body,
-            "Basalt closes programs you put on your blocklist. Any unsaved work in them can be \
-             lost. It never closes your desktop, system processes, terminals or common developer \
-             tools.",
+            format!(
+                "Basalt closes programs you put on your blocklist. Any unsaved work in them can \
+                 be lost. It never closes {}.",
+                system::PROTECTED
+            ),
         );
         ui.add_space(16.0);
         kit::text(
             ui,
             T::Body,
-            "You get a warning 10 seconds before. If Basalt can tell that the warning wasn't \
-             shown, it leaves the app open.",
+            if cfg!(windows) {
+                "You get a warning 10 seconds before. An app that is still open 10 seconds after \
+                 it was asked to close is ended. If Basalt can tell that the warning wasn't \
+                 shown, it leaves the app open."
+            } else {
+                "You get a warning 10 seconds before. If Basalt can tell that the warning wasn't \
+                 shown, it leaves the app open."
+            },
         );
         ui.add_space(16.0);
         kit::text(
             ui,
             T::Body,
-            "This is an early preview for Linux, provided as is.",
+            if cfg!(windows) {
+                "This is an early preview of Basalt rewritten for Windows, provided as is."
+            } else {
+                "This is an early preview for Linux, provided as is."
+            },
         );
         ui.add_space(16.0);
         if kit::primary("I understand and agree")
@@ -184,8 +197,8 @@ impl App {
                     }
                     (s.shield, s.sprint_minutes) = (w.shield, w.minutes);
                 });
-                if w.autostart != settings::autostart_on() {
-                    let _ = settings::set_autostart(w.autostart);
+                if w.autostart != system::autostart_on() {
+                    let _ = system::set_autostart(w.autostart);
                 }
                 self.go(Page::Today);
                 self.today.custom = false;
