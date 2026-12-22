@@ -117,6 +117,11 @@ fn keyboard(ui: &Ui) -> bool {
     ui.data(|d| d.get_temp(Id::unique("keyboard")).unwrap_or(false))
 }
 
+/// Shows the ring on what is given focus next, as when a screen opens.
+pub fn show_focus(ui: &Ui) {
+    ui.data_mut(|d| d.insert_temp(Id::unique("keyboard"), true));
+}
+
 /// Call once per frame, before anything is drawn.
 pub fn note_input(ui: &Ui) {
     let (pointer, key) = ui.input(|i| {
@@ -131,7 +136,7 @@ pub fn note_input(ui: &Ui) {
 }
 
 /// The focus ring, and scrolling what Tab reached into view.
-fn focus(ui: &Ui, r: &Response, radius: f32) {
+pub fn focus(ui: &Ui, r: &Response, radius: f32) {
     if r.has_focus() && keyboard(ui) {
         let ring = Stroke::new(2.0, Palette::of(ui).focus);
         ui.painter()
@@ -306,6 +311,7 @@ pub struct Btn<'a> {
     chevron: Option<bool>,
     bare: bool,
     left: bool,
+    lead: f32,
     enabled: bool,
     max: f32,
     name: Option<String>,
@@ -325,6 +331,7 @@ fn btn(label: &str, look: Look) -> Btn<'_> {
         chevron: None,
         bare: false,
         left: false,
+        lead: 0.0,
         enabled: true,
         max: f32::INFINITY,
         name: None,
@@ -426,6 +433,11 @@ impl<'a> Btn<'a> {
         self.left = true;
         self
     }
+    /// Leaves room before the label for the caller to draw in.
+    pub fn lead(mut self, width: f32) -> Self {
+        self.lead = width;
+        self
+    }
     pub fn max(mut self, width: f32) -> Self {
         self.max = width;
         self
@@ -455,7 +467,7 @@ impl<'a> Btn<'a> {
         let icon_box = self.icon.map_or(0.0, |(_, size)| size.max(16.0));
         let glyph_box = if self.glyph.is_some() { 16.0 } else { 0.0 };
         let label = galley(ui, self.label, self.font.clone(), self.max);
-        let lead = icon_box + glyph_box;
+        let lead = icon_box + glyph_box + self.lead;
         let lead_gap = if lead > 0.0 && !self.label.is_empty() {
             8.0
         } else {
@@ -559,7 +571,7 @@ impl<'a> Btn<'a> {
             );
             x += glyph_box;
         }
-        x += lead_gap;
+        x += self.lead + lead_gap;
         let end = x + label.size().x;
         paint.galley(pos2(x, y - label.size().y / 2.0), label, ink);
         if let Some(open) = self.chevron {
@@ -875,12 +887,21 @@ pub struct Nav<'a> {
     pub chosen: bool,
     pub compact: bool,
     pub height: f32,
+    /// Something lies over the page and keeps the Tab key to itself.
+    pub covered: bool,
 }
 
 impl Nav<'_> {
     pub fn show(self, ui: &mut Ui, width: f32) -> bool {
         let p = Palette::of(ui);
-        let (rect, r) = ui.allocate_exact_size(vec2(width, self.height), Sense::click());
+        let (rect, r) = ui.allocate_exact_size(
+            vec2(width, self.height),
+            if self.covered {
+                Sense::CLICK
+            } else {
+                Sense::click()
+            },
+        );
         r.widget_info(|| WidgetInfo::selected(Role::Tab, true, self.chosen, self.label));
         let paint = ui.painter();
         let ink = if self.chosen || r.hovered() {
@@ -974,6 +995,7 @@ pub struct Field<'a> {
     width: f32,
     max: usize,
     select: bool,
+    select_all: bool,
 }
 
 pub fn field<'a>(value: &'a mut String, name: &'a str) -> Field<'a> {
@@ -984,6 +1006,7 @@ pub fn field<'a>(value: &'a mut String, name: &'a str) -> Field<'a> {
         width: f32::INFINITY,
         max: 2000,
         select: false,
+        select_all: false,
     }
 }
 
@@ -1006,8 +1029,15 @@ impl<'a> Field<'a> {
         self
     }
 
+    /// With `grab`: the text is selected, ready to be typed over.
+    pub fn all(mut self) -> Self {
+        self.select_all = true;
+        self
+    }
+
     pub fn show(self, ui: &mut Ui) -> Response {
         let p = Palette::of(ui);
+        let before = self.value.clone();
         let width = self.width.min(ui.available_width());
         let (rect, _) = ui.allocate_exact_size(vec2(width, 40.0), Sense::hover());
         let under = ui.painter().add(Shape::Noop);
@@ -1027,11 +1057,14 @@ impl<'a> Field<'a> {
         let inside = rect.shrink2(vec2(12.0, 10.0));
         let r = ui.new_child(UiBuilder::new().max_rect(inside)).add(edit);
         // Clicking anywhere in the box starts typing.
-        if ui
-            .interact(rect, r.id.with("box"), Sense::click())
-            .clicked()
-            || self.select
-        {
+        if self.select && self.select_all {
+            let mut state = egui::TextEdit::load_state(ui.ctx(), r.id).unwrap_or_default();
+            let end = egui::text::CCursor::new(before.chars().count());
+            let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), end);
+            state.cursor.set_char_range(Some(all));
+            egui::TextEdit::store_state(ui.ctx(), r.id, state);
+        }
+        if ui.interact(rect, r.id.with("box"), Sense::CLICK).clicked() || self.select {
             r.request_focus();
         }
         r.widget_info(|| WidgetInfo::labeled(Role::TextInput, ui.is_enabled(), self.name));
@@ -1316,6 +1349,12 @@ pub fn brand(paint: &Painter, rect: Rect, lit: bool) {
     }
 }
 
+/// A whole circle, centred on its radius as `arc` is. egui draws a circle's
+/// stroke outside it.
+pub fn ring(paint: &Painter, c: Pos2, r: f32, width: f32, color: Color32) {
+    paint.circle_stroke(c, r - width / 2.0, Stroke::new(width, color));
+}
+
 /// Part of a circle, clockwise from the top, with round ends.
 pub fn arc(paint: &Painter, c: Pos2, r: f32, part: f32, width: f32, from: Color32, to: Color32) {
     if part <= 0.0005 {
@@ -1454,15 +1493,48 @@ pub fn split<L, R>(
     .inner
 }
 
+/// Moves a row left, so that a button without a face lines up by its words.
+pub fn outdent<R>(ui: &mut Ui, by: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let mut rect = ui.available_rect_before_wrap();
+    rect.min.x -= by;
+    let layout = Layout::left_to_right(Align::Min);
+    let mut row = ui.new_child(UiBuilder::new().max_rect(rect).layout(layout));
+    let out = add(&mut row);
+    let used = row.min_rect();
+    ui.advance_cursor_after_rect(Rect::from_min_max(
+        pos2(rect.min.x + by, used.top()),
+        used.max,
+    ));
+    out
+}
+
+/// A row at the right edge that still reads, and tabs, from left to right.
+pub fn right_row<R>(
+    ui: &mut Ui,
+    id: impl Hash + std::fmt::Debug,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    placed_row(ui, id, 1.0, add)
+}
+
 /// Centres a row whose width is known only after it has been drawn once.
 pub fn centered_row<R>(
     ui: &mut Ui,
     id: impl Hash + std::fmt::Debug,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> R {
+    placed_row(ui, id, 0.5, add)
+}
+
+fn placed_row<R>(
+    ui: &mut Ui,
+    id: impl Hash + std::fmt::Debug,
+    share: f32,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
     let key = ui.scope_id().with(("row", egui::IdSalt::new(id)));
     let known: Option<f32> = ui.data(|d| d.get_temp(key));
-    let space = known.map_or(0.0, |w| ((ui.available_width() - w) / 2.0).max(0.0));
+    let space = known.map_or(0.0, |w| ((ui.available_width() - w) * share).max(0.0));
     let builder = if known.is_none() {
         UiBuilder::new().invisible()
     } else {

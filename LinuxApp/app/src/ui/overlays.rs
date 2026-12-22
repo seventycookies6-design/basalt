@@ -155,6 +155,7 @@ impl App {
                     let next = kit::primary(label).pad(24.0).show(ui);
                     if std::mem::take(&mut w.fresh) {
                         next.request_focus();
+                        kit::show_focus(ui);
                     }
                     if next.clicked() {
                         go = if last { Go::Finish(true) } else { Go::Next };

@@ -236,6 +236,7 @@ impl App {
                     chosen,
                     compact: false,
                     height: 34.0,
+                    covered: false,
                 };
                 if nav.show(ui, 164.0) {
                     wanted = Some(group);
@@ -612,7 +613,8 @@ impl App {
             ui,
             T::Caption,
             "Basalt keeps a copy of this data from each of the last 7 days you used it, on this \
-             PC only.",
+             PC only. If the file is ever damaged, the newest readable copy is restored and Basalt \
+             tells you.",
         );
         ui.add_space(12.0);
         let open = self.settings.backups;
@@ -843,25 +845,21 @@ fn date_picker(ui: &mut Ui, name: &str, day: &mut NaiveDate, month: &mut Option<
     popup.show(|ui| {
         let first = month.unwrap_or(*day).with_day(1).unwrap_or(*day);
         egui::Frame::new().inner_margin(8).show(ui, |ui| {
-            kit::split(
-                ui,
-                80.0,
-                |ui| {
-                    ui.add_space(7.0);
-                    kit::text(ui, T::LabelBold, first.format("%B %Y").to_string());
-                },
-                |ui| {
-                    let next = kit::icon_button(glyph::RIGHT, "Next month").size(32.0, 32.0);
-                    if next.show(ui).clicked() {
-                        *month = first.checked_add_months(Months::new(1));
-                    }
-                    ui.add_space(4.0);
-                    let last = kit::icon_button(glyph::LEFT, "Previous month").size(32.0, 32.0);
-                    if last.show(ui).clicked() {
-                        *month = first.checked_sub_months(Months::new(1));
-                    }
-                },
-            );
+            ui.horizontal(|ui| {
+                let last = kit::icon_button(glyph::LEFT, "Previous month").size(32.0, 32.0);
+                if last.show(ui).clicked() {
+                    *month = first.checked_sub_months(Months::new(1));
+                }
+                let (title, _) = ui.allocate_exact_size(vec2(188.0, 32.0), Sense::hover());
+                let words = first.format("%B %Y");
+                let center = egui::Align2::CENTER_CENTER;
+                ui.painter()
+                    .text(title.center(), center, words, semibold(13.0), p.text);
+                let next = kit::icon_button(glyph::RIGHT, "Next month").size(32.0, 32.0);
+                if next.show(ui).clicked() {
+                    *month = first.checked_add_months(Months::new(1));
+                }
+            });
             ui.add_space(4.0);
             let start = basalt_core::progress::week_start(first);
             let (grid, id) = ui.allocate_exact_size(vec2(252.0, 24.0 + 6.0 * 36.0), Sense::hover());

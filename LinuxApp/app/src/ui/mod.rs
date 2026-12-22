@@ -220,11 +220,16 @@ impl App {
             self.quit = true;
             ui.send_viewport_cmd(ViewportCommand::Close);
         }
-        if !close || self.quit {
+        if !close {
             return;
         }
-        if self.today.note_typed() {
-            e.close_summary(&self.today.note);
+        let size = size
+            .map(|s| (s.x, s.y))
+            .filter(|_| !big)
+            .or(e.settings().window);
+        if self.quit {
+            e.close_summary(true);
+            return e.change(|s| (s.window, s.maximized) = (size, big));
         }
         let s = e.settings();
         let sprint = s.active_sprint.is_some();
@@ -248,10 +253,7 @@ impl App {
             ui.send_viewport_cmd(ViewportCommand::CancelClose);
             self.go(Page::Today);
         } else {
-            let size = size
-                .map(|s| (s.x, s.y))
-                .filter(|_| !big)
-                .or(e.settings().window);
+            e.close_summary(true);
             e.change(|s| (s.window, s.maximized) = (size, big));
         }
     }
@@ -316,7 +318,7 @@ impl App {
                 (Page::Plans, glyph::PLANS),
                 (Page::History, glyph::HISTORY),
             ] {
-                self.nav(ui, page, icon, compact, width);
+                self.nav(ui, page, icon, compact, width, covered);
             }
             let ready = e.live().is_none() && e.on_break().is_none() && e.summary().is_none();
             if ready && !e.asking() && !covered && !self.today.setup {
@@ -326,11 +328,20 @@ impl App {
         });
         let foot = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 48.0), inner.max);
         ui.scope_builder(UiBuilder::new().max_rect(foot), |ui| {
-            self.nav(ui, Page::Settings, glyph::SETTINGS, compact, width);
+            self.nav(ui, Page::Settings, glyph::SETTINGS, compact, width, covered);
         });
     }
 
-    fn nav(&mut self, ui: &mut Ui, page: Page, icon: &str, compact: bool, width: f32) {
+    #[allow(clippy::too_many_arguments)]
+    fn nav(
+        &mut self,
+        ui: &mut Ui,
+        page: Page,
+        icon: &str,
+        compact: bool,
+        width: f32,
+        covered: bool,
+    ) {
         let chosen = self.page == page;
         let nav = kit::Nav {
             label: page.name(),
@@ -338,6 +349,7 @@ impl App {
             chosen,
             compact,
             height: 44.0,
+            covered,
         };
         if nav.show(ui, width) {
             self.go(page);
@@ -444,18 +456,28 @@ impl App {
                 self.plans_tabs(ui);
             }
             let salt = (self.page, self.plans.tab);
-            egui::ScrollArea::vertical()
+            let mut area = egui::ScrollArea::vertical()
                 .id_salt(salt)
-                .auto_shrink(false)
-                .show(ui, |ui| {
-                    match self.page {
-                        Page::Today => self.today_page(ui, e, rect.height()),
-                        Page::Plans => self.plans_page(ui, e),
-                        Page::History => self.history_page(ui, e),
-                        Page::Settings => {}
-                    }
-                    ui.add_space(8.0);
-                });
+                .auto_shrink(false);
+            // A sprint or a break that starts is shown from the top.
+            let stage = (
+                e.live().is_some(),
+                e.on_break().is_some(),
+                e.summary().is_some(),
+            );
+            if self.page == Page::Today && std::mem::replace(&mut self.today.stage, stage) != stage
+            {
+                area = area.vertical_scroll_offset(0.0);
+            }
+            area.show(ui, |ui| {
+                match self.page {
+                    Page::Today => self.today_page(ui, e, rect.height()),
+                    Page::Plans => self.plans_page(ui, e),
+                    Page::History => self.history_page(ui, e),
+                    Page::Settings => {}
+                }
+                ui.add_space(8.0);
+            });
         });
     }
 
@@ -476,13 +498,11 @@ impl App {
                         kit::text(ui, T::Body, &q.detail);
                     }
                     ui.add_space(24.0);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let yes = kit::danger(q.yes).pad(24.0).show(ui).clicked();
-                        ui.add_space(12.0);
+                    kit::right_row(ui, "answers", |ui| {
                         let no = kit::button("Cancel").pad(16.0).show(ui).clicked();
-                        (yes, no)
+                        ui.add_space(12.0);
+                        (kit::danger(q.yes).pad(24.0).show(ui).clicked(), no)
                     })
-                    .inner
                 })
             });
         let (yes, no) = modal.inner;

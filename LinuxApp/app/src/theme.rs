@@ -161,6 +161,10 @@ fn set_style(style: &mut Style, p: &Palette) {
         bar_inner_margin: 8.0,
         bar_outer_margin: 0.0,
         handle_min_length: 28.0,
+        fade: egui::style::ScrollFadeStyle {
+            strength: 0.0,
+            size: 0.0,
+        },
         ..egui::style::ScrollStyle::solid()
     };
     style.interaction.selectable_labels = false;
@@ -174,7 +178,7 @@ fn set_style(style: &mut Style, p: &Palette) {
     v.window_fill = p.elev3;
     v.window_stroke = Stroke::new(1.0, p.hairline);
     v.window_shadow = p.shadow(3);
-    v.popup_shadow = p.shadow(3);
+    v.popup_shadow = p.shadow(1); // tooltips: menus bring their own
     v.extreme_bg_color = Color32::TRANSPARENT; // the scrollbar's track
     v.weak_text_color = Some(p.faint);
     v.selection.bg_fill = p.primary_soft;

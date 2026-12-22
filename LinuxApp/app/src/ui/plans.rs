@@ -310,22 +310,24 @@ impl App {
         if matches!(self.plans.editor, Editor::Schedule(_)) {
             self.schedule_editor(ui, e);
         }
-        if locked {
-            self.plans.status =
-                "Sealed: schedules and templates stay as they are until this sprint ends.".into();
-        }
-        self.status(ui);
+        self.status(ui, locked);
     }
 
-    fn status(&self, ui: &mut Ui) {
-        if !self.plans.status.is_empty() {
+    fn status(&self, ui: &mut Ui, locked: bool) {
+        let line = if locked {
+            "Sealed: schedules and templates stay as they are until this sprint ends."
+        } else {
+            &self.plans.status
+        };
+        if !line.is_empty() {
             ui.add_space(12.0);
             let p = Palette::of(ui);
-            kit::colored(ui, T::Caption, p.text, &self.plans.status);
+            kit::colored(ui, T::Caption, p.text, line);
         }
     }
 
     fn sleep_editor(&mut self, ui: &mut Ui, e: &mut Engine) {
+        ui.add_space(12.0);
         let top = ui.cursor().top();
         rule(ui);
         ui.add_space(16.0);
@@ -554,10 +556,7 @@ impl App {
         }
         ui.add_space(8.0);
         let templates = e.settings().templates.clone();
-        for (i, t) in templates.iter().enumerate() {
-            if i > 0 {
-                rule(ui);
-            }
+        for t in &templates {
             ui.add_space(10.0);
             let list = e.settings().profile(&t.profile);
             let list = list.map(|l| format!(", {} blocklist", l.name));
@@ -569,6 +568,7 @@ impl App {
                     kit::cut(ui, T::Ink, &t.name);
                     ui.add_space(2.0);
                     ui.horizontal(|ui| {
+                        ui.set_height(17.0);
                         kit::shield_icon(ui, t.shield, 12.0);
                         ui.add_space(6.0);
                         kit::text(ui, T::Caption, &line);
@@ -590,7 +590,7 @@ impl App {
             );
             ui.add_space(10.0);
         }
-        self.status(ui);
+        self.status(ui, locked);
     }
 
     fn edit_template(&mut self, t: Template) {
@@ -876,6 +876,7 @@ impl App {
                     .width(280.0)
                     .max(MAX_NAME)
                     .grab(grab_name)
+                    .all()
                     .show(ui);
                 let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let clean = plans::clean_name(name, "");
@@ -948,7 +949,10 @@ impl App {
             }
         }
         ui.add_space(16.0);
-        ui.horizontal_wrapped(|ui| {
+        ui.horizontal(|ui| {
+            if active.id != l.id {
+                ui.set_height(40.0);
+            }
             if active.id == l.id {
                 kit::text(ui, T::Body, "Sprints use this blocklist.");
             } else {
@@ -1079,7 +1083,9 @@ impl App {
                 .show(ui);
             add = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             ui.add_space(8.0);
-            add |= kit::button("Add").size(74.0, 40.0).show(ui).clicked();
+            let typed = !self.plans.by_name.trim().is_empty();
+            let button = kit::button("Add").size(74.0, 40.0).enabled(typed);
+            add |= button.show(ui).clicked();
         });
         ui.add_space(8.0);
         kit::text(
@@ -1212,24 +1218,21 @@ fn block(e: &mut Engine, l: &Profile, app: &BlockedApp) {
 }
 
 fn by_name(typed: &str) -> Result<BlockedApp, String> {
-    let hint = "Type the name of its program file, such as steam, or pick it under Find an app.";
     let typed = typed.trim();
-    let program = typed.rsplit('/').next().unwrap_or_default().to_owned();
+    let program = typed.rsplit('/').next().unwrap_or_default();
     if program.is_empty() {
-        return Err(format!("Type a program's name first. {hint}"));
+        return Err("Type a program's name first, such as steam.".into());
     }
-    if typed.contains("://") {
-        return Err(
-            "That is a website, not a program. Basalt for Linux can't block websites.".to_owned(),
-        );
+    if is_protected(program) {
+        return Err(protected_line(program));
     }
-    if is_protected(&program) {
-        return Err(protected_line(&program));
-    }
-    Ok(BlockedApp {
-        name: program.clone(),
-        programs: vec![program],
-        ..Default::default()
+    // Only a program that is really there: a name that matches nothing would
+    // sit on the list and never block anything.
+    catalog::by_name(program).ok_or_else(|| {
+        format!(
+            "Basalt can't find a program called “{program}”. Open the app first, then add it. \
+             Websites can't be blocked on Linux."
+        )
     })
 }
 

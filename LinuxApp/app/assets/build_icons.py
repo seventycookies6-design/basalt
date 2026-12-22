@@ -20,14 +20,15 @@ from fontTools.svgLib.path import parse_path
 ICONS = {
     0xE917: "clock_20_regular", 0xE9D2: "data_area_20_regular", 0xE787: "calendar_ltr_20_regular",
     0xE713: "settings_20_regular", 0xE710: "add_20_regular", 0xE70F: "edit_20_regular",
-    0xE733: "prohibited_20_regular", 0xE708: "weather_moon_20_regular", 0xE72C: "arrow_sync_20_regular",
+    0xE733: "prohibited_20_regular", 0xE708: "weather_moon_20_regular", 0xE72C: "arrow_clockwise_20_regular",
     0xE76B: "chevron_left_20_regular", 0xE76C: "chevron_right_20_regular", 0xE70D: "chevron_down_20_regular",
     0xE711: "dismiss_20_regular", 0xE712: "more_horizontal_20_regular", 0xE9E9: "options_20_regular",
     0xE768: "play_20_regular", 0xE74A: "arrow_up_20_regular", 0xE72E: "lock_closed_20_regular",
-    # Selawik has no arrow or minus sign.
+    # Selawik has no arrow or minus sign. These sit in a line of text.
     0x2192: "arrow_right_20_regular", 0x2212: "subtract_20_regular",
 }
 EM = 2000
+IN_TEXT = {0x2192, 0x2212}
 
 glyphs, cmap, metrics = {".notdef": TTGlyphPen(None).glyph()}, {}, {".notdef": (EM, 0)}
 for code, name in ICONS.items():
@@ -35,10 +36,16 @@ for code, name in ICONS.items():
     pen = TTGlyphPen(None)
     scale = EM / 20
     # SVG counts down from the top; the glyph fills the em exactly.
-    flip = TransformPen(Cu2QuPen(pen, 1.0, reverse_direction=True), (scale, 0, 0, -scale, 0, EM))
+    width, rise = EM, EM
+    if code in IN_TEXT:
+        scale *= 0.72
+        width = round(EM * 0.72)
+        rise = round(EM * (0.31 + 0.36))  # centred at half the height of a digit
+    pen_out = Cu2QuPen(pen, 1.0, reverse_direction=True)
+    flip = TransformPen(pen_out, (scale, 0, 0, -scale, 0, rise))
     for path in re.findall(r'<path[^>]* d="([^"]+)"', svg):
         parse_path(path, flip)
-    glyphs[name], cmap[code], metrics[name] = pen.glyph(), name, (EM, 0)
+    glyphs[name], cmap[code], metrics[name] = pen.glyph(), name, (width, 0)
 
 font = FontBuilder(EM, isTTF=True)
 font.setupGlyphOrder(list(glyphs))

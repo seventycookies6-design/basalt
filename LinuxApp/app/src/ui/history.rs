@@ -147,8 +147,7 @@ impl App {
         );
         if back > 0 {
             ui.add_space(2.0);
-            ui.horizontal(|ui| {
-                ui.add_space(-8.0);
+            kit::outdent(ui, 8.0, |ui| {
                 if kit::quiet("Back to this week")
                     .height(28.0)
                     .pad(8.0)

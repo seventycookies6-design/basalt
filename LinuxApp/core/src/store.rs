@@ -14,6 +14,8 @@ pub enum Loaded {
     Ok,
     /// The main file was damaged or missing, so the previous save was used.
     FromBackup,
+    /// Neither was the previous save, so the newest daily copy was used.
+    FromCopy,
     /// Nothing was readable. The damaged file was kept beside the new one.
     Unreadable,
 }
@@ -66,11 +68,17 @@ impl Store {
             )
             .map_err(LoadError::Io)?;
         }
-        Ok(match read(&self.backup())? {
-            Read::Good(s) => (*s, Loaded::FromBackup),
-            Read::Damaged => (Settings::default(), Loaded::Unreadable),
-            Read::Missing if damaged => (Settings::default(), Loaded::Unreadable),
-            Read::Missing => (Settings::default(), Loaded::Fresh),
+        let backup = read(&self.backup())?;
+        if let Read::Good(s) = backup {
+            return Ok((*s, Loaded::FromBackup));
+        }
+        if !damaged && matches!(backup, Read::Missing) {
+            return Ok((Settings::default(), Loaded::Fresh));
+        }
+        let copies = self.copies().map_err(LoadError::Io)?;
+        Ok(match copies.iter().find_map(|c| self.open_copy(c)) {
+            Some(s) => (s, Loaded::FromCopy),
+            None => (Settings::default(), Loaded::Unreadable),
         })
     }
 
@@ -245,6 +253,11 @@ mod tests {
         let copies = s.copies().unwrap();
         assert_eq!(copies.len(), 7);
         assert_eq!(s.open_copy(&copies[0]).unwrap().momentum, 1.0);
+        // With the save and the one before it both damaged, the copy is used.
+        fs::write(s.file(), "{").unwrap();
+        fs::write(s.backup(), "{").unwrap();
+        let (found, how) = s.load().unwrap();
+        assert_eq!((found.momentum, how), (1.0, Loaded::FromCopy));
         fs::remove_dir_all(s.dir()).unwrap();
     }
 

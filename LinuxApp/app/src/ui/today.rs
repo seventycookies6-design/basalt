@@ -29,7 +29,8 @@ pub struct State {
     pub progress: bool,
     show_progress: bool,
     typed: String,
-    pub note: String,
+    /// Running, on a break, showing a summary.
+    pub stage: (bool, bool, bool),
 }
 
 impl State {
@@ -42,10 +43,6 @@ impl State {
         self.setup = false;
         self.grab = false;
         self.typed.clear();
-    }
-
-    pub fn note_typed(&self) -> bool {
-        !self.note.trim().is_empty()
     }
 
     fn minutes(&self) -> Option<u32> {
@@ -116,26 +113,19 @@ impl App {
         let open = self.today.progress;
         let toggle = kit::disclosure(&label, open)
             .bare()
-            .name("Show today's progress");
-        if toggle.show(ui).clicked() {
+            .lead(if s.goal_set() { 24.0 } else { 0.0 })
+            .name("Show today's progress")
+            .show(ui);
+        if toggle.clicked() {
             self.today.progress = !open;
             self.today.show_progress = !open;
         }
         if s.goal_set() {
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
             let p = Palette::of(ui);
-            ui.painter()
-                .circle_stroke(rect.center(), 10.0, Stroke::new(1.6, p.track));
+            let c = toggle.rect.left_center() + vec2(14.0 + 11.0, 0.0);
+            kit::ring(ui.painter(), c, 10.0, 1.6, p.track);
             let part = s.goal_fraction(today);
-            kit::arc(
-                ui.painter(),
-                rect.center(),
-                10.0,
-                part,
-                1.6,
-                p.primary,
-                p.primary,
-            );
+            kit::arc(ui.painter(), c, 10.0, part, 1.6, p.primary, p.primary);
         }
     }
 
@@ -200,8 +190,7 @@ impl App {
                     ui.add_space(8.0);
                     kit::text(ui, T::Body, body);
                     ui.add_space(12.0);
-                    ui.horizontal(|ui| {
-                        ui.add_space(-12.0);
+                    kit::outdent(ui, 12.0, |ui| {
                         if kit::quiet("OK").show(ui).clicked() {
                             e.dismiss_problem();
                         }
@@ -257,7 +246,7 @@ impl App {
         if live.is_some() {
             kit::glow(paint, c, size * 0.71, p.glow);
         }
-        paint.circle_stroke(c, radius, Stroke::new(width, p.track));
+        kit::ring(paint, c, radius, width, p.track);
         let s = e.settings();
         let (time, ends, hint, cycle) = if let Some(l) = live {
             kit::arc(paint, c, radius, l.left, width, p.ring_start, p.ring_end);
@@ -352,23 +341,22 @@ impl App {
                 list.name,
                 text::count(list.apps.len(), "app", "apps")
             );
-            let start = ui.cursor().min;
-            let wide = 25.0 * shown.len() as f32 - if shown.is_empty() { 0.0 } else { 3.0 };
             let lead = if shown.is_empty() {
                 0.0
             } else {
-                wide - 3.0 * (shown.len() - 1) as f32
+                24.0 + 19.0 * (shown.len() - 1) as f32
             };
-            let pick = kit::quiet(&label).max(210.0).tip("Choose a blocklist");
-            // The icons sit inside the button, before its words.
-            ui.add_space(lead);
-            if pick.show(ui).clicked() {
-                self.today.setup = true;
-            }
+            let pick = kit::quiet(&label)
+                .max(210.0)
+                .lead(lead)
+                .tip("Choose a blocklist")
+                .show(ui);
             for (i, app) in shown.iter().enumerate().rev() {
-                let at = start + vec2(12.0 + 19.0 * i as f32 - 10.0, 9.0);
-                let rect = Rect::from_min_size(at, Vec2::splat(22.0));
-                kit::app_icon_at(ui, app, rect, true);
+                let at = pick.rect.min + vec2(12.0 + 19.0 * i as f32, 9.0);
+                kit::app_icon_at(ui, app, Rect::from_min_size(at, Vec2::splat(22.0)), true);
+            }
+            if pick.clicked() {
+                self.today.setup = true;
             }
             ui.add_space(4.0);
             let (rule, _) = ui.allocate_exact_size(vec2(1.0, 16.0), Sense::hover());
@@ -490,6 +478,7 @@ impl App {
             if r.hovered() {
                 ui.painter().rect_filled(rect, 8, p.control);
             }
+            kit::focus(ui, &r, 8.0);
             r.clicked()
         });
         if clicked {
@@ -554,6 +543,15 @@ impl App {
             kit::colored(ui, T::Caption, p.warn, PAUSED);
             ui.add_space(10.0);
         }
+        for (name, left) in &live.warnings {
+            kit::colored(
+                ui,
+                T::Body,
+                p.warn,
+                format!("{name} closes in {left} s. Save your work."),
+            );
+            ui.add_space(10.0);
+        }
         if e.end_view().is_some() {
             return left(ui, |ui| self.end_panel(ui, e, live));
         }
@@ -580,6 +578,7 @@ impl App {
                 let apps = text::count(list.apps.len(), "app", "apps");
                 let shield = live.sprint.shield;
                 ui.horizontal(|ui| {
+                    ui.set_height(21.0);
                     kit::shield_icon(ui, shield, 14.0);
                     ui.add_space(8.0);
                     kit::text(
@@ -599,15 +598,6 @@ impl App {
                     kit::text(ui, T::Body, line);
                 }
             });
-        }
-        for (name, left) in &live.warnings {
-            ui.add_space(12.0);
-            kit::colored(
-                ui,
-                T::Body,
-                p.warn,
-                format!("{name} closes in {left} s. Save your work."),
-            );
         }
     }
 
@@ -748,7 +738,7 @@ impl App {
             .settings()
             .sessions
             .iter()
-            .filter(|x| x.day() == day)
+            .filter(|x| x.day() == day && x.momentum_at_start.is_some())
             .min_by_key(|x| x.started)
             .and_then(|x| x.momentum_at_start)
             .unwrap_or(now);
@@ -780,7 +770,7 @@ impl App {
         left(ui, |ui| {
             ui.horizontal(|ui| {
                 let room = ui.available_width() - 124.0;
-                let field = kit::field(&mut self.today.note, "Session journal")
+                let field = kit::field(&mut e.note, "Session journal")
                     .hint("What got done?")
                     .width(room);
                 let enter =
@@ -792,8 +782,7 @@ impl App {
                     .clicked()
                     || enter
                 {
-                    e.close_summary(&self.today.note);
-                    self.today.note.clear();
+                    e.close_summary(true);
                     e.toast("Logged.");
                 }
             });
@@ -807,8 +796,7 @@ impl App {
                         .height(32.0)
                         .name("Not now, skip the note");
                     if skip.show(ui).clicked() {
-                        e.close_summary("");
-                        self.today.note.clear();
+                        e.close_summary(false);
                     }
                 },
             );
@@ -876,7 +864,6 @@ impl App {
         let offer = e.offer().cloned();
         let paused = offer.as_ref().is_some_and(|o| o.paused);
         if running && kit::button("End break").show(ui).clicked() {
-            self.keep_note(e);
             return e.end_break();
         }
         if paused {
@@ -890,7 +877,6 @@ impl App {
             ui.add_space(12.0);
         }
         if kit::button("Start next sprint").show(ui).clicked() {
-            self.keep_note(e);
             e.next_sprint();
             return;
         }
@@ -910,14 +896,6 @@ impl App {
             if b.show(ui).clicked() {
                 e.start_break();
             }
-        }
-    }
-
-    /// Starting something else with a note half written keeps the note.
-    fn keep_note(&mut self, e: &mut Engine) {
-        let note = std::mem::take(&mut self.today.note);
-        if e.close_summary(&note) {
-            e.toast("Your note was saved with the last sprint.");
         }
     }
 
@@ -1033,21 +1011,23 @@ impl App {
         }
         // A click anywhere else in the page closes it.
         let outside = ui
-            .interact(body, ui.scope_id().with("outside"), Sense::click())
+            .interact(body, ui.scope_id().with("outside"), Sense::CLICK)
             .clicked();
         let width = 480.0_f32.min(body.width() - 16.0);
         let rect = Rect::from_min_max(
             pos2(body.right() - 8.0 - width, body.top() + 8.0),
             body.max - vec2(8.0, 8.0),
         );
-        ui.interact(rect, ui.scope_id().with("panel"), Sense::click());
+        ui.interact(rect, ui.scope_id().with("panel"), Sense::CLICK);
         ui.painter().add(p.shadow(3).as_shape(rect, 12));
         let edge = Stroke::new(1.0, p.hairline);
         ui.painter()
             .rect(rect, 12, p.elev3, edge, egui::StrokeKind::Inside);
         let inner = rect.shrink2(vec2(24.0, 20.0));
         let mut close = outside;
-        ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
+        // Everything above the line before the footer.
+        let above = inner.with_max_y(inner.bottom() - 57.0);
+        ui.scope_builder(UiBuilder::new().max_rect(above), |ui| {
             close |= self.setup_content(ui, e);
         });
         let foot = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 40.0), inner.max);
@@ -1100,6 +1080,14 @@ impl App {
             },
         );
         ui.add_space(16.0);
+        let area = egui::ScrollArea::vertical()
+            .id_salt("setup")
+            .auto_shrink(false);
+        close | area.show(ui, |ui| self.setup_choices(ui, e, minutes)).inner
+    }
+
+    fn setup_choices(&mut self, ui: &mut Ui, e: &mut Engine, minutes: u32) -> bool {
+        let p = Palette::of(ui);
         kit::text(ui, T::Field, "Length in minutes");
         ui.add_space(8.0);
         let custom = self.today.custom;
@@ -1190,9 +1178,8 @@ impl App {
             e.change(|s| s.active_profile = ids[i].clone());
         }
         ui.add_space(8.0);
-        let mut close = close;
-        ui.horizontal(|ui| {
-            ui.add_space(-8.0);
+        let mut close = false;
+        kit::outdent(ui, 8.0, |ui| {
             let link = kit::link("Edit blocklists").name("Edit blocklists, on the Plans page");
             if link.show(ui).clicked() {
                 self.plans.tab = plans::Tab::Blocklists;

@@ -84,6 +84,7 @@ pub struct Card {
     pub start: DateTime<Utc>,
     pub title: String,
     pub text: String,
+    named: Vec<String>,
 }
 
 /// A sprint someone asked for, held while they are asked about open apps.
@@ -120,6 +121,9 @@ pub struct Engine {
     five_left_said: bool,
     /// The sprint that just finished, until its summary is closed.
     summary: Option<Session>,
+    /// What is being typed under it. Here, so a sprint that starts by itself
+    /// can keep it.
+    pub note: String,
     stopped: Vec<Stopped>,
     offer: Option<Offer>,
     question: Option<Request>,
@@ -146,6 +150,13 @@ impl Engine {
                 format!(
                     "The settings file could not be read, so Basalt went back to the save before \
                      it. Sprints and changes made after that are missing. {kept}"
+                ),
+            )),
+            Loaded::FromCopy => Some((
+                "Basalt restored a backup".to_owned(),
+                format!(
+                    "The settings file could not be read, so Basalt went back to its newest \
+                     daily copy. Sprints and changes made after that are missing. {kept}"
                 ),
             )),
             Loaded::Unreadable => Some((
@@ -177,6 +188,7 @@ impl Engine {
             resumed: false,
             five_left_said: false,
             summary: None,
+            note: String::new(),
             stopped: Vec::new(),
             offer: None,
             question: None,
@@ -589,8 +601,7 @@ impl Engine {
     }
 
     pub fn start_template(&mut self, id: &str) {
-        if !self.busy() {
-            self.close_summary("");
+        if !self.busy() && self.summary.is_none() {
             self.apply_template(id);
             self.start("");
         }
@@ -640,7 +651,10 @@ impl Engine {
         self.clock = Some(SprintClock::started(now, length, mono_ms()));
         self.break_clock = None;
         self.stopped.clear();
-        self.summary = None;
+        if self.close_summary(true) {
+            self.toast("Your note was saved with the last sprint.");
+        }
+        self.lead = "";
         self.offer = None;
         self.question = None;
         self.card = None;
@@ -708,15 +722,16 @@ impl Engine {
         }
     }
 
-    /// Closes the summary, keeping the note if there is one.
-    pub fn close_summary(&mut self, note: &str) -> bool {
+    /// Closes the summary. `true` when a note was kept with its sprint.
+    pub fn close_summary(&mut self, keep: bool) -> bool {
+        let note = std::mem::take(&mut self.note);
         let Some(shown) = self.summary.take() else {
             return false;
         };
         for m in &mut self.settings.milestones {
             m.shown = true;
         }
-        let note = note.trim();
+        let note = if keep { note.trim() } else { "" };
         if let Some(s) = self
             .settings
             .sessions
@@ -726,7 +741,6 @@ impl Engine {
         {
             s.journal = note.to_owned();
         }
-        self.lead = "";
         self.save();
         !note.is_empty()
     }
@@ -764,8 +778,7 @@ impl Engine {
             (_, Some(o)) => o.cycle.clone(),
             _ => return,
         };
-        self.settings.active_break = None;
-        self.break_clock = None;
+        // The break goes on until the sprint really starts: "Not now" goes back to it.
         let first = !cycle.more();
         let cycle = if first {
             Cycle {
@@ -861,7 +874,6 @@ impl Engine {
             .find(|s| s.id == id)
             .map(|s| s.template.clone());
         if let Some(t) = template {
-            self.close_summary("");
             self.apply_template(&t);
             let s = &self.settings;
             let cycle = Cycle {
@@ -930,6 +942,10 @@ impl Engine {
                     self.held = Some((id, start));
                 }
                 // Asking first means never starting without having asked.
+                // One card at a time: another schedule's stays until it is answered.
+                Due::Start if self.card.as_ref().is_some_and(|c| c.schedule != id) => {
+                    self.held = Some((id, start));
+                }
                 Due::Start if schedule.ask_first && self.card.is_none() => {
                     let title = format!("{} is due now", t.name);
                     self.show_card(&id, start, &title, self.card_text(&t));
@@ -937,12 +953,17 @@ impl Engine {
                     self.tell(Notice::ScheduledSprint, title, body);
                 }
                 Due::Start => {
-                    let named = self.card.take().is_some_and(|c| c.schedule == id);
+                    // Asked already, if the card named every app that is open.
+                    let named = self
+                        .card
+                        .take()
+                        .is_some_and(|c| self.open_now.iter().all(|n| c.named.contains(n)));
                     self.start_schedule(&id, !named);
                     if self.settings.active_sprint.is_some() {
                         self.outbox.retain(|o| o.0 != Notice::SprintStarted);
                         let title = format!("{} started", t.name);
-                        self.tell(Notice::ScheduledSprint, title, format!("{}.", t.detail()));
+                        let body = format!("{} minutes at {}.", t.minutes, t.shield.name());
+                        self.tell(Notice::ScheduledSprint, title, body);
                     }
                 }
             }
@@ -955,6 +976,7 @@ impl Engine {
             self.card = None;
         }
         if !self.busy()
+            && self.card.is_none()
             && let Some((id, start)) = self.held.take()
             && !plans::offer_expired(start, now)
         {
@@ -989,11 +1011,13 @@ impl Engine {
     fn show_card(&mut self, id: &str, start: DateTime<Utc>, title: &str, text: String) {
         self.cards_shown.insert((id.to_owned(), start));
         let (schedule, title) = (id.to_owned(), title.to_owned());
+        let named = self.open_now.clone();
         self.card = Some(Card {
             schedule,
             start,
             title,
             text,
+            named,
         });
     }
 
@@ -1083,6 +1107,7 @@ impl Engine {
         };
         if outcome != Outcome::Interrupted {
             self.summary = Some(session);
+            self.note.clear();
         }
         self.offer = None;
         if outcome == Outcome::Completed {
@@ -1248,6 +1273,7 @@ impl Engine {
                 .entry(app.key())
                 .or_insert_with(new)
                 .times += closed + nudged;
+            self.save();
         }
     }
 }
@@ -1306,7 +1332,8 @@ impl Shared {
             match event {
                 Event::Notice(_) => {
                     let line = format!("{name} is on your blocklist.");
-                    if self.lock().settings.soft_notice {
+                    let wanted = |s: &Settings| s.notifications && s.soft_notice;
+                    if wanted(&self.lock().settings) {
                         let body = "Nothing is closed unless you choose to.";
                         notifier.show(&key, &line, body, false);
                     }
@@ -1357,7 +1384,9 @@ impl Shared {
                 }
                 Event::StillOpen(_) => {
                     let line = format!("{name} was asked to close and is still open.");
-                    notifier.show(&key, name, &line, false);
+                    if self.lock().settings.notifications {
+                        notifier.show(&key, name, &line, false);
+                    }
                     let mut e = self.lock();
                     e.caught(&app, 0, 0, true);
                     e.toast(line);
@@ -1555,6 +1584,38 @@ mod tests {
         pass(&mut e, 25);
         assert!(e.on_break().is_none() && e.offer().is_some_and(|o| !o.cycle.on()));
         assert_eq!(e.settings().sessions.len(), 2);
+    }
+
+    #[test]
+    fn a_note_half_typed_stays_with_its_own_sprint() {
+        let e = idle("note");
+        let mut e = e.lock();
+        e.change(|s| s.cycle_sprints = 2);
+        e.start("");
+        pass(&mut e, 25);
+        e.note = "outline done".into();
+        pass(&mut e, 5);
+        assert!(e.live().is_some(), "the cycle goes on by itself");
+        assert_eq!(e.settings().sessions[0].journal, "outline done");
+        pass(&mut e, 25);
+        assert!(e.note.is_empty());
+    }
+
+    #[test]
+    fn not_now_goes_back_to_the_break() {
+        let e = idle("not-now");
+        {
+            let mut e = e.lock();
+            e.start("");
+            pass(&mut e, 25);
+            e.start_break();
+        }
+        e.step(&mut Fake::default(), &open());
+        let mut e = e.lock();
+        e.next_sprint();
+        assert!(e.asking());
+        e.answer(false);
+        assert!(e.on_break().is_some() && e.settings().active_break.is_some());
     }
 
     #[test]

@@ -72,6 +72,26 @@ pub fn installed() -> Vec<Listed> {
     apps.into_values().collect()
 }
 
+/// An app from the name of its program, if there is such a program: running
+/// now, or one the system can start.
+pub fn by_name(name: &str) -> Option<BlockedApp> {
+    let app = |programs| BlockedApp {
+        name: name.to_owned(),
+        programs,
+        ..Default::default()
+    };
+    if crate::processes::running()
+        .iter()
+        .any(|p| p.program == name)
+    {
+        return Some(app(vec![name.to_owned()]));
+    }
+    let (programs, _) = programs(&find(name)?);
+    (!programs.is_empty())
+        .then(|| app(programs))
+        .filter(|a| !a.protected())
+}
+
 /// Other launchers that start the same program. Blocking one blocks them all.
 pub fn shares_with<'a>(app: &BlockedApp, all: &'a [Listed]) -> Vec<&'a str> {
     all.iter()
