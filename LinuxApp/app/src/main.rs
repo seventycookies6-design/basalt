@@ -2,6 +2,8 @@
 
 mod catalog;
 mod engine;
+mod icons;
+mod kit;
 mod notify;
 mod processes;
 mod theme;
@@ -28,7 +30,7 @@ fn main() -> ExitCode {
 }
 
 fn start() -> Result<(), String> {
-    let dir = data_dir()?;
+    let Args { dir, minimized } = args()?;
     let failed = |e| format!("Basalt couldn't use {}: {e}", dir.display());
     let store = Store::open(&dir).map_err(failed)?;
 
@@ -49,6 +51,8 @@ fn start() -> Result<(), String> {
             .to_owned(),
         LoadError::Io(e) => failed(e),
     })?;
+    let (width, height) = settings.window.unwrap_or((1164.0, 729.0));
+    let size = [width.clamp(800.0, 4000.0), height.clamp(500.0, 3000.0)];
     let engine = Shared::new(Engine::new(store, settings, loaded));
 
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../packaging/basalt.png"))
@@ -58,8 +62,8 @@ fn start() -> Result<(), String> {
             .with_app_id("basalt")
             .with_title("Basalt")
             .with_icon(icon)
-            .with_inner_size([560.0, 720.0])
-            .with_min_inner_size([360.0, 420.0]),
+            .with_inner_size(size)
+            .with_min_inner_size([800.0, 500.0]),
         persist_window: false,
         ..Default::default()
     };
@@ -71,32 +75,46 @@ fn start() -> Result<(), String> {
             engine
                 .clone()
                 .run(notify::Desktop::default(), move || ctx.request_repaint());
-            Ok(Box::new(ui::App::new(&cc.egui_ctx, engine)))
+            Ok(Box::new(ui::App::new(&cc.egui_ctx, engine, minimized)))
         }),
     )
     .map_err(|e| format!("Basalt couldn't open its window: {e}"))
 }
 
+struct Args {
+    dir: PathBuf,
+    minimized: bool,
+}
+
 /// `--data-dir <path>` keeps a test run away from a person's real data.
-fn data_dir() -> Result<PathBuf, String> {
+/// `--minimized` is how the sign-in entry starts Basalt.
+fn args() -> Result<Args, String> {
+    let (mut dir, mut minimized) = (None, false);
     let mut args = std::env::args_os().skip(1);
-    match args.next() {
-        None => {}
-        Some(a) if a == "--data-dir" => {
-            return args
-                .next()
-                .map(PathBuf::from)
-                .ok_or("--data-dir needs a folder.".to_owned());
+    while let Some(a) = args.next() {
+        match a.to_str() {
+            Some("--data-dir") => {
+                dir = Some(
+                    args.next()
+                        .map(PathBuf::from)
+                        .ok_or("--data-dir needs a folder.")?,
+                );
+            }
+            Some("--minimized") => minimized = true,
+            _ => return Err(format!("Basalt doesn't know {}.", a.to_string_lossy())),
         }
-        Some(a) => return Err(format!("Basalt doesn't know {}.", a.to_string_lossy())),
     }
     let set = |name| {
         std::env::var_os(name)
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     };
-    set("XDG_DATA_HOME")
-        .or_else(|| set("HOME").map(|h| h.join(".local/share")))
-        .map(|d| d.join("basalt"))
-        .ok_or("Basalt couldn't find your home folder.".to_owned())
+    let dir = dir
+        .or_else(|| {
+            set("XDG_DATA_HOME")
+                .or_else(|| set("HOME").map(|h| h.join(".local/share")))
+                .map(|d| d.join("basalt"))
+        })
+        .ok_or("Basalt couldn't find your home folder.")?;
+    Ok(Args { dir, minimized })
 }

@@ -5,7 +5,9 @@ offered to customers, so never add a site claim, download link or purchase path.
 
 - `core/`: the rules, with no window, process or network code. Where they
   overlap, `DesktopApp/Models` is the source of truth.
-- `app/`: the window, `/proc`, launcher entries, notifications.
+- `app/`: the window, `/proc`, launcher entries, notifications. The window copies
+  the Windows app (`DesktopApp/Views`, `Styles/Theme.xaml`): when a screen changes
+  there, change it here. `app/src/kit.rs` has the controls.
 
 ```bash
 cargo test
@@ -29,7 +31,13 @@ Always pass `--data-dir`: without it you use a person's real history in
   protected.
 - **Enforcement has its own thread.** Wayland stops drawing a hidden window, so
   nothing may depend on a frame.
-- **Closing the window mid-sprint minimises it**, because there is no tray icon.
+- **Closing the window minimises it** while a sprint, schedule or sleep blocking
+  needs Basalt, because there is no tray icon. Quit is in Settings.
+- **What can't match Windows.** Segoe can't be shipped, so text is Selawik
+  (Microsoft's open stand-in with the same widths) and icons come from the open
+  Fluent set (`app/assets/build_icons.py`). Wayland doesn't let an app put a
+  window on top, see which app is in front, or read a browser's title, so there
+  is no mini timer, full-screen notice or website list.
 - **Colours** are read from `design/tokens.json` when it is built, so there is no
   generated file to update.
 - **No network code.** Adding any means a privacy policy change in the same pull

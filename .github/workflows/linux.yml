@@ -33,7 +33,7 @@ jobs:
       - name: Pack
         run: |
           mkdir basalt-linux
-          cp target/release/basalt packaging/* basalt-linux/
+          cp target/release/basalt packaging/* app/assets/*.txt basalt-linux/
           tar czf basalt-linux.tar.gz basalt-linux
       - uses: actions/upload-artifact@v7
         with:

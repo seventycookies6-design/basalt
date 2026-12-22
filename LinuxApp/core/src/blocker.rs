@@ -17,7 +17,7 @@ pub const CLOSE_SECONDS: i64 = 10;
 
 /// An app the user chose, identified by the program files its launcher starts,
 /// or by its Flatpak or Snap id.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BlockedApp {
     pub name: String,
     #[serde(default)]
@@ -26,9 +26,24 @@ pub struct BlockedApp {
     pub flatpak: Option<String>,
     #[serde(default)]
     pub snap: Option<String>,
+    /// Kept on the list but not blocked for now.
+    #[serde(default)]
+    pub off: bool,
+    /// The launcher's icon name or file.
+    #[serde(default)]
+    pub icon: String,
 }
 
 impl BlockedApp {
+    /// Names the app across blocklists, whatever else about the entry changes.
+    pub fn key(&self) -> String {
+        match (&self.flatpak, &self.snap) {
+            (Some(id), _) => format!("flatpak:{id}"),
+            (_, Some(id)) => format!("snap:{id}"),
+            _ => self.programs.join("|"),
+        }
+    }
+
     pub fn same_app(&self, other: &BlockedApp) -> bool {
         self.flatpak == other.flatpak && self.snap == other.snap && self.programs == other.programs
     }
@@ -290,19 +305,22 @@ pub fn target<'a>(process: &Process, apps: &'a [BlockedApp]) -> Option<&'a Block
     // file names inside belong to the sandbox.
     if let Some(id) = &process.flatpak {
         return (!is_protected_id(id))
-            .then(|| apps.iter().find(|a| a.flatpak.as_ref() == Some(id)))
+            .then(|| {
+                apps.iter()
+                    .find(|a| !a.off && a.flatpak.as_ref() == Some(id))
+            })
             .flatten();
     }
     if let Some(id) = &process.snap {
         return (!is_protected(id))
-            .then(|| apps.iter().find(|a| a.snap.as_ref() == Some(id)))
+            .then(|| apps.iter().find(|a| !a.off && a.snap.as_ref() == Some(id)))
             .flatten();
     }
     if is_protected(&process.program) {
         return None;
     }
     apps.iter()
-        .filter(|a| a.flatpak.is_none() && a.snap.is_none() && !a.protected())
+        .filter(|a| a.flatpak.is_none() && a.snap.is_none() && !a.off && !a.protected())
         .find(|a| a.programs.contains(&process.program))
 }
 
@@ -378,7 +396,7 @@ pub enum Event {
 /// Follows each blocked app through notice, warning and close. One per sprint.
 #[derive(Debug, Default)]
 pub struct Watch {
-    stages: HashMap<BlockedApp, Stage>,
+    stages: HashMap<String, (String, Stage)>,
 }
 
 impl Watch {
@@ -386,9 +404,9 @@ impl Watch {
     pub fn warnings(&self, now: i64) -> Vec<(String, i64)> {
         let mut list: Vec<_> = self
             .stages
-            .iter()
-            .filter_map(|(app, stage)| match stage.step {
-                Step::Warned { at } => Some((app.name.clone(), (at + GRACE_SECONDS - now).max(0))),
+            .values()
+            .filter_map(|(name, stage)| match stage.step {
+                Step::Warned { at } => Some((name.clone(), (at + GRACE_SECONDS - now).max(0))),
                 _ => None,
             })
             .collect();
@@ -398,7 +416,7 @@ impl Watch {
 
     /// The warning for this app could not be shown, so it must not be closed.
     pub fn leave_open(&mut self, app: &BlockedApp) {
-        if let Some(stage) = self.stages.get_mut(app) {
+        if let Some((_, stage)) = self.stages.get_mut(&app.key()) {
             stage.step = Step::LeftOpen;
         }
     }
@@ -417,7 +435,7 @@ impl Watch {
                 .filter(|p| target(p, apps).is_some_and(|t| t.same_app(app)))
                 .cloned()
                 .collect();
-            let mut stage = self.stages.remove(app);
+            let mut stage = self.stages.remove(&app.key()).map(|s| s.1);
             let ours = stage
                 .as_mut()
                 .map(|s| s.still_open(&open))
@@ -452,10 +470,11 @@ impl Watch {
                 }
                 _ => {}
             }
-            self.stages.insert(app.clone(), stage);
+            self.stages.insert(app.key(), (app.name.clone(), stage));
         }
         // An app taken off the list mid-warning is not closed.
-        self.stages.retain(|app, _| apps.contains(app));
+        self.stages
+            .retain(|key, _| apps.iter().any(|a| !a.off && a.key() == *key));
         events
     }
 }
@@ -665,5 +684,18 @@ mod tests {
             w.sweep(12, Shield::Firm, &apps, &[second]),
             [Event::Closed(0), Event::Warning(0)]
         );
+    }
+
+    #[test]
+    fn an_app_switched_off_is_left_alone_even_mid_warning() {
+        let (mut w, mut apps, open) = (
+            Watch::default(),
+            [app("Steam", "steam")],
+            [process(9, "steam")],
+        );
+        w.sweep(0, Shield::Firm, &apps, &open);
+        apps[0].off = true;
+        assert!(w.sweep(12, Shield::Firm, &apps, &open).is_empty());
+        assert!(w.warnings(12).is_empty());
     }
 }

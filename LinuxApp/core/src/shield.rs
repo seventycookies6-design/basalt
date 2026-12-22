@@ -23,9 +23,11 @@ impl Shield {
     /// What the shield does. Keep it to what `blocker` really does.
     pub fn promise(self) -> &'static str {
         match self {
-            Shield::Soft => "Tells you when a blocked app is open. Closes nothing.",
+            Shield::Soft => "Notes distractions and nudges you.",
             Shield::Firm => "Warns you, then asks blocked apps to close.",
-            Shield::Sealed => "Does the same, and locks the blocklist until the sprint ends.",
+            Shield::Sealed => {
+                "Asks blocked apps to close, and locks the list until the sprint ends."
+            }
         }
     }
 

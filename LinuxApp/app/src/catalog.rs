@@ -11,6 +11,29 @@ pub struct Listed {
     /// Its launcher is a shell script and the program it starts wasn't found,
     /// so blocking it may do nothing.
     pub unsure: bool,
+    /// What kind of app it is, for the kinds people usually block.
+    pub group: &'static str,
+}
+
+fn group(categories: &str) -> &'static str {
+    let has = |names: &[&str]| categories.split(';').any(|c| names.contains(&c));
+    if has(&["WebBrowser"]) {
+        "Browsers"
+    } else if has(&["Game"]) {
+        "Games & launchers"
+    } else if has(&[
+        "InstantMessaging",
+        "Chat",
+        "IRCClient",
+        "Telephony",
+        "VideoConference",
+    ]) {
+        "Chat"
+    } else if has(&["AudioVideo", "Audio", "Video", "Music", "Player", "TV"]) {
+        "Video & music"
+    } else {
+        ""
+    }
 }
 
 /// Launchers whose program has the launcher's own name, though the script
@@ -59,6 +82,14 @@ pub fn shares_with<'a>(app: &BlockedApp, all: &'a [Listed]) -> Vec<&'a str> {
 }
 
 fn application_dirs() -> Vec<PathBuf> {
+    data_dirs()
+        .into_iter()
+        .map(|d| d.join("applications"))
+        .collect()
+}
+
+/// Where launchers and icons are kept, the person's own first.
+pub fn data_dirs() -> Vec<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
     let data_home = std::env::var_os("XDG_DATA_HOME")
         .filter(|v| !v.is_empty())
@@ -74,7 +105,7 @@ fn application_dirs() -> Vec<PathBuf> {
     dirs.push(data_home.join("flatpak/exports/share"));
     dirs.push("/var/lib/flatpak/exports/share".into());
     dirs.push("/var/lib/snapd/desktop".into());
-    dirs.into_iter().map(|d| d.join("applications")).collect()
+    dirs
 }
 
 fn collect(dir: &Path, files: &mut Vec<PathBuf>, depth: u8) {
@@ -120,7 +151,18 @@ fn parse(text: &str) -> Option<Listed> {
     {
         return None;
     }
-    let sure = |app| Some(Listed { app, unsure: false });
+    let icon = entry
+        .get("Icon")
+        .map(|i| (*i).to_owned())
+        .unwrap_or_default();
+    let group = group(entry.get("Categories").unwrap_or(&""));
+    let sure = |app| {
+        Some(Listed {
+            app,
+            unsure: false,
+            group,
+        })
+    };
     let name = (*entry.get("Name")?).to_owned();
     let mut words = words(entry.get("Exec")?).into_iter().peekable();
     while words
@@ -144,6 +186,7 @@ fn parse(text: &str) -> Option<Listed> {
         return sure(BlockedApp {
             name,
             snap: Some((*id).to_owned()),
+            icon,
             ..Default::default()
         });
     }
@@ -152,6 +195,7 @@ fn parse(text: &str) -> Option<Listed> {
         return sure(BlockedApp {
             name,
             snap: Some(snap),
+            icon,
             ..Default::default()
         });
     }
@@ -167,6 +211,7 @@ fn parse(text: &str) -> Option<Listed> {
         return sure(BlockedApp {
             name,
             flatpak: Some(id.clone()),
+            icon,
             ..Default::default()
         });
     }
@@ -174,9 +219,10 @@ fn parse(text: &str) -> Option<Listed> {
     let app = BlockedApp {
         name,
         programs,
+        icon,
         ..Default::default()
     };
-    (!app.programs.is_empty()).then_some(Listed { app, unsure })
+    (!app.programs.is_empty()).then_some(Listed { app, unsure, group })
 }
 
 /// Splits an `Exec` line, dropping its `%u`-style placeholders.

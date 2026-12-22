@@ -4,7 +4,7 @@ use chrono::{DateTime, Duration, Utc};
 
 use crate::end::momentum_after_ending_early;
 use crate::round1;
-use crate::settings::{MAX_MINUTES, MIN_MINUTES, RunningSprint, Session, Settings};
+use crate::settings::{Cycle, MAX_MINUTES, MIN_MINUTES, RunningSprint, Session, Settings};
 use crate::shield::Shield;
 
 /// A gap longer than this between two heartbeats was sleep or a crash, and
@@ -74,6 +74,7 @@ pub fn start(
     minutes: u32,
     shield: Shield,
     intention: &str,
+    cycle: Cycle,
 ) -> Result<(), StartError> {
     if !s.terms_ok() {
         return Err(StartError::TermsNotAccepted);
@@ -99,7 +100,12 @@ pub fn start(
         watched_minutes: 0.0,
         apps_closed: 0,
         notices: 0,
+        turned_back: 0,
+        profile: s.active_profile.clone(),
+        momentum_at_start: s.momentum,
+        cycle,
     });
+    s.active_break = None;
     Ok(())
 }
 
@@ -124,11 +130,28 @@ pub fn finish(s: &mut Settings, now: DateTime<Utc>, outcome: Outcome) -> Option<
         interrupted: outcome == Outcome::Interrupted,
         apps_closed: r.apps_closed,
         notices: r.notices,
+        turned_back: r.turned_back,
         intention: r.intention,
         journal: String::new(),
+        momentum_at_start: Some(r.momentum_at_start),
     };
     s.sessions.push(session.clone());
+    s.completed_in_a_row = if session.completed {
+        s.completed_in_a_row + 1
+    } else {
+        0
+    };
     Some(session)
+}
+
+/// A preset's own break length always holds. Otherwise every fourth sprint
+/// finished in a row earns the long break. The second value says it is that one.
+pub fn break_after(s: &Settings, cycle: &Cycle) -> (u32, bool) {
+    if let Some(minutes) = cycle.break_minutes {
+        return (minutes, false);
+    }
+    let long = s.completed_in_a_row > 0 && s.completed_in_a_row.is_multiple_of(4);
+    (if long { s.long_break } else { s.short_break }, long)
 }
 
 #[cfg(test)]
@@ -145,7 +168,7 @@ mod tests {
             terms_accepted: TERMS_VERSION.into(),
             ..Default::default()
         };
-        start(&mut s, at(0), minutes, shield, " essay ").unwrap();
+        start(&mut s, at(0), minutes, shield, " essay ", Cycle::default()).unwrap();
         s
     }
 
@@ -153,7 +176,7 @@ mod tests {
     fn nothing_starts_before_the_terms_are_accepted() {
         let mut s = Settings::default();
         assert_eq!(
-            start(&mut s, at(0), 25, Shield::Firm, ""),
+            start(&mut s, at(0), 25, Shield::Firm, "", Cycle::default()),
             Err(StartError::TermsNotAccepted)
         );
         assert!(s.active_sprint.is_none());
@@ -163,7 +186,7 @@ mod tests {
     fn a_second_sprint_cannot_replace_the_first() {
         let mut s = running(25, Shield::Sealed);
         assert_eq!(
-            start(&mut s, at(1), 25, Shield::Soft, ""),
+            start(&mut s, at(1), 25, Shield::Soft, "", Cycle::default()),
             Err(StartError::AlreadyRunning)
         );
         assert!(s.blocklist_locked());

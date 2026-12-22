@@ -74,7 +74,52 @@ impl Store {
         })
     }
 
+    /// Keeps a copy from each of the last seven days Basalt was used. The first
+    /// save of a day keeps what the day started with.
+    fn keep_a_copy(&self) -> io::Result<()> {
+        let today = chrono::Local::now().format("%Y-%m-%d");
+        let copy = self.dir.join(format!("settings.day-{today}.json"));
+        if copy.exists() || !self.file().exists() {
+            return Ok(());
+        }
+        fs::copy(self.file(), copy)?;
+        for old in self.copies()?.into_iter().skip(7) {
+            fs::remove_file(old)?;
+        }
+        Ok(())
+    }
+
+    /// The daily copies, newest first.
+    pub fn copies(&self) -> io::Result<Vec<PathBuf>> {
+        let mut list: Vec<_> = fs::read_dir(&self.dir)?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                let name = p
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                name.starts_with("settings.day-") && name.ends_with(".json")
+            })
+            .collect();
+        list.sort();
+        list.reverse();
+        Ok(list)
+    }
+
+    /// What a copy holds, if it can be read.
+    pub fn open_copy(&self, copy: &Path) -> Option<Settings> {
+        match read(copy) {
+            Ok(Read::Good(s)) => Some(*s),
+            _ => None,
+        }
+    }
+
     pub fn save(&self, settings: &Settings) -> io::Result<()> {
+        if settings.backups {
+            self.keep_a_copy()?;
+        }
         let new = self.dir.join("settings.json.new");
         let mut file = OpenOptions::new()
             .write(true)
@@ -181,6 +226,25 @@ mod tests {
         assert!(kept);
         s.delete_everything().unwrap();
         assert_eq!(fs::read_dir(s.dir()).unwrap().count(), 0);
+        fs::remove_dir_all(s.dir()).unwrap();
+    }
+
+    #[test]
+    fn a_week_of_daily_copies_is_kept_and_today_is_not_overwritten() {
+        let s = store("copies");
+        for day in 1..=8 {
+            fs::write(
+                s.dir().join(format!("settings.day-2026-01-0{day}.json")),
+                "{}",
+            )
+            .unwrap();
+        }
+        s.save(&with_momentum(1.0)).unwrap();
+        s.save(&with_momentum(2.0)).unwrap();
+        s.save(&with_momentum(3.0)).unwrap();
+        let copies = s.copies().unwrap();
+        assert_eq!(copies.len(), 7);
+        assert_eq!(s.open_copy(&copies[0]).unwrap().momentum, 1.0);
         fs::remove_dir_all(s.dir()).unwrap();
     }
 
