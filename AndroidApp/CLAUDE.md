@@ -1,6 +1,6 @@
 # Android app — native Kotlin and Compose
 
-Read [the root CLAUDE.md](../CLAUDE.md) first. Basalt is the product name;
+Read [the root AGENTS.md](../AGENTS.md) first. Basalt is the product name;
 FlowShield remains the repository and license protocol name. Customer copy
 uses American **license**. The Android app makes no purchase links or claims
 about features that are not implemented.

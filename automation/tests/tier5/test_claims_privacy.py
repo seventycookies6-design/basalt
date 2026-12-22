@@ -136,7 +136,7 @@ class TestLegalPagesMatchTheProduct:
             "the flag must record acceptance, not bypass the check"
 
     def test_the_checklist_is_reviewed_with_the_release_script(self):
-        rules = (self.ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+        rules = (self.ROOT / "AGENTS.md").read_text(encoding="utf-8")
         assert "LEGAL_CHECKLIST.md" in rules, \
             "every agent must be told to re-check the legal list before a release or publish"
 

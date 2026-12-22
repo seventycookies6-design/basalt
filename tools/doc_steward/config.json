@@ -1,5 +1,5 @@
 {
-  "_about": "Doc steward configuration. See 'Doc steward' in CLAUDE.md. Paths are repo-relative with forward slashes.",
+  "_about": "Doc steward configuration. How it runs and is reviewed: .github/workflows/doc-steward.yml. Paths are repo-relative with forward slashes.",
 
   "editable": [
     "README.md",
