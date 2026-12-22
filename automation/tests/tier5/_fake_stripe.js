@@ -16,7 +16,13 @@ const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
 const world = { sessions: {}, payments: {}, subscriptions: {}, customers: {}, idempotent: {} };
 
+/** `world.down = true` is a Stripe outage; `'search'` breaks only its search. */
+function answer(kind) {
+  if (world.down === true || (world.down && world.down === kind)) throw new Error('Stripe is down');
+}
+
 function find(table, id) {
+  answer('retrieve');
   if (!world[table][id]) {
     throw Object.assign(new Error(`No such ${table}: ${id}`), { statusCode: 404 });
   }
@@ -31,11 +37,15 @@ function patch(table, id, params) {
 }
 
 function byMetadata(table, query) {
+  answer('search');
   const [, name, value] = /metadata\['(\w+)'\]:'([^']*)'/.exec(query);
   return { data: clone(Object.values(world[table]).filter((o) => o.metadata?.[name] === value)) };
 }
 
-const list = (table, keep) => ({ data: clone(Object.values(world[table]).filter(keep)) });
+function list(table, keep) {
+  answer('list');
+  return { data: clone(Object.values(world[table]).filter(keep)) };
+}
 
 class FakeStripe {
   constructor() {
