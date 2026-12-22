@@ -63,8 +63,7 @@ fn start() -> Result<(), String> {
 
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../packaging/basalt.png"))
         .map_err(|e| e.to_string())?;
-    #[cfg_attr(not(windows), allow(unused_mut))]
-    let mut options = eframe::NativeOptions {
+    let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_app_id("basalt")
             .with_title("Basalt")
@@ -74,24 +73,15 @@ fn start() -> Result<(), String> {
         persist_window: false,
         ..Default::default()
     };
-    #[cfg(windows)]
-    {
-        use eframe::wgpu::PresentMode;
-        let surface = &mut options.wgpu_options.surface;
-        match std::env::var("BASALT_PRESENT").as_deref() {
-            Ok("now") => surface.present_mode = PresentMode::AutoNoVsync,
-            Ok("one") => surface.desired_maximum_frame_latency = Some(1),
-            _ => {}
-        }
-    }
     eframe::run_native(
         "Basalt",
         options,
         Box::new(|cc| {
             let ctx = cc.egui_ctx.clone();
-            engine
-                .clone()
-                .run(notify::Desktop::default(), move || ctx.request_repaint());
+            engine.clone().run(notify::Desktop::default(), move || {
+                // `request_repaint` would draw twice.
+                ctx.request_repaint_after(std::time::Duration::from_millis(1));
+            });
             Ok(Box::new(ui::App::new(&cc.egui_ctx, engine, minimized)))
         }),
     )

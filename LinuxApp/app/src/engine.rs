@@ -1259,6 +1259,27 @@ impl Engine {
             .collect()
     }
 
+    /// What this thread can change that the window shows. While it stays the
+    /// same there is nothing to draw. The ten seconds are for anything missed.
+    fn looks(&self) -> impl PartialEq + use<> {
+        (
+            (mono_ms() / 10_000, self.paused, self.lead),
+            (self.open_now.clone(), self.toast.clone()),
+            self.watch.warnings(mono_ms() / 1000),
+            (
+                self.settings.active_sprint.is_some(),
+                self.break_clock.is_some(),
+            ),
+            (self.settings.sessions.len(), self.summary.is_some()),
+            (
+                self.offer.is_some(),
+                self.card.is_some(),
+                self.held.is_some(),
+            ),
+            self.problem.clone(),
+        )
+    }
+
     fn caught(&mut self, app: &BlockedApp, closed: u32, nudged: u32, left_open: bool) {
         if let Some(r) = &mut self.settings.active_sprint {
             r.apps_closed += closed;
@@ -1308,10 +1329,15 @@ impl Shared {
 
     pub fn run(self, mut notifier: impl Notifier + 'static, changed: impl Fn() + Send + 'static) {
         std::thread::spawn(move || {
+            let mut drawn = None;
             loop {
                 self.step(&mut notifier, &processes::running());
-                changed();
                 for _ in 0..2 {
+                    let now = Some(self.lock().looks());
+                    if drawn != now {
+                        drawn = now;
+                        changed();
+                    }
                     std::thread::sleep(StdDuration::from_secs(1));
                     self.lock().tick();
                     self.send(&mut notifier);
