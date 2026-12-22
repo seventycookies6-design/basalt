@@ -870,6 +870,27 @@ public class AppSettings
 
     public int DeviceLimit { get; set; }
 
+    /// <summary>
+    /// Takes over the license <paramref name="current"/> holds, for a backup
+    /// about to replace it: a copy from before the purchase must not undo it,
+    /// nor one from before a refund bring it back. With no license to carry,
+    /// the backup keeps its own, which may be the only copy left.
+    /// </summary>
+    public void CarryLicenseFrom(AppSettings current)
+    {
+        if (!current.IsPro && string.IsNullOrWhiteSpace(current.LicenseKey)) return;
+
+        LicenseKey = current.LicenseKey;
+        LicenseEmail = current.LicenseEmail;
+        LicenseSeatToken = current.LicenseSeatToken;
+        LicenseDeviceId = current.LicenseDeviceId;
+        IsPro = current.IsPro;
+        LicenseCheckedUtc = current.LicenseCheckedUtc;
+        LicenseStatus = current.LicenseStatus;
+        DeviceCount = current.DeviceCount;
+        DeviceLimit = current.DeviceLimit;
+    }
+
     // ---- sessions & momentum -------------------------------------------
     public int DefaultSprintMinutes { get; set; } = 25;
     public int LastCustomSprintMinutes { get; set; } = 30;

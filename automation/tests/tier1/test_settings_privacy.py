@@ -515,6 +515,41 @@ class TestSettingsSurviveABadRead:
         assert any(n.startswith("settings.json.corrupt-") for n in steps[5]["files"]), \
             "reset alone keeps the evidence (the automation suite relies on a clean file, not a clean folder)"
         assert steps[6]["files"] == [] and steps[6]["dailyBackups"] == 0
+        assert steps[6]["gone"] is True
+
+    def test_delete_everything_says_so_when_a_file_would_not_go(self):
+        *_, last = self.run(self.save(1), {"do": "purge-while-open"})
+        assert last["gone"] is False and "settings.json" in last["files"]
+
+    def test_nothing_saves_the_data_back_after_delete_everything(self):
+        *_, last = self.run(self.save(1), {"do": "purge"}, self.save(2))
+        assert last["files"] == [], "a timer's save before the restart must not undo the delete"
+
+    def test_a_crash_right_after_a_recovery_does_not_lose_it(self):
+        *_, last = self.run(self.save(1), self.save(2), {"do": "damage", "how": "garbage"},
+                            self.REOPEN, self.REOPEN)
+        assert last["outcome"] == "Loaded" and last["momentum"] == 1, last
+
+    BOUGHT = {"key": "FS-AAAA-BBBB-CCCC-DDDD", "status": "active"}
+
+    def restore_oldest(self, before, now):
+        """Back up `before`, save `now` a day later, restore the older copy and start again."""
+        *_, last = self.run({**self.save(1), **before}, {"do": "age-backups", "days": 1},
+                            {**self.save(2), **now}, {"do": "restore", "which": "oldest-daily"}, self.REOPEN)
+        assert last["momentum"] == 1, "the older copy's data came back"
+        return last
+
+    def test_restoring_a_copy_from_before_the_purchase_keeps_the_license(self):
+        last = self.restore_oldest({}, self.BOUGHT)
+        assert last["isPro"] is True and last["key"] == self.BOUGHT["key"]
+
+    def test_restoring_a_copy_does_not_bring_a_refunded_license_back(self):
+        last = self.restore_oldest(self.BOUGHT, {**self.BOUGHT, "status": "refunded"})
+        assert last["isPro"] is False
+
+    def test_a_lost_license_can_still_come_back_from_a_copy(self):
+        last = self.restore_oldest(self.BOUGHT, {"key": "", "status": ""})
+        assert last["isPro"] is True and last["key"] == self.BOUGHT["key"]
 
     def test_a_backup_can_be_restored_and_the_restore_undone(self):
         steps = self.run(self.save(1), {"do": "age-backups", "days": 1}, self.save(2), self.save(3),

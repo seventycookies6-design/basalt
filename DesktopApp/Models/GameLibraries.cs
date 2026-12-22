@@ -225,7 +225,9 @@ public static class GameLibraries
 
         // "installdir" is one folder's name. Anything else would point the
         // block somewhere the manifest has no business pointing it.
-        if (installDir is "." or ".." || installDir.IndexOfAny(new[] { '\\', '/', ':' }) >= 0) return null;
+        // Windows drops trailing dots and spaces, so a name made only of them
+        // is the games folder itself: blocking one game would block them all.
+        if (installDir.TrimEnd(' ', '.').Length == 0 || installDir.IndexOfAny(new[] { '\\', '/', ':' }) >= 0) return null;
 
         if (SteamToolIds.Contains(id)
             || SteamToolNames.Any(tool => name.StartsWith(tool, StringComparison.OrdinalIgnoreCase)))

@@ -211,10 +211,10 @@
         to Basalt, of the same Windows installation id and your Windows
         account's security identifier (SID). Until the license server has
         confirmed the second device identifier, both are sent together; after
-        that only the second is. Only the hashes are sent, never the values
-        they are made from. The
-        name is your computer's name and Windows user name, which may contain
-        your name. Nothing else about the computer is sent. When a computer is
+        that only the second is. The installation id and the SID are sent only
+        inside those hashes. The
+        name is your computer's name and Windows user name, sent as they are,
+        and may contain your name. Nothing else about the computer is sent. When a computer is
         activated, the license server gives it a seat token, a value that can
         only free that computer's own seat. Basalt keeps it on your computer
         and sends it back, with the device identifier, when you deactivate a
@@ -232,7 +232,8 @@
   <h3>What stays on your computer</h3>
   <p>Your block list, focus sessions, journal entries, momentum score, templates,
   schedules and preferences are stored locally and encrypted with Windows DPAPI
-  under your user account. <strong>None of it is uploaded.</strong> We do not know which
+  under your user account, with backup copies from the last seven days it was used and any
+  settings file Basalt could not read. <strong>None of it is uploaded.</strong> We do not know which
   applications or websites you block, when you work, or what you write in your journal.</p>
   <p>On Android these are kept in the app's private storage instead of DPAPI.
   If backup is turned on for your phone, Android may include them in your

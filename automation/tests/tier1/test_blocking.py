@@ -1261,7 +1261,8 @@ class TestGameLibraryFilesAreReadTolerantly:
         game = self.steam(self.MANIFEST.replace("Counter-Strike 2", 'Say \\"Hello\\"'))
         assert game["name"] == 'Say "Hello"'
 
-    @pytest.mark.parametrize("installdir", ["..", ".", "..\\\\..\\\\Windows", "C:\\\\Windows", "a/b"])
+    @pytest.mark.parametrize("installdir", ["..", ".", "..\\\\..\\\\Windows", "C:\\\\Windows", "a/b",
+                                            "...", ". ."])
     def test_an_install_folder_that_is_not_one_folder_name_is_refused(self, installdir):
         """The manifest must not be able to point a block outside the games folder."""
         assert self.steam(self.MANIFEST.replace("Counter-Strike Global Offensive", installdir)) is None

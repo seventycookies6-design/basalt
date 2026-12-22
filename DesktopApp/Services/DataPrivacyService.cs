@@ -97,7 +97,8 @@ public static class DataPrivacyService
         // launch moved aside. Before the overhaul those quarantined copies,
         // which hold sprints, journal lines and the license key, survived
         // "Delete everything".
-        settingsService.PurgeEverything();
+        if (!settingsService.PurgeEverything())
+            throw new IOException("some settings files or backups could not be deleted");
 
         // Start with Windows is a registry value, not part of the settings
         // file, so it has to be removed by name. Left behind, Basalt would

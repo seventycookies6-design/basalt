@@ -178,6 +178,16 @@ public class SettingsService
                 LastLoad = new SettingsLoadReport(
                     SettingsLoadOutcome.RestoredFromBackup,
                     writtenUtc ?? File.GetLastWriteTimeUtc(candidate), kept, reason);
+                // Back in place now, not at the next save: a crash before then
+                // would leave no settings file, which reads as a first launch.
+                try
+                {
+                    File.Copy(candidate, SettingsPath, overwrite: false);
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn($"could not put the recovered settings back yet: {ex.Message}");
+                }
                 return loaded!;
             }
 
@@ -296,15 +306,16 @@ public class SettingsService
     /// <summary>
     /// Makes <paramref name="backupPath"/> the settings file. The file it
     /// replaces is kept as the save before the latest, so a restore can itself
-    /// be undone. After this the settings in memory are stale: saving is
-    /// switched off and the caller restarts the app.
+    /// be undone. The license stays the one held now, whatever the copy says
+    /// (<see cref="AppSettings.CarryLicenseFrom"/>). After this the settings in
+    /// memory are stale: saving is switched off and the caller restarts the app.
     /// </summary>
     public bool TryRestore(string backupPath, out string? error)
     {
         lock (_gate)
         {
             error = null;
-            if (!TryRead(backupPath, out _, out _, out _, out var reason))
+            if (!TryRead(backupPath, out var restored, out _, out _, out var reason))
             {
                 error = reason;
                 return false;
@@ -313,7 +324,9 @@ public class SettingsService
             try
             {
                 var temp = SettingsPath + ".tmp";
-                File.Copy(backupPath, temp, overwrite: true);
+                if (File.Exists(SettingsPath) && TryRead(SettingsPath, out var current, out _, out _, out _))
+                    restored!.CarryLicenseFrom(current!);
+                WriteEnvelope(temp, Encoding.UTF8.GetBytes(JsonSerializer.Serialize(restored, JsonOpts)));
                 var restoringLastSave = string.Equals(
                     Path.GetFullPath(backupPath), Path.GetFullPath(LastSavePath), StringComparison.OrdinalIgnoreCase);
 
@@ -367,24 +380,9 @@ public class SettingsService
             if (_lastWrittenPlain is not null && plain.AsSpan().SequenceEqual(_lastWrittenPlain))
                 return;
 
-            var cipher = ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser);
-
-            var envelope = new Envelope
-            {
-                WrittenUtc = DateTime.UtcNow.ToString("o"),
-                Data = Convert.ToBase64String(cipher),
-            };
-
-            // Write-then-replace so a crash mid-write cannot truncate the file,
-            // and flush to the disk itself first: a rename can otherwise outlive
-            // the data it points at across a power cut, leaving a file of zeros.
+            // Write-then-replace so a crash mid-write cannot truncate the file.
             var temp = SettingsPath + ".tmp";
-            var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(envelope, JsonOpts));
-            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(bytes, 0, bytes.Length);
-                stream.Flush(flushToDisk: true);
-            }
+            WriteEnvelope(temp, plain);
 
             if (File.Exists(SettingsPath))
             {
@@ -402,6 +400,24 @@ public class SettingsService
             _diskFileKnownGood = true;
             EnsureDailyBackup();
         }
+    }
+
+    /// <summary>
+    /// Encrypts <paramref name="plain"/> into <paramref name="path"/>, flushed
+    /// to the disk itself: a rename can otherwise outlive the data it points at
+    /// across a power cut, leaving a file of zeros.
+    /// </summary>
+    private static void WriteEnvelope(string path, byte[] plain)
+    {
+        var envelope = new Envelope
+        {
+            WrittenUtc = DateTime.UtcNow.ToString("o"),
+            Data = Convert.ToBase64String(ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser)),
+        };
+        var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(envelope, JsonOpts));
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        stream.Write(bytes, 0, bytes.Length);
+        stream.Flush(flushToDisk: true);
     }
 
     /// <summary>
@@ -435,14 +451,23 @@ public class SettingsService
     /// <summary>
     /// <see cref="Reset"/>, plus the unreadable files earlier loads moved
     /// aside. Those hold sprints, journal lines and the license key, so
-    /// "Delete everything" has to take them too.
+    /// "Delete everything" has to take them too. False when anything is still
+    /// there (another program holds it open), so nobody is told it is gone.
+    /// Once it is gone, saving is off until the restart: a timer's save would
+    /// write it all back.
     /// </summary>
-    public void PurgeEverything()
+    public bool PurgeEverything()
     {
         lock (_gate)
         {
             Reset();
             foreach (var path in UnreadableFiles()) DeleteQuietly(path);
+
+            var gone = !File.Exists(SettingsPath) && !File.Exists(SettingsPath + ".tmp")
+                && !File.Exists(LastSavePath) && !Directory.Exists(BackupDirectory)
+                && UnreadableFiles().Count == 0;
+            if (gone) _frozenUntilRestart = true;
+            return gone;
         }
     }
 

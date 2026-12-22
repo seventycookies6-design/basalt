@@ -1297,7 +1297,7 @@ public class SettingsViewModel : ViewModelBase
         catch (Exception ex)
         {
             Log.Error("delete everything failed", ex);
-            DataStatusText = "Couldn't delete everything — see the log.";
+            DataStatusText = "Some of your data could not be deleted. Another program may be using the files. Try again in a minute.";
             IsBusy = false;
             return;
         }

@@ -453,9 +453,10 @@ public class AppBlockerService : IDisposable
     /// copies <see cref="IsEnforcing"/> before it lists processes, so a sweep
     /// that began just before <see cref="StopEnforcing"/> (a sprint ending, a
     /// break starting) carries a stale answer. Asked again under the gate
-    /// before every close or kill, so a break never closes an app (#289).
+    /// before every close or kill, so a break never closes an app (#289). The
+    /// notice band asks too: the sleep window closes apps with no sprint running.
     /// </summary>
-    private bool StillEnforcing()
+    public bool StillEnforcing()
     {
         lock (_gate)
         {
@@ -634,6 +635,16 @@ public class AppBlockerService : IDisposable
                 {
                     alreadyClosing = _closingAt.TryGetValue(key, out deadline);
                     quiet = _couldNotClose.Contains(key);
+                }
+
+                // It could not be closed before and it can be now: reopened
+                // without administrator rights. It is about to be closed, so it
+                // gets the warning again; staying quiet closed it unannounced.
+                if (quiet && !alreadyClosing && processes.All(CanBeClosed))
+                {
+                    lock (_gate) _couldNotClose.Remove(key);
+                    quiet = false;
+                    firstSighting = true;
                 }
 
                 if (!alreadyClosing)
@@ -940,6 +951,22 @@ public class AppBlockerService : IDisposable
             AtUtc: DateTime.UtcNow,
             Outcome: outcome,
             CountsAsDistraction: counts));
+    }
+
+    /// <summary>
+    /// Whether Windows lets Basalt end this process. It refuses the handle for
+    /// one running as administrator, which is the usual reason a close fails.
+    /// </summary>
+    private static bool CanBeClosed(Process process)
+    {
+        try
+        {
+            return !process.SafeHandle.IsInvalid;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static string SafeName(Process process)

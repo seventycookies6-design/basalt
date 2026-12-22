@@ -852,6 +852,12 @@ internal static partial class Commands
                 {
                     case "save":
                         settings.MomentumScore = (double)step["momentum"]!;
+                        if (step.ContainsKey("key"))
+                        {
+                            settings.LicenseKey = (string)step["key"]!;
+                            settings.IsPro = (string?)step["status"] == "active";
+                            settings.LicenseStatus = (string?)step["status"] ?? "";
+                        }
                         service.Save(settings);
                         break;
                     case "reopen":
@@ -860,6 +866,8 @@ internal static partial class Commands
                         settings = service.Load();
                         result["outcome"] = service.LastLoad.Outcome.ToString();
                         result["momentum"] = settings.MomentumScore;
+                        result["key"] = settings.LicenseKey;
+                        result["isPro"] = settings.IsPro;
                         result["kept"] = service.LastLoad.KeptUnreadableFile is { } kept && File.Exists(kept);
                         result["restoredWritten"] = service.LastLoad.RestoredCopyWrittenUtc is not null;
                         result["needsNotice"] = service.LastLoad.NeedsNotice;
@@ -902,8 +910,15 @@ internal static partial class Commands
                         service.Reset();
                         break;
                     case "purge":
-                        service.PurgeEverything();
+                        result["gone"] = service.PurgeEverything();
                         break;
+                    case "purge-while-open":
+                    {
+                        // Another program (antivirus, sync) has the file open.
+                        using var held = new FileStream(service.SettingsPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                        result["gone"] = service.PurgeEverything();
+                        break;
+                    }
                     case "restore":
                     {
                         var backups = service.ListBackups();

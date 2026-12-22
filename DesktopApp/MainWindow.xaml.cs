@@ -782,7 +782,7 @@ public partial class MainWindow : Window
                 _noticeBand = new Views.NoticeBandWindow();
                 _noticeBand.Clicked += (_, _) => BringToFront();
             }
-            _noticeBand.Present(request, () => Vm?.Blocker.IsEnforcing == true);
+            _noticeBand.Present(request, () => Vm?.Blocker.StillEnforcing() == true);
         }
         catch (Exception ex)
         {
