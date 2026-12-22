@@ -54,7 +54,7 @@ function Front($what) { $q = [uint32]0; [void][W.F]::GetWindowThreadProcessId([W
 Add-Type -Namespace W -Name K -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);'
 function Ctrl($key) { $z = [UIntPtr]::Zero; [W.K]::keybd_event(0x11,0x1D,0,$z); Start-Sleep -Milliseconds 80; [W.K]::keybd_event($key,[byte]($key-0x2F),0,$z); Start-Sleep -Milliseconds 80; [W.K]::keybd_event($key,[byte]($key-0x2F),2,$z); Start-Sleep -Milliseconds 40; [W.K]::keybd_event(0x11,0x1D,2,$z); Start-Sleep 2 }
 Front 'before keys'; Ctrl 0x33; Shot 'ctrl3'
-Ctrl 0x32; Click 456 134; Click 558 272; Start-Sleep 2; Shot 'add-app'
+Ctrl 0x32; Click 456 134; Click 558 272; Start-Sleep 2; Click 1034 316; Shot 'add-app'; Copy-Item "$env:TEMP\try\settings.json" shots\blocked.json
 Ctrl 0x34; Shot 'settings'
 $sh2 = New-Object -ComObject Shell.Application; $sh2.MinimizeAll(); Start-Sleep 2; $log += Cpu 'minimised'
 Stop-Process -Id $b.Id
