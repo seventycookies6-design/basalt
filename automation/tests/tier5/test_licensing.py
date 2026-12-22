@@ -1455,6 +1455,62 @@ class TestAFreePurchaseSurvivesAWipedDatabase:
         assert out["isPro"] is False and out["reason"] == "not_found", out
 
 
+class TestAStripeErrorIsNotAVerdict:
+    """
+    /validate answered not_found with HTTP 200 when its cache was empty and
+    Stripe errored, and the app locks a paying customer out on any 200.
+    """
+
+    @pytest.mark.parametrize("who", ["{ licenseKey: KEY }", "{ email: EMAIL }",
+                                     "{ licenseKey: KEY, email: EMAIL }"])
+    def test_a_wiped_cache_during_an_outage_says_try_again(self, tmp_path, who):
+        out = _fake_stripe(tmp_path, f"""
+            const session = buy(t.world);
+            await t.webhook('checkout.session.completed', session);
+            t.wipe();
+            t.world.down = true;
+            const during = await t.post('/validate', {who});
+            t.world.down = false;
+            const after = await t.post('/validate', {who});
+            return {{ during, after }};
+        """)
+        assert out["during"]["http"] == 503, out
+        assert "reason" not in out["during"], out
+        assert out["after"]["http"] == 200 and out["after"]["isPro"] is True, out
+
+    def test_a_cached_license_still_works_during_an_outage(self, tmp_path):
+        out = _fake_stripe(tmp_path, """
+            const session = buy(t.world);
+            await t.webhook('checkout.session.completed', session);
+            t.world.down = true;
+            return await t.post('/validate', { licenseKey: KEY });
+        """)
+        assert out["http"] == 200 and out["isPro"] is True, out
+
+    @pytest.mark.parametrize("down,http", [("'search'", 200), ("true", 503)])
+    def test_a_second_purchase_never_stands_in_for_the_key(self, tmp_path, down, http):
+        """The cache holds only the other purchase under the same address."""
+        out = _fake_stripe(tmp_path, f"""
+            const session = buy(t.world);
+            await t.webhook('checkout.session.completed', session);
+            t.wipe();
+            const OTHER = 'FS-AAAA-BBBB-CCCC-DDDD';
+            t.db.createPending(OTHER, EMAIL, null);
+            t.db.activate(OTHER, {{ status: 'active', email: EMAIL }});
+            t.world.down = {down};
+            return await t.post('/validate', {{ licenseKey: KEY, email: EMAIL }});
+        """)
+        assert out["http"] == http, out
+        if http == 200:
+            assert out["isPro"] is True and out["licenseKey"] == "FS-295X-1XXH-R8HF-4VKK", out
+
+    def test_a_key_nobody_bought_is_still_refused(self, tmp_path):
+        out = _fake_stripe(tmp_path, """
+            return await t.post('/validate', { licenseKey: KEY, email: EMAIL });
+        """)
+        assert out["http"] == 200 and out["reason"] == "not_found", out
+
+
 class TestOneSyncForEveryPath:
     """The webhook, success page, /validate and recovery share one writer."""
 

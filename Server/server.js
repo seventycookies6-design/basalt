@@ -146,8 +146,9 @@ function requireStripe(res) {
  * discounted to zero has no payment, so its key is stamped on the Customer.
  *
  * Returns { payment | subscription | session, licenseKey, customer? } or null.
+ * Null also covers "Stripe would not answer"; `lookup.failed` tells the two apart.
  */
-async function recoverFromStripe({ key, email }) {
+async function recoverFromStripe({ key, email }, lookup = {}) {
   if (!stripe) return null;
 
   // 1. By licence key, which create-checkout and the minting path both stamp
@@ -172,6 +173,7 @@ async function recoverFromStripe({ key, email }) {
       }
     } catch (err) {
       // Search is eventually consistent and unavailable on brand-new accounts.
+      lookup.failed = true;
       log(`recover by key failed: ${err.message}`);
     }
   }
@@ -232,6 +234,7 @@ async function recoverFromStripe({ key, email }) {
         customer: chosen.customer,
       };
     } catch (err) {
+      lookup.failed = true;
       log(`recover by email failed: ${err.message}`);
     }
   }
@@ -779,23 +782,37 @@ app.post('/validate', limiter.middleware('validate'), async (req, res) => {
    * been lost, was handed a *different* subscription's key.
    *
    * Each step also asks Stripe, because the database is only a cache and may
-   * have been wiped by a redeploy.
+   * have been wiped by a redeploy. A presented key is looked for among all the
+   * address's purchases in Stripe before the cache is asked by address: the
+   * cache may hold only the other purchase.
    */
+  const lookup = {};
   const recover = async (criteria) => {
-    const found = await recoverFromStripe(criteria);
+    const found = await recoverFromStripe(criteria, lookup);
     if (!found) return null;
     try {
       return await rehydrate(found, email, key);
     } catch (err) {
+      lookup.failed = true;
       log(`rehydrate failed: ${err.message}`);
       return null;
     }
   };
 
   let row = key ? db.findByKey(key) : null;
-  if (!row && key) row = await recover({ key });
+  if (!row && key) row = await recover({ key, email });
   if (!row && email) row = db.findByEmail(email);
-  if (!row && email) row = await recover({ key, email });
+  if (!row && email && !key) row = await recover({ email });
+
+  // Stripe failed, so "no such purchase" (or somebody's other purchase, found
+  // by address) is not an answer. The app treats every 200 as a verdict and
+  // would lock a paying customer out; on a 5xx it retries and keeps the license.
+  if (lookup.failed && (!row || (key && row.license_key !== key))) {
+    return res.status(503).json({
+      error: 'lookup_unavailable',
+      message: "We couldn't check that license just now. Try again in a minute.",
+    });
+  }
 
   if (!row) {
     return res.json({
