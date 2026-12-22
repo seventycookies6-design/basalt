@@ -12,8 +12,10 @@ desk: it moves windows and starts sprints.
 2. Build Release, and set the clock to a Sunday afternoon, so the sample
    sprints fill "This week" and no sleep block is on.
 3. Run `python automation/capture/capture_screens.py`.
-4. Copy the four files over the ones in `Website/media/`, then set the clock
-   back.
+4. Copy the four files over the ones in `Website/media/`.
+5. Set the clock back, and delete the future-dated file in
+   `%APPDATA%\FlowShield\logs`. The UI tests read the newest log by name, so
+   every test that checks the log fails while it's there.
 
 ## What the sample data is, and is not
 
