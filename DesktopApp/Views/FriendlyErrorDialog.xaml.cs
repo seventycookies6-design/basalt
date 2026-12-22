@@ -33,6 +33,7 @@ public partial class FriendlyErrorDialog : Window
     public FriendlyErrorDialog(Exception exception)
     {
         InitializeComponent();
+        Infrastructure.TitleBar.FollowTheme(this);
         _diagnostic = Diagnostic(exception);
 
         // WPF refuses an Owner that was never shown, and that refusal used to
