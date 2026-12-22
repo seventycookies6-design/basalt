@@ -1,21 +1,17 @@
 <#
 .SYNOPSIS
-    Publish Website/ to the gh-pages branch, which GitHub Pages serves.
+    Publish Website/ to the gh-pages branch, which Cloudflare Pages serves.
 
 .DESCRIPTION
-    GitHub Pages can only serve a branch root or a /docs folder, and the site
-    lives in Website/. Rather than duplicating it into /docs, this splits
-    Website/ into its own commit history and force-pushes that to gh-pages.
-
-    A GitHub Actions workflow could publish the site instead. It hasn't been
-    set up, so publishing stays a deliberate, one-person step run from an
-    up-to-date main (see CLAUDE.md).
+    Cloudflare Pages watches gh-pages and nothing else, so merging to main
+    doesn't publish the site. This splits Website/ into its own commit history
+    and force-pushes that to gh-pages. It is a deliberate, one-person step run
+    from an up-to-date main.
 
 .PARAMETER BetaIsOver
-    Required. The site is deliberately offline during the internal beta
-    (#165): GitHub Pages' terms forbid selling from it, so it moves to another
-    host before launch anyway (#166). Until then this script refuses to run, so
-    an agent following older instructions cannot quietly put it back up.
+    Required. Publishing puts the site in front of customers, so a person
+    decides it. Without the switch the script refuses, so an agent following
+    older instructions cannot quietly publish.
 
 .EXAMPLE
     pwsh tools/publish_site.ps1 -BetaIsOver
@@ -25,9 +21,9 @@ param([switch]$BetaIsOver)
 
 if (-not $BetaIsOver) {
     Write-Host ''
-    Write-Host '  Not publishing: the site is offline for the internal beta (#165).' -ForegroundColor Yellow
+    Write-Host '  Not publishing: this puts the site in front of customers, so a person decides.' -ForegroundColor Yellow
     Write-Host '  Preview it locally instead:  python -m http.server 5500 -d Website' -ForegroundColor Yellow
-    Write-Host '  It returns with the go-live batch (#166), on a host that allows selling.' -ForegroundColor Yellow
+    Write-Host '  When Miles or Keenan says so, run it again with -BetaIsOver.' -ForegroundColor Yellow
     Write-Host ''
     exit 1
 }
@@ -99,9 +95,7 @@ if ($push.ExitCode -ne 0) {
     exit 1
 }
 
-$remote = ((Invoke-Git remote get-url origin).Output | Select-Object -First 1) `
-    -replace '\.git$', '' -replace '^https://github\.com/', ''
 Write-Host ''
 Write-Host '  Published.' -ForegroundColor Green
-Write-Host "  Pages usually refreshes within a minute: https://$($remote.Split('/')[0]).github.io/$($remote.Split('/')[1])/"
+Write-Host '  Cloudflare Pages builds it in a minute or two: https://REPLACE-ME.pages.dev'
 Write-Host ''

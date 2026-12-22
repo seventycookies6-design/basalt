@@ -5,7 +5,7 @@ focus app already used that name. The repository, the installed `FlowShield.exe`
 the settings folder and `flowshield://` links keep the old name for now.*
 
 **[Download for Windows](https://github.com/seventycookies6-design/basalt/releases/latest/download/FlowShield-win-Setup.exe)**
-· **[Site](https://seventycookies6-design.github.io/flowshield/)**
+· **[Site](https://REPLACE-ME.pages.dev/)**
 · **[Licence server](https://flowshield-license-server.onrender.com)**
 
 Basalt is free for 7 days with everything unlocked, then a **one-time
@@ -95,7 +95,7 @@ Put your test keys in `.stripe_keys.json` (see **`STRIPE_SETUP.md`**), then
 create the product, price and Payment Link in one command:
 
 ```bash
-node tools/setup_stripe_store.js --site https://seventycookies6-design.github.io/flowshield
+node tools/setup_stripe_store.js --site https://REPLACE-ME.pages.dev
 ```
 
 It is idempotent — everything it creates is tagged `metadata.app=flowshield` and
@@ -155,10 +155,10 @@ Builds are **not code signed**, so SmartScreen warns every customer.
 ## Publishing the site
 
 ```bash
-pwsh tools/publish_site.ps1
+pwsh tools/publish_site.ps1 -BetaIsOver
 ```
 
-Splits `Website/` onto the `gh-pages` branch that Pages serves, after refusing
+Splits `Website/` onto the `gh-pages` branch that Cloudflare Pages serves, after refusing
 to publish if any Stripe secret has crept into `Website/` or if
 `.stripe_keys.json` has become tracked.
 

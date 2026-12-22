@@ -30,7 +30,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
   public var isPro: Bool = false
   public var trialStartedUtc: Date? = nil
   public var licenseServerUrl: String = "https://flowshield-license-server.onrender.com"
-  public var websiteUrl: String = "https://seventycookies6-design.github.io/flowshield"
+  public var websiteUrl: String = "https://REPLACE-ME.pages.dev"
   public var licenseCheckedUtc: Date? = nil
   public var licenseStatus: String = ""
   public var deviceCount: Int = 0

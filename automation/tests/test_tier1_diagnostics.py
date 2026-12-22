@@ -254,7 +254,7 @@ class TestTheLog:
 class TestSupportLinks:
     def test_the_support_page_is_the_one_the_site_ships(self):
         links = probe({"cmd": "help-links"})
-        assert links["support_url"] == "https://seventycookies6-design.github.io/flowshield/support.html"
+        assert links["support_url"] == "https://REPLACE-ME.pages.dev/support.html"
 
     def test_the_app_and_the_site_give_the_same_support_email(self):
         links = probe({"cmd": "help-links"})

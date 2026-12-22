@@ -19,7 +19,7 @@ const APP_NAME = 'Basalt';
 
 const FROM = process.env.EMAIL_FROM || 'Basalt <onboarding@resend.dev>';
 const REPLY_TO = process.env.EMAIL_REPLY_TO || '';
-const SITE_URL = (process.env.WEBSITE_URL || 'https://seventycookies6-design.github.io/flowshield')
+const SITE_URL = (process.env.WEBSITE_URL || 'https://REPLACE-ME.pages.dev')
   .replace(/\/$/, '');
 
 /* ------------------------------------------------------------------ template */

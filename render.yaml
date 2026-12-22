@@ -28,12 +28,12 @@ services:
       # Where the marketing site lives. Checkout success/cancel URLs are built
       # from this, so it must be the real published origin.
       - key: WEBSITE_URL
-        value: https://seventycookies6-design.github.io/flowshield
+        value: https://REPLACE-ME.pages.dev
 
       # Browser origins allowed to call this API. The desktop app sends no
       # Origin header and is unaffected.
       - key: ALLOWED_ORIGINS
-        value: https://seventycookies6-design.github.io
+        value: https://REPLACE-ME.pages.dev
 
       # Who licence emails come from. Must be an address on a domain the mail
       # provider has verified, or it will be rejected.
