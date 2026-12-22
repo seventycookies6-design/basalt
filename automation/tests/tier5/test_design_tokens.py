@@ -621,8 +621,14 @@ class TestLightThemeSwitchF21:
 
     def test_the_title_bar_and_the_tray_icon_follow_the_theme(self):
         window = self.read("MainWindow.xaml.cs")
-        assert "ThemeService.IsLight ? 0 : 1" in window, \
+        assert "ThemeService.IsLight ? 0 : 1" in self.read("Infrastructure/TitleBar.cs"), \
             "DWM's dark title bar must be off in the light theme"
+        assert "TitleBar.Apply(this)" in window
+        for xaml in (Path(DESKTOP_DIR) / "Views").glob("*.xaml"):
+            text = xaml.read_text(encoding="utf-8")
+            if "<Window " in text and 'WindowStyle="None"' not in text:
+                assert "TitleBar.FollowTheme(this)" in self.read(f"Views/{xaml.name}.cs"), \
+                    f"{xaml.name} would open with a white title bar in the dark theme"
         assert "ThemeService.Changed += OnThemeChanged" in window, \
             "the window must redraw what it painted in code when the theme changes"
         countdown = window.split("private static System.Drawing.Icon? CountdownIcon(")[1]
