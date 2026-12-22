@@ -17,10 +17,15 @@ class TestSchedulePageKeepsTheSleepWindow:
 
 
     def test_the_tab_keeps_its_id_and_shortcut(self):
+        """#433: Plans took Schedule's place in the rail, second, on Ctrl+2.
+        The old page name still opens Plans at its Schedules section."""
         xaml = (Path(DESKTOP_DIR) / "MainWindow.xaml").read_text(encoding="utf-8")
-        assert 'AutomationProperties.AutomationId="Tab_SleepBlocking"' in xaml
-        assert 'Key="D4" Command="{Binding NavigateCommand}" CommandParameter="SleepBlocking"' in xaml
-        assert 'Text="Schedule"' in xaml
+        assert 'AutomationProperties.AutomationId="Tab_Plans"' in xaml
+        assert 'Key="D2" Command="{Binding NavigateCommand}" CommandParameter="Plans"' in xaml
+        assert 'Text="Plans"' in xaml
+        main = (Path(DESKTOP_DIR) / "ViewModels" / "MainViewModel.cs").read_text(encoding="utf-8")
+        assert 'else if (p is "SleepBlocking" or "Schedule") OpenPlans(PlansSection.Schedules);' in main
+        assert 'else if (p is "BlockedApps") OpenPlans(PlansSection.Blocklists);' in main
 
     def test_every_new_id_is_on_a_real_control(self):
         xaml = (Path(DESKTOP_DIR) / "Views" / "ScheduleView.xaml").read_text(encoding="utf-8")
@@ -93,9 +98,9 @@ class TestSchedulePageNamesAndLabels:
         assert 'Text="{Binding BreakMinutesLabel}"' in xaml
         assert "(5–240)" not in xaml and "(1–60)" not in xaml, "a typed limit can drift from the constant"
         vm = self.VM.read_text(encoding="utf-8")
-        assert "SPRINT MINUTES ({StudyTemplate.MinSprintMinutes}" in vm
+        assert "Sprint minutes ({StudyTemplate.MinSprintMinutes}" in vm
         assert "{StudyTemplate.MaxSprintMinutes})" in vm
-        assert "BREAK MINUTES ({CycleState.MinBreakMinutes}" in vm
+        assert "Break minutes ({CycleState.MinBreakMinutes}" in vm
         assert "{CycleState.MaxBreakMinutes})" in vm
 
     def test_the_active_profile_chip_has_an_id_no_profile_name_can_produce(self):
@@ -479,6 +484,7 @@ class TestScheduledSprintsGoThroughStart:
                                        ("Button", "HeadsUpStartNowButton"), ("Button", "HeadsUpSkipButton")):
             assert re.search(rf'<{control}\b[^>]*AutomationProperties\.AutomationId="{automation_id}"', xaml), \
                 f"{automation_id} must sit on a {control} (#134)"
+        xaml = (Path(DESKTOP_DIR) / "MainWindow.xaml").read_text(encoding="utf-8")
         assert re.search(r'<Button\b[^>]*AutomationProperties\.AutomationId="\{Binding Name, '
                          r'StringFormat=TemplateChip_\{0\}\}"', xaml)
 
@@ -488,8 +494,10 @@ class TestScheduledSprintsGoThroughStart:
         assert re.search(r"public bool TemplatesVisible\s*=>\s*!IsRunning && !IsOnBreak", today)
         assert "if (IsRunning || IsOnBreak || _main.IsLocked) return;" in \
             self.member(today, "public void ApplyTemplate(")
-        assert 'Visibility="{Binding TemplatesVisible, Converter={StaticResource BoolVis}}"' in \
-            self.TODAY_XAML.read_text(encoding="utf-8")
+        rail = (Path(DESKTOP_DIR) / "MainWindow.xaml").read_text(encoding="utf-8").split('x:Name="PresetRail"')[1]
+        assert 'Binding="{Binding Today.TemplatesVisible}" Value="True"' in rail
+        for gate in ("IsLocked", "TermsGateVisible", "FirstRun.IsVisible", "ActivationPromptVisible"):
+            assert f'Binding="{{Binding {gate}}}" Value="False"' in rail
 
     def test_the_scheduled_sprint_notice_is_switchable_like_the_others(self):
         settings_vm = self.code(Path(DESKTOP_DIR) / "ViewModels" / "SettingsViewModel.cs")
@@ -499,10 +507,11 @@ class TestScheduledSprintsGoThroughStart:
         assert 'AutomationProperties.AutomationId="NotifyScheduledSprintToggle"' in xaml
 
     def test_the_schedule_page_scroller_is_not_a_tab_stop(self):
-        """Controller note (PR A): it drew a dashed focus rectangle round the whole page."""
-        xaml = (Path(DESKTOP_DIR) / "Views" / "ScheduleView.xaml").read_text(encoding="utf-8")
+        """Controller note (PR A): it drew a dashed focus rectangle round the whole page.
+        Since #433 the page that scrolls is Plans."""
+        xaml = (Path(DESKTOP_DIR) / "Views" / "PlansView.xaml").read_text(encoding="utf-8")
         scroller = xaml.split("<ScrollViewer", 1)[1].split(">", 1)[0]
-        assert 'AutomationProperties.AutomationId="SchedulePageScroll"' in scroller
+        assert 'AutomationProperties.AutomationId="PlansPageScroll"' in scroller
         assert 'Focusable="False"' in scroller
 
     def test_the_new_copy_keeps_to_the_house_voice(self):
@@ -580,7 +589,7 @@ class TestTodayGrewARowAndItsControlsStayReachable:
             "the countdown was left scrolled up under the page header"
         fresh_app.cancel_sprint()
         time.sleep(0.8)
-        assert "cancelled" in fresh_app.session_state().lower(), \
+        assert "canceled" in fresh_app.session_state().lower(), \
             "Cancel sprint could not be clicked where it was left"
 
 
@@ -1173,3 +1182,311 @@ class TestDeleteEverythingKeepsTheTrialStart:
         guard = (automation / "core" / "settings_guard.py").read_text(encoding="utf-8")
         assert "_back_up_trial_record()" in guard.split("def back_up()", 1)[1].split("\ndef ", 1)[0]
         assert "_restore_trial_record()" in guard.split("def restore()", 1)[1].split("\ndef ", 1)[0]
+
+
+class TestPlansKeepsItsPromises433:
+    """
+    #433 merged Blocked Apps and Schedule into Plans. The links that led to
+    them lead to Plans' sections, Edit on another blocklist's row goes through
+    the same Sealed and trial refusals as switching, and a template's Start on
+    Plans is Today's own start, gates and all.
+    """
+
+    VM = Path(DESKTOP_DIR) / "ViewModels"
+
+    def test_todays_links_open_their_section(self):
+        today = (self.VM / "TodayViewModel.cs").read_text(encoding="utf-8")
+        assert "OpenPlansCommand = new RelayCommand(() => _main.OpenPlans(PlansSection.Schedules));" in today
+        assert "OpenTemplatesCommand = new RelayCommand(() => _main.OpenPlans(PlansSection.Templates));" in today
+        assert "OpenBlocklistsCommand = new RelayCommand(() => _main.OpenPlans(PlansSection.Blocklists));" in today
+        xaml = (Path(DESKTOP_DIR) / "MainWindow.xaml").read_text(encoding="utf-8")
+        templates_link = xaml.split('AutomationProperties.AutomationId="EditTemplatesLink"')[0].rsplit("<Button", 1)[1]
+        assert 'Command="{Binding OpenTemplatesCommand}"' in templates_link
+
+    def test_edit_on_another_row_opens_it_through_the_guarded_path(self):
+        """
+        Overhaul item 16: Edit no longer switches the blocklist in use, so the
+        Sealed and ended-trial refusal it used to get from SelectProfile is
+        its own guard, ahead of opening anything.
+        """
+        vm = (self.VM / "BlockedAppsViewModel.cs").read_text(encoding="utf-8")
+        body = vm.split("private void EditProfile(BlocklistRow? row, EditorFocus focus)")[1].split("\n    }")[0]
+        assert "SelectProfile(" not in body, "opening a blocklist must not put it in use"
+        guard = "if (!row.IsActive && !GuardProfileEdit()) return;"
+        assert guard in body, "a Sealed sprint or an ended trial must not open another blocklist for editing"
+        assert body.index(guard) < body.index("OpenForEditing(row.Profile, focus);")
+
+    def test_start_on_plans_is_todays_start(self):
+        vm = (self.VM / "ScheduleViewModel.cs").read_text(encoding="utf-8")
+        body = vm.split("private void StartTemplate(TemplateRow? row)")[1].split("\n    }")[0]
+        assert "_main.Today.StartTemplateCommand.Execute(row);" in body
+
+    def test_add_schedule_is_the_only_primary_button_on_plans(self):
+        for view in ("PlansView.xaml", "BlockedAppsView.xaml", "ScheduleView.xaml", "SleepBlockingView.xaml"):
+            xaml = (Path(DESKTOP_DIR) / "Views" / view).read_text(encoding="utf-8")
+            primaries = re.findall(r'<Button\b[^>]*Style="\{StaticResource BtnPrimary\}"[^>]*>', xaml)
+            if view == "ScheduleView.xaml":
+                assert len(primaries) == 1 and 'AutomationId="AddScheduleButton"' in primaries[0]
+            else:
+                assert not primaries, view
+
+    def test_no_middle_dots_on_plans(self):
+        for view in ("BlockedAppsView.xaml", "ScheduleView.xaml", "SleepBlockingView.xaml"):
+            xaml = (Path(DESKTOP_DIR) / "Views" / view).read_text(encoding="utf-8")
+            assert "\u00b7" not in xaml and "&#183;" not in xaml, view
+        schedule_vm = (self.VM / "ScheduleViewModel.cs").read_text(encoding="utf-8")
+        assert "\\u00B7" not in schedule_vm
+
+
+class TestPlansFindingsFromARealPc433:
+    """
+    Three things a real Windows 11 laptop showed on Plans (#433 follow-up).
+    Each assertion fails against the code before the fix.
+    """
+
+    SCHEDULE_VM = Path(DESKTOP_DIR) / "ViewModels" / "ScheduleViewModel.cs"
+    SCHEDULE_VIEW = Path(DESKTOP_DIR) / "Views" / "ScheduleView.xaml"
+    BLOCKED_VM = Path(DESKTOP_DIR) / "ViewModels" / "BlockedAppsViewModel.cs"
+
+    def test_the_empty_line_allows_for_the_sleep_row_above_it(self):
+        # Sleep blocking is always a row in Schedules, so a bare "No schedules
+        # yet" under it contradicted the row.
+        vm = self.SCHEDULE_VM.read_text(encoding="utf-8")
+        assert 'return "No other schedules yet";' in vm
+        assert 'return "No schedules yet";' not in vm
+        view = self.SCHEDULE_VIEW.read_text(encoding="utf-8")
+        assert view.index('AutomationId="SleepBlockToggle"') < view.index('AutomationId="ScheduleNextUpText"')
+
+    def test_a_template_detail_wraps_instead_of_being_cut_off(self):
+        view = self.SCHEDULE_VIEW.read_text(encoding="utf-8")
+        row = view.split('AutomationId="{Binding Name, StringFormat=TemplateDetail_{0}}"', 1)[0]
+        detail = row.rsplit("<TextBlock", 1)[1]
+        assert 'TextWrapping="Wrap"' in detail and "TextTrimming" not in detail
+        vm = " ".join(self.SCHEDULE_VM.read_text(encoding="utf-8").split())
+        assert '"the blocklist in use"' not in vm, "the default blocklist goes unsaid"
+
+    def test_a_typed_full_path_keeps_the_apps_icon(self):
+        vm = " ".join(self.BLOCKED_VM.read_text(encoding="utf-8").split())
+        add = vm.split("private void AddApp()", 1)[1].split("private void RemoveApp", 1)[0]
+        assert "System.IO.File.Exists(typedPath)" in add
+        assert "processes, iconPath))" in add, "the typed path is saved as the icon"
+
+
+class TestDeletingAScheduleAsksFirst:
+    """
+    Overhaul item 13a: Delete schedule removed the schedule on one click, while
+    a template and a blocklist both ask. It asks now, naming what it starts and
+    when, and checks the Sealed refusal again after the question, because a
+    sprint can start behind an open dialog.
+    """
+
+    VM = Path(DESKTOP_DIR) / "ViewModels" / "ScheduleViewModel.cs"
+
+    def _body(self):
+        source = self.VM.read_text(encoding="utf-8")
+        return source.split("private void DeleteSchedule(ScheduleRow? row)")[1].split("\n    }")[0]
+
+    def test_nothing_is_removed_before_the_question(self):
+        body = self._body()
+        assert '_main.Confirm(question, "Delete")' in body
+        assert body.index("_main.Confirm(") < body.index("S.Schedules.Remove(row.Schedule);")
+        assert 'if (!_main.Confirm(question, "Delete")) return;' in body, \
+            "Cancel and Escape must leave the schedule alone"
+
+    def test_the_question_names_the_template_the_time_and_the_days(self):
+        body = self._body()
+        question = body.split("var question =")[1].split(";")[0]
+        assert "row.TemplateName" in question
+        assert "ScheduleText.Time(row.Schedule.StartMinuteOfDay)" in question
+        assert "ScheduleText.Days(row.Schedule.Days)" in question
+
+    def test_sealed_is_checked_again_after_the_question(self):
+        body = self._body()
+        after = body.split("_main.Confirm(")[1]
+        assert "if (!EnsureCanEdit()) return;" in after
+        assert after.index("if (!EnsureCanEdit()) return;") < after.index("S.Schedules.Remove(row.Schedule);")
+
+
+class TestARefusedScheduledStartIsReportedAndOffered:
+    """
+    Overhaul item 13b. OnScheduleAction dropped a start that met a running
+    sprint, a break or the open-apps question with only "skipped: busy or
+    gated" in the log. tier1's TestARefusedScheduledStartSaysSo runs the
+    rules; this pins that the view model applies them, through the existing
+    notification switch and the existing missed-start offer.
+    """
+
+    MAIN = Path(DESKTOP_DIR) / "ViewModels" / "MainViewModel.cs"
+
+    def body(self, signature):
+        source = self.MAIN.read_text(encoding="utf-8")
+        return source.split(signature)[1].split("\n    }")[0]
+
+    def test_the_refusal_is_reported_before_the_guard_returns(self):
+        guard = self.body("private void OnScheduleAction(ScheduleAction action)").split("switch (action.Kind)")[0]
+        assert guard.index("ReportRefusedStart(action, template);") < guard.rindex("return;")
+
+    def test_it_goes_through_the_scheduled_sprint_switch_and_opens_today(self):
+        report = self.body("private void ReportRefusedStart(ScheduleAction action, StudyTemplate template)")
+        assert "if (!ScheduleRefusal.IsReported(action.Kind, reason, cardWasShown)) return;" in report
+        assert ("Notify(NotificationKind.ScheduledSprint, ScheduleRefusal.Title, sentence, "
+                "NotificationAction.OpenToday);") in report
+        assert "_deferredStart = action;" in report
+        assert "TimeZoneInfo.ConvertTimeFromUtc(action.StartUtc, TimeZoneInfo.Local)" in report
+
+    def test_the_card_shown_for_a_start_is_remembered(self):
+        on_action = self.body("private void OnScheduleAction(ScheduleAction action)")
+        heads_up = on_action.split("case ScheduleActionKind.HeadsUp:")[1].split("break;")[0]
+        assert "_cardShownFor = SchedulePlanner.HeadsUpKey(action.Schedule, action.StartUtc);" in heads_up
+
+    def test_the_refused_start_is_offered_never_started(self):
+        offer = self.body("private void OfferDeferredStart(DateTime nowUtc)")
+        assert "new ScheduleAction(ScheduleActionKind.OfferMissed, schedule, deferred.StartUtc)" in offer, \
+            "spec 3.3: a start nobody was here for is only ever offered"
+        assert "StartTemplate(" not in offer
+        assert "IsFocusInProgress || ModalPanelVisible || Today.HeadsUpVisible" in offer
+        for check in ("Settings.Schedules.Contains(schedule)", "schedule.Enabled",
+                      "!schedule.IsSkipped(startLocal.Date)"):
+            assert check in offer, f"the offer must be dropped unless {check}"
+
+    def test_the_offer_is_checked_on_every_scheduler_tick(self):
+        source = self.MAIN.read_text(encoding="utf-8")
+        assert "Scheduler.Ticked += (_, now) => OfferDeferredStart(now);" in source
+
+
+
+class TestTheTemplateEditorOpensByItsButton:
+    """
+    Overhaul item 29: New template opened its editor under the last template
+    row, a card's length from the button, while the Schedules card beside it
+    stretched to the same height with nothing in it.
+    """
+
+    XAML = (Path(DESKTOP_DIR) / "Views" / "ScheduleView.xaml").read_text(encoding="utf-8")
+
+    def test_the_editor_sits_between_the_new_template_button_and_the_rows(self):
+        button = self.XAML.index('AutomationProperties.AutomationId="NewTemplateButton"')
+        editor = self.XAML.index('x:Name="TemplateEditor"')
+        rows = self.XAML.index('ItemsSource="{Binding Templates}"')
+        assert button < editor < rows
+
+    def test_neither_card_stretches_to_match_the_other(self):
+        for card in ("SchedulesCard", "TemplatesCard"):
+            tag = self.XAML.split(f'x:Name="{card}"')[1].split(">")[0]
+            assert 'VerticalAlignment="Top"' in tag, f"{card} must keep its own height"
+
+
+class TestPlansEditorsCloseOneWay:
+    """
+    Overhaul item 29: the blocklist, sleep, schedule and template editors each
+    end with Save (Done where edits apply at once) then a quiet Cancel; a
+    disabled Save says why beside it; Cancel clears the editor's error line;
+    and only one of them is open at a time. The rules themselves are
+    PlanEditors (tier 1); these pin that the view models go through them.
+    """
+
+    VIEWS = Path(DESKTOP_DIR) / "Views"
+    VMS = Path(DESKTOP_DIR) / "ViewModels"
+    SCHEDULE_XAML = (VIEWS / "ScheduleView.xaml").read_text(encoding="utf-8")
+    SLEEP_XAML = (VIEWS / "SleepBlockingView.xaml").read_text(encoding="utf-8")
+    BLOCKED_XAML = (VIEWS / "BlockedAppsView.xaml").read_text(encoding="utf-8")
+    VM = (VMS / "ScheduleViewModel.cs").read_text(encoding="utf-8")
+    BLOCKED_VM = (VMS / "BlockedAppsViewModel.cs").read_text(encoding="utf-8")
+
+    def body(self, signature: str) -> str:
+        return self.VM.split(signature, 1)[1].split("\n    }", 1)[0]
+
+    @pytest.mark.parametrize("xaml_name,save,cancel", [
+        ("SCHEDULE_XAML", "SaveScheduleButton", "CancelScheduleButton"),
+        ("SCHEDULE_XAML", "SaveTemplateButton", "CancelTemplateButton"),
+        ("SLEEP_XAML", "SaveSleepWindowButton", "SleepEditorDoneButton"),
+    ])
+    def test_save_comes_first_and_cancel_is_the_quiet_button(self, xaml_name, save, cancel):
+        xaml = getattr(self, xaml_name)
+        save_at = xaml.index(f'AutomationProperties.AutomationId="{save}"')
+        cancel_at = xaml.index(f'AutomationProperties.AutomationId="{cancel}"')
+        assert save_at < cancel_at
+        cancel_tag = xaml[:cancel_at].rsplit("<Button", 1)[1]
+        assert 'Style="{StaticResource BtnQuiet}"' in cancel_tag and 'Content="Cancel"' in cancel_tag
+
+    def test_the_blocklist_has_done_and_no_cancel(self):
+        """Its edits apply at once: there is nothing to save and nothing a Cancel could undo."""
+        done = self.BLOCKED_XAML.split('AutomationProperties.AutomationId="BlocklistDoneButton"')[0].rsplit("<Button", 1)[1]
+        assert 'Content="Done"' in done
+        editor = self.BLOCKED_XAML.split('x:Key="BlocklistEditor"')[1].split("</DataTemplate>\n    </UserControl.Resources>")[0]
+        assert 'Content="Cancel"' not in editor
+
+    @pytest.mark.parametrize("kind", ["Schedule", "Template"])
+    def test_a_disabled_save_shows_its_reason_beside_it(self, kind):
+        reason = self.SCHEDULE_XAML.split(f'AutomationProperties.AutomationId="{kind}SaveReason"')[0].rsplit("<TextBlock", 1)[1]
+        assert f'Text="{{Binding {kind}SaveReason}}"' in reason
+        assert self.SCHEDULE_XAML.index(f'AutomationId="Save{kind}Button"') \
+            < self.SCHEDULE_XAML.index(f'AutomationId="{kind}SaveReason"')
+        # The reason and the disabled state come from the one rule.
+        assert f"PlanEditors.{kind}SaveReason(" in self.VM.split(f"public string {kind}SaveReason =>")[1].split(";")[0]
+        assert f"PlanEditors.{kind}SaveReason(" in self.VM.split(f"private bool CanSave{kind} =>")[1].split(";")[0]
+
+    def test_save_template_is_refused_without_a_name_in_the_view_model_too(self):
+        assert "SaveTemplateCommand = new RelayCommand(SaveTemplate, () => CanSaveTemplate);" in self.VM
+        assert "if (!EnsureCanEdit() || !CanSaveTemplate) return;" in self.body("private void SaveTemplate()")
+
+    def test_cancel_clears_the_editors_error_line(self):
+        template = self.body("private void CancelTemplate()")
+        assert 'TemplateStatusText = "";' in template, "the template editor used to keep its error after Cancel"
+        assert "TemplateEditorVisible = false;" in template
+        schedule = self.body("private void CancelSchedule()")
+        assert 'if (StatusText != SealedText) StatusText = "";' in schedule, \
+            "the error goes; the Sealed notice on the same line stays"
+        assert "CancelTemplateCommand = new RelayCommand(CancelTemplate);" in self.VM
+        assert "CancelScheduleCommand = new RelayCommand(CancelSchedule);" in self.VM
+
+    def test_cancel_saves_nothing(self):
+        for signature in ("private void CancelTemplate()", "private void CancelSchedule()", "private void CancelSleep()"):
+            assert "SaveSettings" not in self.body(signature)
+
+    @pytest.mark.parametrize("signature,kind", [
+        ("private void OpenScheduleEditor(ScheduleRow? row)", "Schedule"),
+        ("private void OpenTemplateEditor(StudyTemplate? template)", "Template"),
+    ])
+    def test_opening_an_editor_closes_the_others_first(self, signature, kind):
+        body = self.body(signature)
+        assert f"Opening(PlanEditor.{kind});" in body
+        assert body.index("EnsureCanEdit()") < body.index(f"Opening(PlanEditor.{kind});"), \
+            "a refused open must not close what is already open"
+
+    def test_the_sleep_and_blocklist_editors_join_the_same_rule(self):
+        sleep = self.VM.split("EditSleepCommand = new RelayCommand(")[1].split("});")[0]
+        assert "Opening(PlanEditor.Sleep);" in sleep
+        opened = self.BLOCKED_VM.split("private void OpenForEditing(BlocklistProfile profile, EditorFocus focus)")[1].split("\n    }")[0]
+        assert "_main.Schedule?.CloseEditorsForBlocklist();" in opened
+        opening = self.body("private void Opening(PlanEditor editor)")
+        assert "PlanEditors.ToClose(editor, OpenEditors())" in opening
+        for close in ("_main.BlockedApps.ShowBlocklistInUse();", "CancelSleep();", "CancelSchedule();", "CancelTemplate();"):
+            assert close in opening
+
+
+class TestPlansSpeaksTheProductsWords:
+    """
+    Overhaul item 29: the template editor offered "Active profile", a word the
+    product uses nowhere else, and Add by name asked for a "process name".
+    """
+
+    VM = (Path(DESKTOP_DIR) / "ViewModels" / "ScheduleViewModel.cs").read_text(encoding="utf-8")
+    BLOCKED_XAML = (Path(DESKTOP_DIR) / "Views" / "BlockedAppsView.xaml").read_text(encoding="utf-8")
+
+    def test_the_template_editor_says_the_blocklist_in_use(self):
+        assert 'new Choice<BlocklistProfile?>(null, "The blocklist in use", profile is null)' in self.VM
+        assert '"Active profile"' not in self.VM
+        assert 'AutomationId = "TemplateProfileActive"' in self.VM, "the id the suite drives is kept"
+
+    def test_no_customer_text_on_plans_says_profile_or_process(self):
+        views = Path(DESKTOP_DIR) / "Views"
+        for name in ("BlockedAppsView.xaml", "ScheduleView.xaml", "SleepBlockingView.xaml"):
+            xaml = re.sub(r"<!--.*?-->", "", (views / name).read_text(encoding="utf-8"), flags=re.S)
+            shown = re.findall(r'(?:\bText|Content|Header|AutomationProperties\.Name|AutomationProperties\.HelpText)="([^{"][^"]*)"', xaml)
+            for text in shown:
+                assert "process" not in text.lower(), f"{name}: {text!r}"
+                assert "profile" not in text.lower(), f"{name}: {text!r}"
+
+    def test_add_by_name_explains_itself_in_plain_words(self):
+        assert "the name of its program file (“steam” for steam.exe), or the full path to that file." in self.BLOCKED_XAML

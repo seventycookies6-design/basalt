@@ -178,11 +178,15 @@ class TestAppSide:
             encoding="utf-8")
 
         assert "SHA256" in source, "the device id must be hashed"
-        compute = source.split("private static string Compute()")[1]
+        compute = source.split("private static string Hash(")[1]
         assert "Convert.ToHexString" in compute
 
-        # The raw MachineGuid must be an input to the hash, never the value sent.
-        assert "return guid" not in compute, "the raw MachineGuid must not be returned"
+        # The raw MachineGuid and the account SID are inputs to the hash,
+        # never the value sent: both ids come out of Hash().
+        for method in ("private static string ComputeLegacy()", "private static string? ComputeStable()"):
+            body = source.split(method)[1].split("\n    }")[0]
+            assert "Hash(" in body, f"{method} must return a hash"
+            assert "return guid" not in body and "return sid" not in body
 
     def test_the_identifier_is_salted_to_this_app(self):
         source = (Path(DESKTOP_DIR) / "Services" / "DeviceIdentity.cs").read_text(
@@ -197,21 +201,33 @@ class TestAppSide:
         """
         source = (Path(DESKTOP_DIR) / "Services" / "LicenseService.cs").read_text(
             encoding="utf-8")
-        body = source.split("public async Task DeactivateAsync")[1].split("\n    }")[0]
+        body = source.split("public async Task<DeactivateResult> DeactivateAsync")[1].split("\n    }")[0]
 
-        release = body.index('action = "release"')
+        release = body.index("ReleaseOwnSeatAsync(")
         # #202: the clearing mutation now runs inside MutateAndSave's
         # callback (on `s`, not `settings`), so it can be marshalled onto the
         # UI thread before it touches the shared settings object.
         clear = body.index('s.LicenseKey = ""')
         assert release < clear, "the seat must be released before the key is cleared"
 
-    def test_a_failed_release_still_deactivates_locally(self):
-        """Deactivation must work offline."""
+        own_seat = source.split("private async Task<SeatRelease> ReleaseOwnSeatAsync")[1].split("\n    }")[0]
+        assert 'action = "release"' in own_seat and "DeviceIdentity" in own_seat
+
+    def test_a_failed_release_never_throws_and_delete_everything_still_wipes(self):
+        """
+        Delete everything must work offline, so the default path clears the
+        local licence whatever the server said. (Settings' Deactivate asks to
+        keep it instead: TestDeactivateTellsTheTruth in tier 5.)
+        """
         source = (Path(DESKTOP_DIR) / "Services" / "LicenseService.cs").read_text(
             encoding="utf-8")
-        body = source.split("public async Task DeactivateAsync")[1].split("\n    }")[0]
-        assert "catch" in body, "a network failure must not block local deactivation"
+        signature = source.split("public async Task<DeactivateResult> DeactivateAsync")[1].split("{")[0]
+        assert "keepLicenseIfSeatNotReleased = false" in signature
+
+        retry = source.split("private async Task<HttpResponseMessage?> PostWithRetryAsync")[1].split(
+            "\n    }")[0]
+        assert "catch (Exception ex)" in retry and "return null;" in retry, \
+            "a network failure must come back as 'no answer', not as an exception"
 
 
 # ======================== Roadmap 5.7 — see and manage your devices (token)

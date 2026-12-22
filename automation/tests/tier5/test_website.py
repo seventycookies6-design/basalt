@@ -2,9 +2,9 @@
 """Tier 5: website."""
 
 from __future__ import annotations
+import json
 import re
 import subprocess
-from html.parser import HTMLParser
 from pathlib import Path
 import pytest
 from config import APP_EXE, DESKTOP_DIR, SERVER_DIR, TEST_BLOCK_APP, WEBSITE_DIR
@@ -148,24 +148,14 @@ class TestDownloadGuidePanel:
         assert "then starts the first sprint" not in panel
 
 
-# ============ phone visitors get a menu and a copyable download link (roadmap 6.4)
-
 class TestProductCaptures:
-    """
-    F27: the site shows the real app. DESIGN_SYSTEM.md 10 sets the rules —
-    real product only, a surface frame at radius 14 with a soft shadow, never a
-    fake device frame — and 11 adds that the hero must render before any media.
-
-    These check the markup and the asset budget. Whether the screenshots make
-    the product look good is a human's call and always will be.
-    """
+    """Keep safeguards for media assets, including any captures added back to the homepage."""
 
     MEDIA = Path(WEBSITE_DIR) / "media"
 
     def _section(self):
         site = (Path(WEBSITE_DIR) / "index.html").read_text(encoding="utf-8")
-        assert 'id="see-it"' in site, "the captures section is missing"
-        return site.split('id="see-it"', 1)[1].split("</section>", 1)[0]
+        return site.split("<main>", 1)[1].split("</main>", 1)[0]
 
     def test_every_capture_referenced_exists(self):
         import re
@@ -175,7 +165,6 @@ class TestProductCaptures:
     def test_every_image_has_real_alt_text(self):
         import re
         images = re.findall(r"<img[^>]*>", self._section(), re.S)
-        assert images, "the section has no screenshots"
         for tag in images:
             alt = re.search(r'alt="([^"]*)"', tag, re.S)
             assert alt, f"an image has no alt attribute: {tag[:80]}"
@@ -207,6 +196,8 @@ class TestProductCaptures:
     def test_screenshot_frame_uses_theme_tokens(self):
         """Screenshot framing stays theme-aware without fixing its CSS recipe."""
         site = (Path(WEBSITE_DIR) / "index.html").read_text(encoding="utf-8")
+        if not re.search(r'<img\b[^>]*src="media/', site):
+            return
         capture = re.search(
             r'<figure\b[^>]*class="([^"]+)"[^>]*>.*?<img\b[^>]*src="media/',
             site, re.S)
@@ -240,6 +231,8 @@ class TestProductCaptures:
     def test_the_recording_is_silent_looping_and_inline(self):
         """DESIGN_SYSTEM.md 10: muted, looping, a poster, playsinline."""
         section = self._section()
+        if "<video" not in section:
+            return
         video = section.split("<video", 1)[1].split(">", 1)[0]
         for attribute in ("muted", "loop", "playsinline", "poster="):
             assert attribute in video, f"the recording must set {attribute}"
@@ -257,12 +250,16 @@ class TestProductCaptures:
         keys off the right query.
         """
         site = (Path(WEBSITE_DIR) / "index.html").read_text(encoding="utf-8")
+        if "<video" not in site:
+            return
         assert "prefers-reduced-motion: reduce" in site
         script = site.split("prefers-reduced-motion: reduce", 1)[1][:600]
         assert ".pause()" in script, "reduced motion has to stop the video"
 
     def test_the_recording_is_described_for_people_who_cannot_see_it(self):
         section = self._section()
+        if "<video" not in section:
+            return
         assert "aria-describedby" in section
         described = section.split('id="shield-demo-description"', 1)[1].split("</p>", 1)[0]
         assert len(" ".join(described.split())) > 80, (
@@ -278,41 +275,38 @@ class TestProductCaptures:
             assert size < 2_000_000, f"{clip.name} is {size / 1000:.0f} kB"
 
     def test_the_recording_does_not_load_before_the_page(self):
+        if "<video" not in self._section():
+            return
         video = self._section().split("<video", 1)[1].split(">", 1)[0]
         assert 'preload="none"' in video, (
             "DESIGN_SYSTEM.md 11: the hero renders before any media loads"
         )
 
-    def test_hero_cta_warning_and_day_content_remain_available(self):
-        """
-        #147 §4 (issue #173, "B2") deliberately reverses part of #139: the
-        hero itself now shows the real Today capture, full width, directly
-        below the copy — it no longer sits beside a decorative day-mock, and
-        the day timeline is promoted to its own `#day` section right after
-        the hero instead. What #139 actually protected — that the hero's
-        text and primary button render before any product media, and that
-        the below-the-fold proof section never displaces the hero — still
-        holds and is checked more precisely here, not weakened.
-        """
-        site = (Path(WEBSITE_DIR) / "index.html").read_text(encoding="utf-8")
-        hero_open = site.index('<section class="hero"')
-        hero = site[hero_open:site.index("</section>", hero_open)]
-        assert "data-download-guide" in hero, "the hero must keep its download action"
-        assert "data-smartscreen-note" in hero, "the unsigned-build caveat must stay available"
-        assert "media/today.png" in hero, "the hero must show a real product capture"
-        assert hero.index("data-download-guide") < hero.index("media/today.png"), (
-            "the call to action must remain available before the product capture")
-        assert hero.index("data-smartscreen-note") < hero.index("media/today.png"), (
-            "the SmartScreen caveat must remain available before the product capture")
 
-        day = site.index('<section id="day"')
-        day_section = site[day:site.index("</section>", day)]
-        assert 'aria-hidden="true"' not in day_section.split(">", 1)[0], (
-            "the day section itself must not be hidden from assistive tech"
-        )
-        assert re.search(r"<h[1-6][ >]", day_section), (
-            "the day content needs an accessible heading")
+class TestLandingIllustration:
+    INDEX = Path(WEBSITE_DIR) / "index.html"
 
+    def test_the_hero_is_a_self_contained_illustration(self):
+        site = self.INDEX.read_text(encoding="utf-8")
+        hero = site.split('<section class="hero">')[1].split('</section>')[0]
+        art = hero.split('<svg class="stonework"')[1].split('</svg>')[0]
+        assert 'aria-hidden="true"' in art
+        assert art.count('<g transform=') == 7
+        assert art.count('var(--prism-top)') == 1
+        assert not re.search(r'<(?:image|img|video)\b', hero)
+        assert 'data-smartscreen-note' in hero and 'href="#installer"' in hero
+        assert '<details id="installer"' in site
+        assert hero.index('data-download-guide') < hero.index('class="stonework"')
+        assert hero.index('data-smartscreen-note') < hero.index('class="stonework"')
+
+    def test_the_example_chart_is_labelled_and_the_minutes_add_up(self):
+        site = self.INDEX.read_text(encoding="utf-8")
+        chart = site.split('<section id="features">')[1].split('</section>')[0]
+        assert "Sample week" in chart
+        bars = re.findall(r'--minutes:(\d+)"><span>(\d+)m</span>', chart)
+        assert len(bars) == 7 and all(height == label for height, label in bars)
+        hours, minutes = divmod(sum(int(label) for _, label in bars), 60)
+        assert f"{hours}h {minutes}m" in chart
 
 
 class TestDesignReviewFixesB4:
@@ -348,13 +342,6 @@ class TestDesignReviewFixesB4:
             "in-page links must land below the sticky header, not under it")
 
 
-    def test_gallery_columns_cannot_outgrow_a_narrow_phone(self):
-        """At 360px the grid was narrower than a 20rem column, so cards ran past
-        the right gutter."""
-        rule = self._rule(".shot-grid")
-        assert "minmax(min(100%, 20rem), 1fr)" in rule, (
-            "the column minimum must be capped at the grid's own width")
-
     def test_no_decorative_status_or_accent_colour(self):
         """§2: teal marks state, selection or progress, and status colours are
         for status only. Static icons, a quote rule and fake window dots were
@@ -363,9 +350,9 @@ class TestDesignReviewFixesB4:
         assert ".mock-bar i:first-child" not in css, "no red/amber/green window dots"
         site = self.SITE.read_text(encoding="utf-8")
         assert '<div class="mock-bar"><i>' not in site, "the window-dot markup is gone too"
-        assert "var(--color-primary)" not in self._rule(".behaviors li svg")
-        assert "color: var(--color-primary)" not in css[css.index(".feature-icon svg"):][:120]
-        assert "solid var(--color-primary)" not in self._rule(".hero .example")
+        note = self._rule(".smartscreen-note")
+        for status in ("--color-warn", "--color-danger", "--color-primary"):
+            assert status not in note, "an expected warning is not a status colour"
 
     def test_pricing_offers_phones_the_same_download_flow_as_the_hero(self):
         """On a phone the hero copied the download link, while pricing still
@@ -382,38 +369,17 @@ class TestDesignReviewFixesB4:
 
 
 
-class TestLandingPageLengthB5:
-    """
-    #185: the external review found the page repeating itself before the
-    decision point. Pricing started about 7,900px down on desktop and
-    10,200px on a phone. The day was explained three times (the timeline,
-    #how, and a strip in #shields), momentum four times, and the Today
-    capture shown twice. These guard the cut against creeping back.
-    """
-
-    SITE = Path(WEBSITE_DIR) / "index.html"
-
-    def _site(self) -> str:
-        return self.SITE.read_text(encoding="utf-8")
-
-
-    def test_the_day_is_explained_once(self):
-        site = self._site()
-        day = site[site.index('<section id="day"'):]
-        day = day[:day.index("</section>")]
-        assert 'class="timeline"' in day and 'class="story-list' in day, (
-            "#day carries both the timeline and the three steps")
-        assert 'class="day-strip"' not in site, (
-            "the shields section must not repeat the day as a strip")
-
-
-
-    def test_benefits_do_not_restate_other_sections(self):
-        site = self._site()
-        features = site[site.index('<section id="features"'):site.index('<section id="pricing"')]
-        for repeat in ("Escalating shield levels", "Momentum first", "Why it sticks"):
-            assert repeat not in features, f"{repeat!r} restates another section"
-        assert features.count('class="surface feature"') == 3
+class TestLandingPageSections:
+    def test_navigation_points_to_one_section_per_topic(self):
+        site = (Path(WEBSITE_DIR) / "index.html").read_text(encoding="utf-8")
+        nav = site.split('id="primary-nav"')[1].split("</nav>")[0]
+        links = re.findall(r'href="#([a-z-]+)"', nav)
+        assert links == ["shields", "features", "pricing", "faq"]
+        for link in links:
+            assert site.count(f'<section id="{link}"') == 1
+        for section in re.findall(r'<section\b(.*?)</section>', site, re.S):
+            assert 'aria-hidden="true"' not in section.split(">", 1)[0]
+            assert re.search(r'<h[12][ >]', section)
 
 
 class TestSiteToneB6:
@@ -765,63 +731,6 @@ class TestSiteSystemPassB3:
                 assert re.search(r"<(?:svg|img)\b", summary.group(1)), (
                     "a custom indicator must remain when the browser marker is hidden")
 
-    def test_every_feature_card_has_an_icon(self):
-        html = self.INDEX.read_text(encoding="utf-8")
-        features = html.split('id="features"', 1)[1].split('id="pricing"', 1)[0]
-        from html.parser import HTMLParser
-
-        class Node:
-            def __init__(self, tag, attrs, parent=None):
-                self.tag = tag
-                self.attrs = dict(attrs)
-                self.parent = parent
-                self.children = []
-
-        class Tree(HTMLParser):
-            VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input",
-                    "link", "meta", "param", "source", "track", "wbr"}
-
-            def __init__(self):
-                super().__init__()
-                self.root = Node("root", ())
-                self.stack = [self.root]
-
-            def handle_starttag(self, tag, attrs):
-                node = Node(tag, attrs, self.stack[-1])
-                self.stack[-1].children.append(node)
-                if tag not in self.VOID:
-                    self.stack.append(node)
-
-            def handle_endtag(self, tag):
-                for index in range(len(self.stack) - 1, 0, -1):
-                    if self.stack[index].tag == tag:
-                        del self.stack[index:]
-                        break
-
-        tree = Tree()
-        tree.feed(features)
-        section = tree.root.children[0]
-
-        def descendants(node):
-            for child in node.children:
-                yield child
-                yield from descendants(child)
-
-        headings = [node for node in descendants(section) if node.tag in ("h3", "h4")]
-        assert headings, "the feature section needs customer-facing features"
-        for heading in headings:
-            container = heading.parent
-            has_icon = False
-            while container is not None and container is not section:
-                nested = list(descendants(container))
-                if sum(node.tag in ("h3", "h4") for node in nested) > 1:
-                    break
-                if any(node.tag in ("svg", "img") for node in nested):
-                    has_icon = True
-                    break
-                container = container.parent
-            assert has_icon, "every feature card needs an icon"
-
     def test_no_legacy_colour_aliases_reintroduced_by_this_pass(self):
         # TestNoLegacyColourAliases already covers the app and the general
         # site case; this just re-confirms the exact files B3 touched.
@@ -880,3 +789,178 @@ class TestSiteServerOverrideIsLocalOnly:
     def test_non_urls_are_ignored(self):
         assert self._server("localhost", "?server=javascript:alert(1)") \
             == "https://licence.example.test"
+
+
+# ============ the redesigned first screen and shield cards (#435)
+
+class TestSiteRedesign435:
+    """
+    design/redesign-2026-11 (#435): one Primary on the first screen, the
+    hero without its eyebrow and statistics row, Segoe UI Variable first,
+    and the Soft / Firm / Sealed cards as equal surfaces with rows that line
+    up and no tinted card, pill or "Shield II" tag. Each fails on the site
+    #336 left.
+    """
+
+    SITE = Path(WEBSITE_DIR) / "index.html"
+    CSS = Path(WEBSITE_DIR) / "styles.css"
+
+    def _site(self) -> str:
+        return self.SITE.read_text(encoding="utf-8")
+
+    def _section(self, opener: str) -> str:
+        site = self._site()
+        start = site.index(opener)
+        return site[start:site.index("</section>", start)]
+
+    def test_the_first_screen_has_one_primary_action(self):
+        """The nav's Buy is secondary; the hero's two Primary buttons are the
+        installer link and its phone stand-in, and CSS shows one of them."""
+        site = self._site()
+        nav = site[site.index('<header class="nav">'):site.index("</header>")]
+        assert "btn-primary" not in nav, "the nav's Buy button would be a second Primary"
+        hero = self._section('<section class="hero"')
+        primaries = re.findall(r'<(?:a|button)\b[^>]*class="[^"]*btn-primary[^"]*"[^>]*>', hero, re.S)
+        assert len(primaries) == 2
+        assert all(("data-download-direct" in tag) != ("data-download-copy" in tag) for tag in primaries)
+
+    def test_the_hero_drops_its_eyebrow_and_statistics(self):
+        hero = self._section('<section class="hero"')
+        for gone in ('class="eyebrow"', 'class="trust"', 'class="dot"', "Telemetry sent"):
+            assert gone not in hero, f"{gone} is back in the hero"
+
+    def test_segoe_ui_variable_comes_first_then_inter(self):
+        css = self.CSS.read_text(encoding="utf-8")
+        for var, cut in (("--font-sans", "Text"), ("--font-display", "Display")):
+            stack = re.search(re.escape(var) + r":\s*([^;]+);", css).group(1)
+            assert stack.startswith(f'"Segoe UI Variable {cut}"'), f"{var} must name the {cut} cut first"
+            assert stack.index('"Segoe UI"') < stack.index('"Inter"'), f"{var}: the Windows face before Inter"
+        assert "font-family: var(--font-display)" in re.search(r"^h1 \{[^}]*\}", css, re.M).group(0)
+
+    def test_each_shield_selects_its_own_explanation(self):
+        shields = self._section('<section id="shields"')
+        assert 'role="group"' in shields and 'aria-live="polite"' in shields
+        assert shields.count('aria-pressed="true"') == 1
+        assert shields.count('aria-pressed="false"') == 2
+        for level in ("soft", "firm", "sealed"):
+            assert f'aria-controls="{level}-copy"' in shields
+            assert f'href="#shield-{level}-glyph"' in shields
+            text = shields.split(f'<p id="{level}-copy">')[1].split('</p>')[0]
+            assert level.capitalize() in text and len(text.split()) <= 60
+
+
+# ============ the site's depth: the app's language, in CSS (#435)
+
+class TestSiteDepth435:
+    """
+    DESIGN_SYSTEM.md Part A, Depth, "Site": an opaque base, surfaces at the
+    app's two elevations, the same raised buttons with a gradient only on the
+    Primary, and translucency only on the navigation bar, at AA over the
+    darkest thing that can scroll under it. No decorative gradients, glows,
+    grain or texture. Each test fails on the site as #336 left it (the grain
+    on body, the hero's column silhouette, no nav-glass or depth tokens).
+    """
+
+    ROOT = Path(DESKTOP_DIR).parent
+    CSS = Path(WEBSITE_DIR) / "styles.css"
+    TOKENS = ROOT / "design" / "tokens.json"
+
+    def _css(self) -> str:
+        return re.sub(r"/\*.*?\*/", "", self.CSS.read_text(encoding="utf-8"), flags=re.S)
+
+    def _rules(self) -> list[tuple[str, str]]:
+        css = re.sub(r"@media[^{]*\{", "", self._css())
+        return [(sel.strip(), body) for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)]
+
+    def _data(self) -> dict:
+        return json.loads(self.TOKENS.read_text(encoding="utf-8"))
+
+    def test_the_base_is_opaque_and_untextured(self):
+        css = self._css()
+        body = next(b for s, b in self._rules() if s == "body")
+        assert re.search(r"background:\s*var\(--color-bg\);", body), "the page base is the opaque bg token"
+        for banned in ("texture-grain", "feTurbulence", ".hero::after", "mask:"):
+            assert banned not in css, f"decorative texture is back: {banned}"
+
+    def test_gradients_only_on_the_primary_button(self):
+        for selectors, body in self._rules():
+            if "gradient(" in body:
+                assert all(".btn-primary" in part for part in selectors.split(",")), (
+                    f"{selectors} has a gradient; on the site only the Primary button may")
+        assert "radial-gradient" not in self._css(), "no glows or radial atmosphere"
+
+    def test_translucency_only_on_the_navigation_bar(self):
+        for selectors, body in self._rules():
+            blur = re.search(r"backdrop-filter:\s*(?!none)", body)
+            glass = "--color-nav-glass)" in body
+            if blur or glass:
+                assert selectors == "header.nav", f"{selectors} is translucent; only the nav may be"
+
+    @pytest.mark.parametrize("theme_name", ("light", "dark"))
+    def test_the_nav_glass_keeps_its_links_at_aa_over_anything(self, theme_name):
+        """Composited over pure black (light theme) or pure white (dark), the
+        worst content that could scroll under the bar, ignoring the blur."""
+        theme = self._data()["themes"][theme_name]
+
+        def resolve(name):
+            value = theme[name]
+            if isinstance(value, str):
+                return tuple(int(value[i:i + 2], 16) for i in (1, 3, 5)) + (1.0,)
+            r, g, b, _ = resolve(value["ref"])
+            return r, g, b, float(value["alpha"])
+
+        def luminance(rgb):
+            lin = [c / 255 / 12.92 if c / 255 <= 0.03928 else ((c / 255 + 0.055) / 1.055) ** 2.4 for c in rgb]
+            return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+        r, g, b, a = resolve("nav-glass")
+        worst = (0, 0, 0) if theme_name == "light" else (255, 255, 255)
+        under = tuple(round(c * a + w * (1 - a)) for c, w in zip((r, g, b), worst))
+        for text in ("text", "text-muted"):
+            lighter, darker = sorted((luminance(resolve(text)[:3]), luminance(under)), reverse=True)
+            ratio = (lighter + 0.05) / (darker + 0.05)
+            assert ratio >= 4.5, f"{text} on nav-glass over the worst content: {ratio:.2f}:1"
+
+    def test_surfaces_and_buttons_use_the_shared_depth_tokens(self):
+        rules = dict(self._rules())
+        assert "var(--color-elev-1)" in rules[".surface"] and "var(--depth-e1)" in rules[".surface"]
+        raised = next(b for s, b in self._rules() if s.startswith(".surface-raised"))
+        assert "var(--color-elev-2)" in raised and "var(--depth-e2)" in raised
+        assert "var(--depth-control)" in rules[".btn"], "buttons are raised"
+        assert "var(--depth-primary)" in rules[".btn-primary"]
+
+    @pytest.mark.parametrize("theme_name", ("light", "dark"))
+    def test_one_light_from_above(self, theme_name):
+        """Highlights on top edges only; drop shadows fall straight down."""
+        for name, value in self._data()["css_only"][theme_name].items():
+            if not name.startswith("depth-"):
+                continue
+            for layer in re.split(r",\s*(?![^()]*\))", value):
+                parts = layer.split()
+                if parts[0] == "inset":
+                    continue
+                assert parts[0] == "0", f"{name}: a shadow must not fall sideways ({layer})"
+                assert not parts[1].startswith("-"), f"{name}: shadows fall down ({layer})"
+
+    def test_the_site_depth_tokens_reach_the_css_whoever_merges_first(self):
+        """
+        The app's depth tokens (#430) sit in css_skip until the site uses them.
+        css_site keeps the site's set in the CSS whether or not those tokens
+        are also app resources skipped from the CSS, so this branch and #430
+        regenerate the same styles.css in either merge order.
+        """
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("build_tokens", self.ROOT / "tools" / "build_tokens.py")
+        build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build)
+
+        data = self._data()
+        css = self.CSS.read_bytes().decode("utf-8").replace("\r\n", "\n")
+        for token in data["css_site"]:
+            assert f"--color-{token}:" in css, f"{token} is in css_site but not in styles.css"
+        merged = json.loads(json.dumps(data))
+        for token in data["css_site"]:
+            if token != "nav-glass":
+                merged["app_names"].setdefault(token, token.title().replace("-", ""))
+                merged["css_skip"].append(token)
+        assert build.css(merged, css) == build.css(data, css)

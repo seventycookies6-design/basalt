@@ -1,5 +1,5 @@
-using System.Globalization;
 using FlowShield.Infrastructure;
+using FlowShield.Models;
 using FlowShield.Services;
 
 namespace FlowShield.ViewModels;
@@ -11,10 +11,10 @@ public class SleepBlockingViewModel : ViewModelBase
     public SleepBlockingViewModel(MainViewModel main)
     {
         _main = main;
-        _startText = Format(main.Settings.SleepBlockStartTime);
-        _endText = Format(main.Settings.SleepBlockEndTime);
+        _startText = SleepWindowEdit.Shown(main.Settings.SleepBlockStartTime);
+        _endText = SleepWindowEdit.Shown(main.Settings.SleepBlockEndTime);
 
-        SaveCommand = new RelayCommand(Save);
+        SaveCommand = new RelayCommand(() => TrySave());
         GetProCommand = new RelayCommand(() => _main.OpenUpgradePage());
         RefreshStatus();
     }
@@ -52,21 +52,37 @@ public class SleepBlockingViewModel : ViewModelBase
     public string StartText
     {
         get => _startText;
-        set { if (Set(ref _startText, value)) RefreshStatus(); }
+        set { if (Set(ref _startText, value)) EditProblemText = ""; }
     }
 
     private string _endText;
     public string EndText
     {
         get => _endText;
-        set { if (Set(ref _endText, value)) RefreshStatus(); }
+        set { if (Set(ref _endText, value)) EditProblemText = ""; }
     }
+
+    private string _editProblemText = "";
+    /// <summary>
+    /// Why the typed times were not saved; empty when there is nothing to say.
+    /// Its own line, so <see cref="StatusText"/> can keep describing the
+    /// window that is actually saved.
+    /// </summary>
+    public string EditProblemText { get => _editProblemText; private set => Set(ref _editProblemText, value); }
 
     private string _statusText = "";
     public string StatusText { get => _statusText; private set => Set(ref _statusText, value); }
 
     private string _windowText = "";
     public string WindowText { get => _windowText; private set => Set(ref _windowText, value); }
+
+    private string _rowDetail = "";
+    /// <summary>
+    /// Plans' sleep-blocking row (#433): "22:00 to 06:00, every night" (or
+    /// "10:00 PM to 6:00 AM" on a 12-hour PC), from the
+    /// saved window rather than what is being typed in its editor.
+    /// </summary>
+    public string RowDetail { get => _rowDetail; private set => Set(ref _rowDetail, value); }
 
     // ---- Sleep-window ring (UI-SPEC.md A3): reuses the Today timer-ring's
     // dash-array trick (Theme.xaml's ProgressDash resource) with a rotation
@@ -96,58 +112,83 @@ public class SleepBlockingViewModel : ViewModelBase
         return Math.Clamp(minutes / TimeSpan.FromDays(1).TotalMinutes, 0, 1);
     }
 
-    private void Save()
+    /// <summary>
+    /// Save window. True when the typed times were saved, so Plans can close
+    /// the editor; false leaves it open with the reason on its own line.
+    /// </summary>
+    public bool TrySave()
     {
         if (_main.IsLocked)
         {
             _main.Toast("Your free trial has ended. Buy Basalt to use sleep blocking.");
-            return;
+            return false;
         }
 
-        if (!TryParse(StartText, out var start))
+        if (SleepWindowEdit.Problem(StartText, EndText, out var start, out var end) is { } problem)
         {
-            StatusText = $"\"{StartText}\" isn't a valid time. Use HH:mm, e.g. 22:00.";
-            return;
-        }
-        if (!TryParse(EndText, out var end))
-        {
-            StatusText = $"\"{EndText}\" isn't a valid time. Use HH:mm, e.g. 06:00.";
-            return;
-        }
-        if (start == end)
-        {
-            StatusText = "Start and end can't be the same time — that window never opens.";
-            return;
+            // The saved window's own line stays below; this is about the boxes.
+            EditProblemText = problem;
+            return false;
         }
 
+        Apply(start, end);
+        _main.Toast("Sleep window saved.");
+        return true;
+    }
+
+    private void Apply(TimeSpan start, TimeSpan end)
+    {
         _main.Settings.SleepBlockStartTime = start;
         _main.Settings.SleepBlockEndTime = end;
         _main.SaveSettings();
-
-        StartText = Format(start);
-        EndText = Format(end);
-        RefreshStatus();
-        _main.Toast("Sleep window saved.");
-        Log.Info($"sleep window saved: {start:hh\\:mm} → {end:hh\\:mm}");
+        ShowSaved();
+        Log.Info($"sleep window saved: {Format(start)} to {Format(end)}");
     }
+
+    /// <summary>Puts the saved window back in the boxes and clears any complaint about them.</summary>
+    private void ShowSaved()
+    {
+        StartText = SleepWindowEdit.Shown(_main.Settings.SleepBlockStartTime);
+        EndText = SleepWindowEdit.Shown(_main.Settings.SleepBlockEndTime);
+        EditProblemText = "";
+        RefreshStatus();
+    }
+
+    /// <summary>
+    /// Cancel on the editor, and what closing it for another editor does
+    /// (overhaul item 29): the saved window goes back in the boxes and the
+    /// complaint about them is cleared, so nothing typed is left looking as
+    /// though it were in force (item 18's promise, kept). Saving is Save
+    /// window's job alone now, as it is in the schedule and template editors.
+    /// </summary>
+    public void CancelEditing() => ShowSaved();
 
     public void RefreshStatus()
     {
+        // Today's Up next and status line name the sleep window (#431). Null
+        // while MainViewModel is still building its pages.
+        _main.Today?.RefreshNow(DateTime.UtcNow);
         var enabled = _main.Settings.IsSleepBlockEnabled;
         var inWindow = AppBlockerService.IsWithinSleepWindow(_main.Settings);
 
-        WindowText = $"{StartText} → {EndText}";
+        // Everything here is the saved window, never the boxes: a time being
+        // typed is not in force until Save window or Done stores it (item 18).
+        // Written as the PC writes a time (item 20), like every other time shown.
+        var savedStart = TimeText.Time(_main.Settings.SleepBlockStartTime);
+        var savedEnd = TimeText.Time(_main.Settings.SleepBlockEndTime);
+        WindowText = $"{savedStart} → {savedEnd}";
+        RowDetail = $"{savedStart} to {savedEnd}, every night";
 
         WindowSweepFraction = SweepFraction(_main.Settings.SleepBlockStartTime, _main.Settings.SleepBlockEndTime);
         WindowStartAngle = -90 + _main.Settings.SleepBlockStartTime.TotalMinutes / TimeSpan.FromDays(1).TotalMinutes * 360.0;
 
         StatusText = _main.IsLocked
-            ? "Your free trial has ended. Buy Basalt to schedule a nightly shield."
+            ? "Your free trial has ended. Buy Basalt to use the sleep window."
             : !enabled
-                ? "Scheduled blocking is off."
+                ? "Sleep blocking is off."
                 : inWindow
-                    ? $"Active now — the shield is up until {EndText}."
-                    : $"Armed. The shield raises itself at {StartText}.";
+                    ? $"Active now. The shield is up until {savedEnd}."
+                    : $"Armed. The shield raises itself at {savedStart}.";
 
         Raise(nameof(HasAccess));
         Raise(nameof(IsLocked));
@@ -165,29 +206,12 @@ public class SleepBlockingViewModel : ViewModelBase
         RefreshStatus();
     }
 
-    /// <summary>Accepts 22:00, 2200, 10pm, 10:30 PM — people type times many ways.</summary>
-    public static bool TryParse(string? input, out TimeSpan value)
-    {
-        value = default;
-        var s = (input ?? "").Trim();
-        if (s.Length == 0) return false;
+    /// <summary>Accepts the PC's format and 24-hour: 22:00, 2200, 10pm, 10:30 PM. The rule lives in <see cref="SleepWindowEdit"/>.</summary>
+    public static bool TryParse(string? input, out TimeSpan value) => SleepWindowEdit.TryParse(input, out value);
 
-        string[] formats = { @"h\:mm", @"hh\:mm", @"H\:mm", @"HH\:mm", "hhmm", "HHmm" };
-        if (TimeSpan.TryParseExact(s, formats, CultureInfo.InvariantCulture, out value))
-            return value < TimeSpan.FromDays(1);
+    /// <summary>"22:00", always 24-hour: for the log. The screen uses <see cref="TimeText"/>.</summary>
+    public static string Format(TimeSpan t) => SleepWindowEdit.Format(t);
 
-        if (DateTime.TryParse(s, CultureInfo.CurrentCulture, DateTimeStyles.NoCurrentDateDefault, out var dt))
-        {
-            value = dt.TimeOfDay;
-            return true;
-        }
-        if (DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.NoCurrentDateDefault, out dt))
-        {
-            value = dt.TimeOfDay;
-            return true;
-        }
-        return false;
-    }
-
-    public static string Format(TimeSpan t) => $"{(int)t.TotalHours:00}:{t.Minutes:00}";
+    /// <summary>The caption under the boxes, with an example in the PC's own format.</summary>
+    public string TimeHintText => SleepWindowEdit.Hint();
 }

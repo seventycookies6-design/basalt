@@ -242,7 +242,7 @@
     if (!sessionId) {
       fail(
         'No checkout session',
-        'This page expects a <code>session_id</code> in the URL. Start from the ' +
+        'This page only works straight after a purchase. To buy Basalt, start from the ' +
           '<a href="index.html" style="color:var(--color-primary)">pricing section</a>.',
       );
       return;
@@ -374,6 +374,48 @@
 
   /* ------------------------------------------------------------------- wiring */
 
+  /*
+   * What the Lost-your-key form says for a /resend-license answer.
+   *
+   * Only a 2xx may say the key is on its way. A 503 (the server has no mail
+   * provider) and a 429 (too many requests) used to fall into the same branch
+   * and promise an email the server had just refused to send.
+   *
+   * A 2xx still reads the same whether or not the address bought Basalt:
+   * different wording for "found" and "not found" would make this an oracle
+   * for who is a customer, which /resend-license is built to avoid. The
+   * failures below say nothing about the address either; they are about the
+   * server, and the server answers them before it looks the address up.
+   */
+  function lostKeyOutcome(status, payload) {
+    if (status >= 200 && status < 300) {
+      return {
+        sent: true,
+        message: (payload && payload.message) ||
+          'If that address bought Basalt, the license key is on its way.',
+      };
+    }
+    if (status === 400) return { sent: false, message: 'Enter a valid email address.' };
+
+    var contact = CONFIG.supportEmail ? ' Or write to ' + CONFIG.supportEmail + '.' : '';
+    if (status === 429) {
+      return {
+        sent: false,
+        message: 'Too many requests, so no email was sent. Wait a minute, then try again.',
+      };
+    }
+    if (status === 503) {
+      return {
+        sent: false,
+        message: 'We cannot send email right now, so no key was sent. Try again later.' + contact,
+      };
+    }
+    return {
+      sent: false,
+      message: 'Something went wrong and no email was sent. Try again in a few minutes.' + contact,
+    };
+  }
+
   document.addEventListener('DOMContentLoaded', function () {
     document.querySelectorAll('[data-checkout]').forEach(function (btn) {
       btn.addEventListener('click', function (e) {
@@ -484,19 +526,9 @@
           });
           var payload = null;
           try { payload = await res.json(); } catch (e) { /* non-JSON */ }
-          // Same message on every outcome except a hard client error (missing
-          // email) or the server being unreachable: differing wording for
-          // "found" vs "not found" would turn this into an oracle for who has
-          // bought Basalt, which /resend-license is deliberately built to
-          // avoid on the server side too.
-          if (res.ok && payload && payload.message) {
-            if (note) note.textContent = payload.message;
-            if (emailInput) emailInput.value = '';
-          } else if (res.status === 400) {
-            if (note) note.textContent = 'Enter a valid email address.';
-          } else {
-            if (note) note.textContent = 'If that address bought Basalt, the license key is on its way.';
-          }
+          var outcome = lostKeyOutcome(res.status, payload);
+          if (note) note.textContent = outcome.message;
+          if (outcome.sent && emailInput) emailInput.value = '';
         } catch (err) {
           if (note) note.textContent = 'Could not reach the license server. Please try again.';
         }
@@ -521,4 +553,5 @@
   });
 
   window.FlowShield.startCheckout = startCheckout;
+  window.FlowShield.lostKeyOutcome = lostKeyOutcome;
 })();

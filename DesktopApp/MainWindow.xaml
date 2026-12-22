@@ -8,7 +8,7 @@
         Height="760" Width="1180"
         MinHeight="540" MinWidth="800"
         WindowStartupLocation="CenterScreen"
-        Background="{DynamicResource Bg}"
+        Background="{DynamicResource MicaFallback}"
         FontFamily="{StaticResource FontStack}"
         TextOptions.TextFormattingMode="Ideal"
         UseLayoutRounding="True"
@@ -20,35 +20,35 @@
     </Window.TaskbarItemInfo>
 
     <!-- F4: Space starts/ends the sprint on Today (guarded against text-box focus in
-         TodayViewModel.CanUseSpaceShortcut); Shift+1/2/3 pick a shield; Ctrl+1..5 move
-         between pages, one per nav-rail tab in the order they appear (Today, History,
-         Blocked Apps, Schedule, Settings) — Ctrl+1..5 is reserved for page
-         navigation (issue #37), and F16 used the fifth slot for History. All of these
-         are WPF KeyBindings to the same commands the buttons use, never a shortcut
-         around them. -->
+         TodayViewModel.CanUseSpaceShortcut); Shift+1/2/3 pick a shield; Ctrl+1..4 move
+         between pages, one per nav-rail tab in the order they appear (Today, Plans,
+         History, Settings). Ctrl+1..5 was reserved for page navigation (issue #37);
+         Plans took the places of Blocked Apps and Schedule (#433), so Ctrl+5 is
+         free again. All of these are WPF KeyBindings to the same commands the
+         buttons use, never a shortcut around them. -->
     <Window.InputBindings>
         <KeyBinding Key="Space" Command="{Binding Today.ToggleOrEndCommand}"/>
         <KeyBinding Modifiers="Shift" Key="D1" Command="{Binding Today.SelectShieldSoftCommand}"/>
         <KeyBinding Modifiers="Shift" Key="D2" Command="{Binding Today.SelectShieldFirmCommand}"/>
         <KeyBinding Modifiers="Shift" Key="D3" Command="{Binding Today.SelectShieldSealedCommand}"/>
         <KeyBinding Modifiers="Ctrl" Key="D1" Command="{Binding NavigateCommand}" CommandParameter="Today"/>
-        <KeyBinding Modifiers="Ctrl" Key="D2" Command="{Binding NavigateCommand}" CommandParameter="History"/>
-        <KeyBinding Modifiers="Ctrl" Key="D3" Command="{Binding NavigateCommand}" CommandParameter="BlockedApps"/>
-        <KeyBinding Modifiers="Ctrl" Key="D4" Command="{Binding NavigateCommand}" CommandParameter="SleepBlocking"/>
-        <KeyBinding Modifiers="Ctrl" Key="D5" Command="{Binding NavigateCommand}" CommandParameter="Settings"/>
+        <KeyBinding Modifiers="Ctrl" Key="D2" Command="{Binding NavigateCommand}" CommandParameter="Plans"/>
+        <KeyBinding Modifiers="Ctrl" Key="D3" Command="{Binding NavigateCommand}" CommandParameter="History"/>
+        <KeyBinding Modifiers="Ctrl" Key="D4" Command="{Binding NavigateCommand}" CommandParameter="Settings"/>
     </Window.InputBindings>
 
 
     <Grid x:Name="RootGrid" SizeChanged="OnSizeChanged">
         <Grid.ColumnDefinitions>
-            <!-- 240px per DESIGN_SYSTEM.md §4's nav-rail width (A2, issue #147);
-                 was 238px, one pixel short of the spec on each of two edges. -->
-            <ColumnDefinition x:Name="NavColumn" Width="240"/>
+            <ColumnDefinition x:Name="NavColumn" Width="212"/>
             <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
 
         <!-- ================================================== navigation rail -->
-        <Border Grid.Column="0" Background="{DynamicResource BgSoft}" BorderBrush="{DynamicResource Edge}"
+        <!-- The rail is an E1 surface on the window's Mica base (Part A, Depth). The
+             window's background is set by Services/WindowBackdrop.cs: clear for
+             Mica, the MicaFallback token, or the system colour in high contrast. -->
+        <Border Grid.Column="0" Background="{DynamicResource Elev1Surface}" BorderBrush="{DynamicResource Hairline}"
                 BorderThickness="0,0,1,0">
             <DockPanel x:Name="NavDockPanel" Margin="16,24,16,16">
 
@@ -62,31 +62,25 @@
                                VerticalAlignment="Center" Margin="12,0,0,0"/>
                 </StackPanel>
 
-                <!-- tier + upgrade, pinned to the bottom -->
-                <!-- Collapsed as a whole at narrow widths. The Buy button keeps its own
-                     IsNotPro binding: setting Visibility on it from code would replace
-                     that binding and show the button to paying customers. -->
-                <StackPanel x:Name="NavBottomPanel" DockPanel.Dock="Bottom">
-                    <Button Style="{StaticResource BtnPrimary}"
-                            Content="{x:Static models:Pricing.BuyLabel}"
-                            Command="{Binding GetProCommand}"
+                <!-- Keep the status readable even when the purchase action is hidden.
+                     The label passes pointer input through to the full-width button. -->
+                <Grid x:Name="NavBottomPanel" DockPanel.Dock="Bottom" Margin="0,12,0,0" MinHeight="40">
+                    <Button Style="{StaticResource BtnQuiet}" HorizontalContentAlignment="Right"
+                            Command="{Binding GetProCommand}" ToolTip="{x:Static models:Pricing.BuyLabel}"
                             AutomationProperties.AutomationId="GetProNavButton"
-                            AutomationProperties.Name="Buy Basalt"
-                            Visibility="{Binding IsNotPro, Converter={StaticResource BoolVis}}"
-                            Margin="0,0,0,12"/>
-
-                    <Border Style="{StaticResource Chip}" HorizontalAlignment="Left" Padding="12,4">
-                        <StackPanel Orientation="Horizontal">
-                            <Ellipse Width="6" Height="6" VerticalAlignment="Center"
-                                     Fill="{Binding TierBadgeDotKey, Converter={StaticResource ResourceKeyToBrush}}"
-                                     AutomationProperties.AutomationId="TierBadgeDot"
-                                     Margin="0,0,8,0"/>
-                            <TextBlock Text="{Binding TierBadge}" Style="{StaticResource Eyebrow}"
-                                       AutomationProperties.AutomationId="TierBadge"
-                                       Foreground="{DynamicResource InkDim}"/>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
+                            AutomationProperties.Name="{Binding TierBadge, StringFormat='{}{0}. Buy Basalt'}"
+                            Visibility="{Binding BuyVisible, Converter={StaticResource BoolVis}}">
+                        <TextBlock Style="{StaticResource IconSmall}" Text="{StaticResource IconChevronRight}"/>
+                    </Button>
+                    <DockPanel Margin="10,0,32,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                        <Ellipse Width="6" Height="6" VerticalAlignment="Center"
+                                 Fill="{Binding TierBadgeDotKey, Converter={StaticResource ResourceKeyToBrush}}"
+                                 AutomationProperties.AutomationId="TierBadgeDot" Margin="0,0,8,0"/>
+                        <TextBlock Text="{Binding TierBadge}" Style="{StaticResource Caption}"
+                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                   AutomationProperties.AutomationId="TierBadge" Foreground="{DynamicResource InkDim}"/>
+                    </DockPanel>
+                </Grid>
 
                 <!-- tabs -->
                 <StackPanel x:Name="NavTabs" DockPanel.Dock="Top">
@@ -96,8 +90,21 @@
                             AutomationProperties.AutomationId="Tab_Today"
                             AutomationProperties.Name="Today">
                         <StackPanel Orientation="Horizontal">
-                            <Path Style="{StaticResource Icon}" Data="{StaticResource IconToday}"/>
+                            <TextBlock Style="{StaticResource Icon}" Text="{StaticResource IconToday}"/>
                             <TextBlock x:Name="NavTodayLabel" Text="Today" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Plans (#433) replaced Blocked Apps and Schedule: one page for
+                         blocklists, schedules and templates. -->
+                    <Button Style="{StaticResource NavButton}"
+                            Command="{Binding NavigateCommand}" CommandParameter="Plans"
+                            Tag="{Binding IsPlansPage}"
+                            AutomationProperties.AutomationId="Tab_Plans"
+                            AutomationProperties.Name="Plans">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource Icon}" Text="{StaticResource IconPlans}"/>
+                            <TextBlock x:Name="NavPlansLabel" Text="Plans" Margin="12,0,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
 
@@ -107,48 +114,81 @@
                             AutomationProperties.AutomationId="Tab_History"
                             AutomationProperties.Name="History">
                         <StackPanel Orientation="Horizontal">
-                            <Path Style="{StaticResource Icon}" Data="{StaticResource IconHistory}"/>
+                            <TextBlock Style="{StaticResource Icon}" Text="{StaticResource IconHistory}"/>
                             <TextBlock x:Name="NavHistoryLabel" Text="History" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-
-                    <Button Style="{StaticResource NavButton}"
-                            Command="{Binding NavigateCommand}" CommandParameter="BlockedApps"
-                            Tag="{Binding IsBlockedAppsPage}"
-                            AutomationProperties.AutomationId="Tab_BlockedApps"
-                            AutomationProperties.Name="Blocked Apps">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Style="{StaticResource Icon}" Data="{StaticResource IconBlocked}"/>
-                            <TextBlock x:Name="NavBlockedAppsLabel" Text="Blocked Apps" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-
-                    <!-- F6: the Sleep Blocking tab became Schedule. The AutomationId,
-                         the AppPage value, the label's x:Name and Ctrl+4 stay. -->
-                    <Button Style="{StaticResource NavButton}"
-                            Command="{Binding NavigateCommand}" CommandParameter="SleepBlocking"
-                            Tag="{Binding IsSleepBlockingPage}"
-                            AutomationProperties.AutomationId="Tab_SleepBlocking"
-                            AutomationProperties.Name="Schedule">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Style="{StaticResource Icon}" Data="{StaticResource IconSleep}"/>
-                            <TextBlock x:Name="NavSleepBlockingLabel" Text="Schedule" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-
-                    <Button Style="{StaticResource NavButton}"
-                            Command="{Binding NavigateCommand}" CommandParameter="Settings"
-                            Tag="{Binding IsSettingsPage}"
-                            AutomationProperties.AutomationId="Tab_Settings"
-                            AutomationProperties.Name="Settings">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Style="{StaticResource Icon}" Data="{StaticResource IconSettings}"/>
-                            <TextBlock x:Name="NavSettingsLabel" Text="Settings" Margin="12,0,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                 </StackPanel>
 
-                <Grid/>
+                <Button x:Name="SettingsTab" DockPanel.Dock="Bottom" Style="{StaticResource NavButton}"
+                        Command="{Binding NavigateCommand}" CommandParameter="Settings"
+                        Tag="{Binding IsSettingsPage}"
+                        AutomationProperties.AutomationId="Tab_Settings"
+                        AutomationProperties.Name="Settings">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="{StaticResource IconSettings}"/>
+                        <TextBlock x:Name="NavSettingsLabel" Text="Settings" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
+                <ScrollViewer x:Name="PresetRail" AutomationProperties.AutomationId="PresetsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              Focusable="False" Margin="0,20,0,8">
+                    <ScrollViewer.Style>
+                        <Style TargetType="ScrollViewer">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Today.ReadyVisible}" Value="True"/>
+                                        <Condition Binding="{Binding Today.TemplatesVisible}" Value="True"/>
+                                        <Condition Binding="{Binding IsLocked}" Value="False"/>
+                                        <Condition Binding="{Binding FirstRun.IsVisible}" Value="False"/>
+                                        <Condition Binding="{Binding TermsGateVisible}" Value="False"/>
+                                        <Condition Binding="{Binding ActivationPromptVisible}" Value="False"/>
+                                        <Condition Binding="{Binding Today.SprintOptionsVisible}" Value="False"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ScrollViewer.Style>
+                    <StackPanel DataContext="{Binding Today}">
+                        <Button Style="{StaticResource BtnQuiet}" HorizontalContentAlignment="Left"
+                                Height="36" FontSize="11" Command="{Binding OpenTemplatesCommand}"
+                                AutomationProperties.AutomationId="EditTemplatesLink" ToolTip="Edit presets"
+                                AutomationProperties.Name="Edit presets, on the Plans page">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="PresetHeading" Text="PRESETS"/>
+                                <TextBlock x:Name="PresetIcon" Style="{StaticResource Icon}" Text="{StaticResource IconSetup}"/>
+                            </StackPanel>
+                        </Button>
+                        <ItemsControl x:Name="PresetList" ItemsSource="{Binding Templates}" IsTabStop="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource BtnQuiet}" Width="32" Padding="0"
+                                                Command="{Binding DataContext.StartTemplateCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding}" ToolTip="{Binding Name, StringFormat=Start {0}}"
+                                                AutomationProperties.AutomationId="{Binding Name, StringFormat=TemplateStart_{0}}"
+                                                AutomationProperties.Name="{Binding Name, StringFormat=Start {0}}">
+                                            <TextBlock Style="{StaticResource IconSmall}" FontSize="11" Text="{StaticResource IconPlay}"/>
+                                        </Button>
+                                        <Button Style="{StaticResource BtnQuiet}" HorizontalContentAlignment="Stretch" Padding="12,0,4,0"
+                                                Command="{Binding DataContext.ApplyTemplateCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding}" ToolTip="{Binding Detail}"
+                                                AutomationProperties.AutomationId="{Binding Name, StringFormat=TemplateChip_{0}}"
+                                                AutomationProperties.Name="{Binding Name, StringFormat=Use the {0} template}">
+                                            <DockPanel>
+                                                <Image Source="{Binding Shield, Converter={StaticResource ShieldGlyph}}" Width="14" Height="14" Margin="0,0,6,0"/>
+                                                <TextBlock FontSize="13" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                            </DockPanel>
+                                        </Button>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
             </DockPanel>
         </Border>
 
@@ -165,16 +205,46 @@
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <StackPanel Grid.Row="0" Margin="32,32,32,16"
+            <!-- The page layer: the title and the page. The setup panel's acrylic
+                 is a snapshot of this, so the panel itself is outside it. -->
+            <Grid x:Name="PageLayer" Grid.Row="0" Grid.RowSpan="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <StackPanel x:Name="PageTitlePanel" Grid.Row="0" Margin="32,32,32,16"
                         MaxWidth="{StaticResource PageMaxWidth}">
-                <TextBlock Text="{Binding CurrentPageTitle}" Style="{StaticResource H1}"
-                           AutomationProperties.AutomationId="PageTitle"/>
-                <TextBlock Text="{Binding CurrentPageSubtitle}" Style="{StaticResource Body}" Margin="0,4,0,0"/>
+                <DockPanel>
+                    <ToggleButton DockPanel.Dock="Right" Style="{StaticResource Disclosure}" Background="Transparent" BorderThickness="0"
+                                  Visibility="{Binding IsTodayPage, Converter={StaticResource BoolVis}}"
+                                  IsChecked="{Binding Today.ProgressExpanded}" AutomationProperties.Name="Show today's progress"
+                                  AutomationProperties.AutomationId="TodayProgressToggle">
+                        <StackPanel Orientation="Horizontal">
+                            <Viewbox Width="22" Height="22" Margin="0,0,10,0" Visibility="{Binding Today.GoalVisible, Converter={StaticResource BoolVis}}">
+                                <Grid Width="222" Height="222">
+                                    <Ellipse Stroke="{DynamicResource Track}" StrokeThickness="16"/>
+                                    <Path Data="{Binding Today.GoalFraction, Converter={StaticResource ProgressArc}}"
+                                          Visibility="{Binding Today.GoalFraction, Converter={StaticResource PositiveVis}}" Stroke="{DynamicResource Primary}"
+                                          StrokeThickness="16" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                </Grid>
+                            </Viewbox>
+                            <TextBlock Text="{Binding Today.GoalProgressText}" VerticalAlignment="Center"
+                                       Visibility="{Binding Today.GoalVisible, Converter={StaticResource BoolVis}}"/>
+                            <TextBlock Text="Momentum" Visibility="{Binding Today.GoalVisible, Converter={StaticResource InvBoolVis}}"/>
+                        </StackPanel>
+                    </ToggleButton>
+                    <TextBlock Text="{Binding CurrentPageTitle}" Style="{StaticResource H1}" VerticalAlignment="Center"
+                               AutomationProperties.AutomationId="PageTitle"/>
+                    <TextBlock Text="{Binding Today.TodayDate}" Style="{StaticResource Body}" VerticalAlignment="Center"
+                               Margin="16,4,0,0" Visibility="{Binding IsTodayPage, Converter={StaticResource BoolVis}}"/>
+                </DockPanel>
+                <TextBlock Text="{Binding CurrentPageSubtitle}" Style="{StaticResource Body}" Margin="0,4,0,0"
+                           Visibility="{Binding CurrentPageSubtitleVisible, Converter={StaticResource BoolVis}}"/>
             </StackPanel>
 
             <Grid Grid.Row="1" Margin="32,0,32,24" x:Name="PageHost"
                   MaxWidth="{StaticResource PageMaxWidth}">
-                <views:TodayView DataContext="{Binding Today}"
+                <views:TodayView x:Name="TodayPage" DataContext="{Binding Today}"
                                  Visibility="{Binding DataContext.IsTodayPage,
                                               RelativeSource={RelativeSource AncestorType=Window},
                                               Converter={StaticResource BoolVis}}"/>
@@ -184,21 +254,25 @@
                                                 RelativeSource={RelativeSource AncestorType=Window},
                                                 Converter={StaticResource BoolVis}}"/>
 
-                <views:BlockedAppsView DataContext="{Binding BlockedApps}"
-                                       Visibility="{Binding DataContext.IsBlockedAppsPage,
-                                                    RelativeSource={RelativeSource AncestorType=Window},
-                                                    Converter={StaticResource BoolVis}}"/>
-
-                <views:ScheduleView DataContext="{Binding Schedule}"
-                                    Visibility="{Binding DataContext.IsSleepBlockingPage,
-                                                 RelativeSource={RelativeSource AncestorType=Window},
-                                                 Converter={StaticResource BoolVis}}"/>
+                <!-- Plans (#433): blocklists, schedules and templates. Its
+                     sections bind to BlockedApps and Schedule themselves. -->
+                <views:PlansView x:Name="PlansPage"
+                                 Visibility="{Binding IsPlansPage, Converter={StaticResource BoolVis}}"/>
 
                 <views:SettingsView DataContext="{Binding SettingsPage}"
                                     Visibility="{Binding DataContext.IsSettingsPage,
                                                  RelativeSource={RelativeSource AncestorType=Window},
                                                  Converter={StaticResource BoolVis}}"/>
             </Grid>
+            </Grid>
+
+            <!-- ===================================================== setup panel -->
+            <!-- Today's full sprint settings (#431), over the page and under every
+                 gate below, so the lock screen, first run and the terms still
+                 cover it. Views/SetupPanel.xaml. -->
+            <views:SetupPanel x:Name="SetupPanelHost" Grid.Row="0" Grid.RowSpan="2"
+                              DataContext="{Binding Today}"
+                              Visibility="{Binding SprintOptionsVisible, Converter={StaticResource BoolVis}}"/>
 
             <!-- ===================================================== lock screen -->
             <!-- Covers every page once the free trial ends without a purchase.
@@ -209,44 +283,130 @@
                     KeyboardNavigation.TabNavigation="Cycle"
                     IsVisibleChanged="OnOverlayVisibleChanged"
                     AutomationProperties.AutomationId="TrialEndedPanel">
-                <Border Style="{StaticResource Card}" Padding="32" MaxWidth="520"
+                <!-- #434: raised (E2), since it is the one thing to act on, with
+                     the lit mark (Part A, Brand: the end of the trial is one of
+                     the big moments). Each thing is said once: the price and the
+                     refund in the paragraph, that nothing is deleted, one Buy,
+                     and "Already bought it?" once, as the key field's label.
+                     The rail's Buy steps aside while this shows (BuyVisible). -->
+                <Border Style="{StaticResource CardRaised}" Padding="32,28,32,28" MaxWidth="520" Margin="24"
                         HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  Focusable="False"
+                                  AutomationProperties.AutomationId="TrialEndedScroll">
                     <StackPanel>
-                        <TextBlock Text="FREE TRIAL ENDED" Style="{StaticResource Eyebrow}"/>
-                        <TextBlock Text="{x:Static models:Pricing.KeepTitle}" Style="{StaticResource H1}"
-                                   Margin="0,8,0,0"/>
+                        <Image Source="{StaticResource BrandMarkLit}" Width="72" Height="72" Stretch="Uniform"
+                               HorizontalAlignment="Left"/>
+                        <TextBlock Text="Your free trial has ended" Style="{StaticResource H1}"
+                                   TextWrapping="Wrap" Margin="0,16,0,0"/>
                         <TextBlock Text="{Binding TrialEndedText}" Style="{StaticResource Body}"
-                                   TextWrapping="Wrap" Margin="0,12,0,0"
+                                   Margin="0,12,0,0"
                                    AutomationProperties.AutomationId="TrialEndedText"/>
+                        <TextBlock Text="{Binding TrialEndedRecordsText}" Style="{StaticResource Body}"
+                                   Margin="0,8,0,0"
+                                   AutomationProperties.AutomationId="TrialEndedRecordsText"/>
 
-                        <Button Style="{StaticResource BtnPrimary}" Content="{x:Static models:Pricing.BuyLabel}"
-                                Command="{Binding GetProCommand}" Padding="24,12" Margin="0,24,0,0"
+                        <Button Style="{StaticResource BtnPrimary}" Content="Buy Basalt"
+                                Command="{Binding GetProCommand}" Padding="24,0" Margin="0,20,0,0"
                                 HorizontalAlignment="Left"
                                 AutomationProperties.AutomationId="LockBuyButton"
                                 AutomationProperties.Name="Buy Basalt"/>
 
-                        <Border Height="1" Background="{DynamicResource Edge}" Margin="0,24,0,16"/>
+                        <Border Height="1" Background="{DynamicResource Divider}" Margin="0,24,0,20"/>
 
-                        <TextBlock Text="ALREADY BOUGHT IT?" Style="{StaticResource Eyebrow}" Margin="0,0,0,8"/>
+                        <!-- The same two ways in as Settings: the key, or the email
+                             paid with. Both fields are the Settings fields. -->
+                        <TextBlock Text="Already bought it? Enter your license key or the email you paid with."
+                                   Style="{StaticResource FieldLabel}" TextWrapping="Wrap"/>
                         <TextBox Style="{StaticResource Field}"
                                  Text="{Binding SettingsPage.LicenseKeyInput, UpdateSourceTrigger=PropertyChanged}"
                                  FontFamily="Cascadia Mono, Consolas, monospace"
                                  AutomationProperties.AutomationId="LockLicenseKeyInput"
                                  AutomationProperties.Name="License key"
                                  AutomationProperties.HelpText="FS-XXXX-XXXX-XXXX-XXXX"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                            <Button Style="{StaticResource BtnGhost}" Content="Activate license"
-                                    Command="{Binding SettingsPage.ActivateCommand}"
-                                    AutomationProperties.AutomationId="LockActivateButton"
-                                    AutomationProperties.Name="Activate license"/>
-                            <TextBlock Text="Checking…" Style="{StaticResource Caption}"
-                                       VerticalAlignment="Center" Margin="12,0,0,0"
-                                       Visibility="{Binding SettingsPage.IsBusy, Converter={StaticResource BoolVis}}"/>
-                        </StackPanel>
+                        <TextBlock Text="Email used at checkout" Style="{StaticResource FieldLabel}"
+                                   Margin="0,12,0,8"/>
+                        <TextBox Style="{StaticResource Field}"
+                                 Text="{Binding SettingsPage.LicenseEmailInput, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.AutomationId="LockLicenseEmailInput"
+                                 AutomationProperties.Name="License email"
+                                 AutomationProperties.HelpText="The email you paid with"/>
+                        <Button Style="{StaticResource BtnGhost}" Content="Activate license"
+                                Margin="0,12,0,0" HorizontalAlignment="Left"
+                                Command="{Binding SettingsPage.ActivateCommand}"
+                                AutomationProperties.AutomationId="LockActivateButton"
+                                AutomationProperties.Name="Activate license"/>
+                        <!-- While it waits this is the staged line from
+                             LicenseWaitCopy ("Contacting…", then "The server is
+                             waking up…"), announced as it changes. -->
+                        <TextBlock Text="{Binding SettingsPage.LicenseStatusText}" Style="{StaticResource Caption}"
+                                   TextWrapping="Wrap" Margin="0,8,0,0"
+                                   Visibility="{Binding SettingsPage.IsBusy, Converter={StaticResource BoolVis}}"
+                                   AutomationProperties.LiveSetting="Polite"
+                                   AutomationProperties.AutomationId="LockLicenseBusyText"/>
+                        <!-- Empty until an activation answers, so the lock screen
+                             never repeats its own paragraph (#434). -->
                         <TextBlock Text="{Binding SettingsPage.LicenseDetailText}" Style="{StaticResource Caption}"
-                                   TextWrapping="Wrap" Margin="0,12,0,0"
+                                   TextWrapping="Wrap" Margin="0,8,0,0"
+                                   Visibility="{Binding SettingsPage.LicenseDetailText, Converter={StaticResource NonEmptyVis}}"
                                    AutomationProperties.AutomationId="LockLicenseDetailText"/>
+
+                        <!-- Activation was refused because every seat is taken: the
+                             refused license's devices, so one can be released from
+                             here. Releasing one finishes the activation. -->
+                        <StackPanel DataContext="{Binding SettingsPage}" Margin="0,12,0,0"
+                                    Visibility="{Binding IsDeviceRescue, Converter={StaticResource BoolVis}}">
+                            <TextBlock Text="Loading…" Style="{StaticResource Caption}"
+                                       Visibility="{Binding IsLoadingDevices, Converter={StaticResource BoolVis}}"
+                                       AutomationProperties.AutomationId="LockDevicesLoadingText"/>
+                            <TextBlock Text="{Binding DevicesStatusText}" Style="{StaticResource Caption}"
+                                       Foreground="{DynamicResource Rose}" TextWrapping="Wrap"
+                                       Visibility="{Binding DevicesStatusText, Converter={StaticResource NonEmptyVis}}"
+                                       AutomationProperties.AutomationId="LockDevicesStatusText"/>
+                            <ItemsControl ItemsSource="{Binding Devices}"
+                                          AutomationProperties.AutomationId="LockDevicesList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource RowCard}" Margin="0,0,0,8">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Name}" Style="{StaticResource Label}"
+                                                           TextWrapping="Wrap"
+                                                           AutomationProperties.AutomationId="{Binding DeviceToken, StringFormat=LockDeviceName_{0}}"/>
+                                                <TextBlock Text="{Binding LastSeenText}" Style="{StaticResource Caption}"
+                                                           Margin="0,4,0,0"/>
+                                                <Button Style="{StaticResource BtnQuiet}" Content="Release"
+                                                        Padding="12,0" Margin="0,8,0,0" HorizontalAlignment="Left"
+                                                        Visibility="{Binding IsConfirmingRelease, Converter={StaticResource InvBoolVis}}"
+                                                        Command="{Binding DataContext.RequestReleaseCommand,
+                                                                  RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.AutomationId="{Binding DeviceToken, StringFormat=LockReleaseDevice_{0}}"
+                                                        AutomationProperties.Name="{Binding Name, StringFormat=Release {0}}"/>
+                                                <WrapPanel Margin="0,8,0,0"
+                                                           Visibility="{Binding IsConfirmingRelease, Converter={StaticResource BoolVis}}">
+                                                    <TextBlock Text="Release this device?" Style="{StaticResource Caption}"
+                                                               VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                    <Button Style="{StaticResource BtnDanger}" Content="Yes, release"
+                                                            Padding="12,0" IsEnabled="{Binding IsReleasing, Converter={StaticResource InvBool}}"
+                                                            Command="{Binding DataContext.ConfirmReleaseCommand,
+                                                                      RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            AutomationProperties.AutomationId="{Binding DeviceToken, StringFormat=LockConfirmReleaseDevice_{0}}"/>
+                                                    <Button Style="{StaticResource BtnQuiet}" Content="Cancel"
+                                                            Padding="12,0" Margin="4,0,0,0"
+                                                            Command="{Binding DataContext.CancelReleaseCommand,
+                                                                      RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            AutomationProperties.AutomationId="{Binding DeviceToken, StringFormat=LockCancelReleaseDevice_{0}}"/>
+                                                </WrapPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
                     </StackPanel>
+                    </ScrollViewer>
                 </Border>
             </Border>
 
@@ -254,15 +414,19 @@
             <Border Grid.Row="0" Grid.RowSpan="2" Background="{DynamicResource Scrim}"
                     DataContext="{Binding FirstRun}"
                     Visibility="{Binding IsVisible, Converter={StaticResource BoolVis}}"
+                    x:Name="FirstRunOverlay"
                     KeyboardNavigation.TabNavigation="Cycle"
                     IsVisibleChanged="OnOverlayVisibleChanged"
                     AutomationProperties.AutomationId="FirstRunPanel">
-                <Border Style="{StaticResource Card}" Padding="32,24" Width="600" MaxWidth="600" Margin="24"
+                <!-- #434: raised (E2), like the lock screen, with the lit mark
+                     beside the first question (Part A, Brand: first run is one
+                     of the big moments). Sentence case, no capital eyebrow. -->
+                <Border Style="{StaticResource CardRaised}" Padding="32,24" Width="600" MaxWidth="600" Margin="24"
                         HorizontalAlignment="Center" VerticalAlignment="Center">
                     <DockPanel>
                         <!-- header -->
                         <Grid DockPanel.Dock="Top" Margin="0,0,0,16">
-                            <TextBlock Text="{Binding StepText}" Style="{StaticResource Eyebrow}"
+                            <TextBlock Text="{Binding StepText}" Style="{StaticResource Caption}"
                                        VerticalAlignment="Center"
                                        AutomationProperties.AutomationId="FirstRunStepText"/>
                             <Button Style="{StaticResource BtnQuiet}" Content="Skip setup" HorizontalAlignment="Right"
@@ -278,7 +442,7 @@
                                     Visibility="{Binding IsStep1, Converter={StaticResource InvBoolVis}}"
                                     AutomationProperties.AutomationId="FirstRunBackButton"/>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button Style="{StaticResource BtnPrimary}" Content="Next" Padding="24,12"
+                                <Button x:Name="FirstRunNext" Style="{StaticResource BtnPrimary}" Content="Next" Padding="24,12"
                                         Command="{Binding NextCommand}"
                                         Visibility="{Binding NextVisible, Converter={StaticResource BoolVis}}"
                                         AutomationProperties.AutomationId="FirstRunNextButton"/>
@@ -286,7 +450,7 @@
                                         Command="{Binding FinishCommand}" Margin="0,0,8,0"
                                         Visibility="{Binding IsStep3, Converter={StaticResource BoolVis}}"
                                         AutomationProperties.AutomationId="FirstRunFinishButton"/>
-                                <Button Style="{StaticResource BtnPrimary}" Content="Start my first sprint" Padding="24,12"
+                                <Button x:Name="FirstRunStart" Style="{StaticResource BtnPrimary}" Content="Start my first sprint" Padding="24,12"
                                         Command="{Binding StartCommand}"
                                         Visibility="{Binding IsStep3, Converter={StaticResource BoolVis}}"
                                         AutomationProperties.AutomationId="FirstRunStartButton"/>
@@ -297,9 +461,19 @@
                             <!-- step 1: what distracts you -->
                             <DockPanel Visibility="{Binding IsStep1, Converter={StaticResource BoolVis}}">
                                 <StackPanel DockPanel.Dock="Top">
-                                    <TextBlock Text="What pulls you away?" Style="{StaticResource H1}"/>
-                                    <TextBlock Style="{StaticResource Body}" TextWrapping="Wrap" Margin="0,8,0,16"
-                                               Text="Tick the apps Basalt should block during a sprint. The ones on this PC are ticked for you to confirm."/>
+                                    <Grid Margin="0,0,0,16">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Image Source="{StaticResource BrandMarkLit}" Width="64" Height="64" Stretch="Uniform"
+                                               VerticalAlignment="Top" Margin="0,2,20,0"/>
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="What pulls you away?" Style="{StaticResource H1}"/>
+                                            <TextBlock Style="{StaticResource Body}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                                       Text="Tick the apps Basalt should block during a sprint. The ones on this PC are ticked for you to confirm."/>
+                                        </StackPanel>
+                                    </Grid>
                                     <TextBox Style="{StaticResource Field}" Margin="0,0,0,12"
                                              Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}"
                                              AutomationProperties.AutomationId="FirstRunSearchInput"
@@ -407,17 +581,18 @@
                                 <TextBlock Text="Your first sprint" Style="{StaticResource H1}"/>
                                 <TextBlock Style="{StaticResource Body}" TextWrapping="Wrap" Margin="0,8,0,16"
                                            Text="Pick a length. The shield runs until the time is up."/>
+                                <Border Style="{StaticResource SegmentGroup}">
                                 <StackPanel Orientation="Horizontal">
-                                    <RadioButton Style="{StaticResource Segment}" GroupName="FirstRunLength" Content="25 min"
-                                                 Margin="0,0,8,0"
+                                    <RadioButton Style="{StaticResource SegmentItem}" GroupName="FirstRunLength" Content="25 min"
                                                  IsChecked="{Binding Minutes, Converter={StaticResource IntEq}, ConverterParameter=25}"
                                                  AutomationProperties.AutomationId="FirstRunLength_25"
                                                  AutomationProperties.Name="25 minutes"/>
-                                    <RadioButton Style="{StaticResource Segment}" GroupName="FirstRunLength" Content="45 min"
+                                    <RadioButton Style="{StaticResource SegmentItem}" GroupName="FirstRunLength" Content="45 min"
                                                  IsChecked="{Binding Minutes, Converter={StaticResource IntEq}, ConverterParameter=45}"
                                                  AutomationProperties.AutomationId="FirstRunLength_45"
                                                  AutomationProperties.Name="45 minutes"/>
                                 </StackPanel>
+                                </Border>
                                 <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding StartWithWindows}"
                                           Margin="0,24,0,0"
                                           AutomationProperties.AutomationId="FirstRunStartWithWindows"
@@ -444,11 +619,14 @@
                     Visibility="{Binding ActivationPromptVisible, Converter={StaticResource BoolVis}}"
                     KeyboardNavigation.TabNavigation="Cycle"
                     IsVisibleChanged="OnOverlayVisibleChanged">
-                <Border Style="{StaticResource Card}" Padding="32" MaxWidth="460"
+                <!-- Raised (E2) with first run's padding and type (overhaul
+                     item 29): it is the one thing to act on while it is up.
+                     Sentence case, no capital eyebrow. -->
+                <Border Style="{StaticResource CardRaised}" Padding="32,24" MaxWidth="460" Margin="24"
                         HorizontalAlignment="Center" VerticalAlignment="Center">
                     <StackPanel>
-                        <TextBlock Text="FROM YOUR PURCHASE" Style="{StaticResource Eyebrow}"/>
-                        <TextBlock Text="Activate this license?" Style="{StaticResource H2}" Margin="0,8,0,0"/>
+                        <TextBlock Text="From your purchase" Style="{StaticResource Caption}"/>
+                        <TextBlock Text="Activate this license?" Style="{StaticResource H1}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                         <TextBlock Text="{Binding PendingActivationKey}" FontFamily="Cascadia Mono, Consolas, monospace"
                                    Foreground="{DynamicResource Ink}" FontSize="14" Margin="0,12,0,0"
                                    AutomationProperties.AutomationId="ActivationLinkKey"/>
@@ -476,11 +654,14 @@
                     KeyboardNavigation.TabNavigation="Cycle"
                     IsVisibleChanged="OnOverlayVisibleChanged"
                     AutomationProperties.AutomationId="TermsGatePanel">
-                <Border Style="{StaticResource Card}" Padding="32,24" Width="560" MaxWidth="560" Margin="24"
+                <!-- Raised (E2), as first run and the trial-ended screen are
+                     (overhaul item 29). Sentence case, no capital eyebrow. No
+                     default button: agreeing takes a deliberate click or Tab. -->
+                <Border Style="{StaticResource CardRaised}" Padding="32,24" Width="560" MaxWidth="560" Margin="24"
                         HorizontalAlignment="Center" VerticalAlignment="Center">
                     <StackPanel>
-                        <TextBlock Text="BEFORE YOU START" Style="{StaticResource Eyebrow}"/>
-                        <TextBlock Text="Basalt closes programs" Style="{StaticResource H1}" Margin="0,8,0,0"/>
+                        <TextBlock Text="Before you start" Style="{StaticResource Caption}"/>
+                        <TextBlock Text="Basalt closes programs" Style="{StaticResource H1}" TextWrapping="Wrap" Margin="0,8,0,0"/>
 
                         <TextBlock Text="{Binding TermsDataLossWarning}" Style="{StaticResource Body}"
                                    TextWrapping="Wrap" Margin="0,16,0,0"
@@ -524,14 +705,13 @@
                  Sealed. IsHitTestVisible lets the mouse look straight through
                  it. (UI Automation's from_point still reports the toast while
                  it is up; only real input passes.) -->
-            <Border Grid.Row="1" VerticalAlignment="Bottom" HorizontalAlignment="Center"
-                    Margin="0,0,0,24" CornerRadius="{StaticResource RadiusCard}" Padding="16,12"
-                    Background="{DynamicResource Surface}" BorderBrush="{DynamicResource EdgeBright}" BorderThickness="1"
+            <!-- The E3 surface every flyout uses (Flyout: elev-3, hairline,
+                 ShadowE3). It kept the pre-redesign surface, border-strong
+                 edge and a shadow of its own until overhaul item 29. -->
+            <Border Grid.Row="1" Style="{StaticResource Flyout}" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                    Margin="0,0,0,24" Padding="16,12"
                     IsHitTestVisible="False"
                     Visibility="{Binding ToastVisible, Converter={StaticResource BoolVis}}">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="20" ShadowDepth="4" Direction="270" Opacity="0.55"/>
-                </Border.Effect>
                 <TextBlock Text="{Binding ToastText}" Style="{StaticResource Caption}" Foreground="{DynamicResource Ink}"
                            AutomationProperties.AutomationId="ToastText"/>
             </Border>

@@ -19,7 +19,8 @@ public sealed class StoppedApps
         public string Name = "";
         public int Closed;
         public int Nudged;
-        public int Total => Closed + Nudged;
+        public int NotClosed;
+        public int Total => Closed + Nudged + NotClosed;
     }
 
     // In order of first sighting, so ties keep the order they happened in.
@@ -45,6 +46,32 @@ public sealed class StoppedApps
 
         if (closed) entry.Closed++;
         else entry.Nudged++;
+    }
+
+    /// <summary>
+    /// Corrects the list when an app the shield moved to close is still
+    /// running (overhaul item 5): the sighting was counted as closed when the
+    /// close began, and it was not one. Its line says "could not be closed".
+    /// Returns whether a closed count was taken back, so the sprint's own
+    /// "apps closed" number can follow.
+    /// </summary>
+    public bool RecordCouldNotClose(string? name)
+    {
+        var trimmed = name?.Trim() ?? "";
+        if (trimmed.Length == 0) return false;
+
+        var entry = _entries.FirstOrDefault(e =>
+            string.Equals(e.Name, trimmed, StringComparison.OrdinalIgnoreCase));
+        if (entry is null)
+        {
+            entry = new Entry { Name = trimmed };
+            _entries.Add(entry);
+        }
+
+        entry.NotClosed++;
+        if (entry.Closed == 0) return false;
+        entry.Closed--;
+        return true;
     }
 
     public void Clear() => _entries.Clear();
@@ -86,6 +113,55 @@ public sealed class StoppedApps
         var parts = new List<string>();
         if (e.Closed > 0) parts.Add(e.Closed == 1 ? "closed once" : $"closed {e.Closed} times");
         if (e.Nudged > 0) parts.Add(e.Nudged == 1 ? "1 nudge" : $"{e.Nudged} nudges");
+        if (e.NotClosed > 0) parts.Add("could not be closed");
         return $"{e.Name} · {string.Join(", ", parts)}";
     }
+}
+
+/// <summary>What one try at closing a blocked app came to.</summary>
+public enum CloseVerdict
+{
+    /// <summary>Its processes are gone.</summary>
+    Closed,
+
+    /// <summary>The close went through but it is still there: look again next sweep, say nothing yet.</summary>
+    Wait,
+
+    /// <summary>Still running after the close: say so, once.</summary>
+    CouldNotClose,
+
+    /// <summary>Still running, and that has been said already: keep trying without repeating it.</summary>
+    KeepTrying,
+}
+
+/// <summary>
+/// The rule that keeps "closed by the shield" true (overhaul item 5). An app
+/// running as administrator refuses the close, the refusal used to be
+/// swallowed, and Basalt reported it closed every twelve seconds. Closed now
+/// means gone; a refusal is reported once and retried in silence.
+/// Kept free of processes so tier 1 can run it.
+/// </summary>
+public static class CloseAttempt
+{
+    /// <summary>Tries a close may go through with the app still running before it is called not closed.</summary>
+    public const int MaxUnconfirmed = 3;
+
+    /// <param name="denied">Windows refused to end a process that is still running.</param>
+    /// <param name="stillRunning">A process of the app is left after the short wait.</param>
+    /// <param name="attempts">How many tries in a row, this one included, left it running without a refusal.</param>
+    /// <param name="alreadyReported">"Could not close" has been said about this app this sprint.</param>
+    public static CloseVerdict Decide(bool denied, bool stillRunning, int attempts, bool alreadyReported)
+    {
+        if (!stillRunning) return CloseVerdict.Closed;
+        if (!denied && attempts < MaxUnconfirmed) return CloseVerdict.Wait;
+        return alreadyReported ? CloseVerdict.KeepTrying : CloseVerdict.CouldNotClose;
+    }
+
+    /// <summary>
+    /// The one message about an app that would not close. It gives the
+    /// likely reason and states the limit plainly: Basalt never runs as
+    /// administrator, so it cannot end a program that does.
+    /// </summary>
+    public static string Message(string displayName) =>
+        $"Basalt could not close {displayName}. It may be running as administrator, which Basalt never does.";
 }

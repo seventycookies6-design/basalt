@@ -170,7 +170,9 @@ class TestEndSprintPolicy:
         assert "TimeSpan.FromMinutes(2)" in source, "grace period is 2 minutes"
         assert "TimeSpan.FromSeconds(5)" in source, "Firm confirmation waits 5 s"
         assert "TimeSpan.FromSeconds(30)" in source, "Sealed countdown is 30 s"
-        assert 'SealedPhrase = "end my sprint"' in source
+        assert "SealedPhrase =" not in source, (
+            "overhaul item 22: Sealed's fixed phrase gave way to a new sentence each time"
+        )
         assert "score * 0.7 - 5" in source and "score * 0.85 - 2" in source
 
     @pytest.mark.parametrize("shield,elapsed,flow", [
@@ -188,8 +190,12 @@ class TestEndSprintPolicy:
         assert momentum_after_ending(score, shield) == after
 
     @pytest.mark.parametrize("typed,ok", [
-        ("end my sprint", True), ("  End  My Sprint ", True), ("END MY SPRINT", True),
-        ("end my sprint.", False), ("end sprint", False), ("", False),
+        ("the quiet river rests gently beside the garden", True),
+        ("  The  Quiet River   rests gently beside the GARDEN ", True),
+        ("THE QUIET RIVER RESTS GENTLY BESIDE THE GARDEN", True),
+        ("the quiet river rests gently beside the garden.", False),
+        ("the quiet river rests beside the garden", False),
+        ("end my sprint", False), ("", False),
     ])
     def test_phrase(self, typed, ok):
         assert phrase_matches(typed) is ok
@@ -336,8 +342,9 @@ class TestCustomSprintLengths:
     def test_the_input_is_bound_as_text_so_garbage_is_rejected(self):
         # An int-typed binding swallows "abc" as a silent binding error and
         # leaves the previous length in place with no message.
+        # #431: the custom length is in the setup panel.
         view = (Path(SERVER_DIR).parent / "DesktopApp" / "Views"
-                / "TodayView.xaml").read_text(encoding="utf-8-sig")
+                / "SetupPanel.xaml").read_text(encoding="utf-8-sig")
         assert "{Binding CustomMinutesText, UpdateSourceTrigger=PropertyChanged}" in view
         assert 'AutomationProperties.AutomationId="CustomMinutesError"' in view
 
@@ -534,14 +541,15 @@ class TestMomentumTrendView:
         horizontal gridlines in border.
         """
         xaml = self.XAML.read_text(encoding="utf-8")
-        chart = xaml.split('<Grid Height="64"', 1)[1].split("</Grid>", 1)[0]
+        chart = xaml.split('<Grid x:Name="TrendBox"', 1)[1].split("</Grid>", 1)[0]
 
         # DynamicResource since F21: a colour reference has to re-resolve when
         # the light theme swaps the tokens dictionary under it.
         assert 'Stroke="{DynamicResource Primary}"' in chart
         assert 'StrokeThickness="2"' in chart
         assert "Fill=" not in chart, "a line chart has no area fill"
-        assert chart.count("<Polyline") == 1, "no more than one series"
+        # #431: one Path that keeps the chart's box while it takes the card's width.
+        assert chart.count("<Path") == 1, "no more than one series"
         assert 'Stroke="{DynamicResource Edge}"' in chart, "gridlines use the border token"
 
         for line in chart.split("<Line")[1:]:
@@ -571,7 +579,8 @@ class TestHistoryStats:
     DESKTOP = Path(SERVER_DIR).parent / "DesktopApp"
     MODEL = DESKTOP / "Models" / "HistoryStats.cs"
 
-    HEATMAP_DAYS = 30
+    HEATMAP_WEEKS = 5
+    HEATMAP_DAYS = HEATMAP_WEEKS * 7
     STEPS = 5
 
     # --------------------------------------------------------- the rules again
@@ -610,9 +619,11 @@ class TestHistoryStats:
         return min(max(share, 1), cls.STEPS - 1)
 
     @classmethod
-    def _heatmap(cls, sessions, today, days=None):
-        days = days or cls.HEATMAP_DAYS
-        start = today - timedelta(days=days - 1)
+    def _heatmap(cls, sessions, today, weeks=None):
+        """Whole weeks, Monday first (item 26); days after today hold nothing."""
+        weeks = weeks or cls.HEATMAP_WEEKS
+        days = weeks * 7
+        start = cls._week_start(today) - timedelta(days=7 * (weeks - 1))
         by_day = {}
         for day, minutes, _completed, _blocks in sessions:
             if start <= day <= today:
@@ -663,8 +674,15 @@ class TestHistoryStats:
 
     def test_the_week_is_monday_first_whatever_the_regional_format_says(self):
         source = self.MODEL.read_text(encoding="utf-8")
-        assert "CurrentCulture" not in source and "FirstDayOfWeek" not in source, \
+        assert "FirstDayOfWeek" not in source, \
             "a culture-dependent week would move last week's hours when the format changes"
+        # Item 26 put HistoryDates in this file, which writes dates in the PC's
+        # format; the week's boundaries themselves still never ask the culture.
+        for name in ("public static DateTime WeekStart", "public static DateTime WeekEnd",
+                     "public static Week ForWeek", "public static Week ForWeekBack",
+                     "public static int WeeksBackToFirst"):
+            body = source.split(name, 1)[1].split("\n\n", 1)[0]
+            assert "Culture" not in body, f"{name.split()[-1]} must not depend on the regional format"
 
     # ------------------------------------------------------- the week's figures
 
@@ -744,10 +762,12 @@ class TestHistoryStats:
 
     def test_the_grid_is_always_the_full_window(self):
         cells = self._heatmap([], date(2026, 9, 23))
-        assert len(cells) == self.HEATMAP_DAYS
+        assert len(cells) == self.HEATMAP_DAYS == 35
         assert {step for _day, _m, step in cells} == {0}
-        assert cells[0][0] == date(2026, 9, 23) - timedelta(days=29)
-        assert cells[-1][0] == date(2026, 9, 23)
+        # Wednesday 23 September: the grid runs from the Monday four weeks
+        # before this week's Monday to this week's Sunday.
+        assert cells[0][0] == date(2026, 8, 24) and cells[0][0].weekday() == 0
+        assert cells[-1][0] == date(2026, 9, 27) and cells[-1][0].weekday() == 6
 
     def test_days_outside_the_window_are_left_out_of_the_scale(self):
         """An old marathon day must not flatten the last 30 days against it."""
@@ -766,11 +786,13 @@ class TestHistoryStats:
             (today, 25.0, True, 0),
             (today, 25.0, True, 0),
         ], today)
-        assert cells[-1][1] == 50
+        by_day = {day: minutes for day, minutes, _step in cells}
+        assert by_day[today] == 50
 
-    def test_the_heatmap_has_five_steps_and_thirty_days(self):
+    def test_the_heatmap_has_five_steps_and_five_whole_weeks(self):
         source = self.MODEL.read_text(encoding="utf-8")
-        assert f"HeatmapDays = {self.HEATMAP_DAYS}" in source
+        assert f"HeatmapWeeks = {self.HEATMAP_WEEKS}" in source
+        assert "HeatmapDays = HeatmapWeeks * 7" in source, "whole weeks, so no row is ragged"
         assert f"Steps = {self.STEPS}" in source, \
             'DESIGN_SYSTEM.md §7: "five steps from surface-2 to primary"'
 
@@ -903,3 +925,294 @@ class TestGracefulClose:
         assert "_closingAt.Remove(gone)" in service, (
             "a half-finished close must not outlive the app it was closing"
         )
+
+
+# ============ sprint time ignores PC clock changes (overhaul item 8), real C#
+
+class TestSprintClock:
+    """
+    A running sprint is timed on a monotonic count, anchored when it starts or
+    resumes; the PC's clock is used only to show times, and once at a restart.
+    These run the real SprintClock through ModelProbe. Times are seconds:
+    "wall" is the PC's clock, "mono" the monotonic count.
+    """
+
+    HOUR = 3600
+
+    @staticmethod
+    def _reads(minutes, reads, shield="Sealed", start=(0, 5000), resume=None):
+        from core.model_probe import probe
+        request = {"cmd": "sprint-clock", "minutes": minutes, "shield": shield,
+                   "start": {"wall": start[0], "mono": start[1]},
+                   "reads": [{"wall": wall, "mono": mono} for wall, mono in reads]}
+        if resume is not None:
+            request["resume"] = resume
+        return probe(request)
+
+    def test_an_undisturbed_sprint_reads_like_the_clock(self):
+        out = self._reads(25, [(0, 5000), (600, 5600), (1499, 6499), (1500, 6500)])["reads"]
+        assert [r["elapsed"] for r in out] == [0, 600, 1499, 1500]
+        assert [r["remaining"] for r in out] == [1500, 900, 1, 0]
+        assert [r["over"] for r in out] == [False, False, False, True]
+        assert all(r["now"] == wall for r, wall in zip(out, (0, 600, 1499, 1500)))
+        assert all(r["display_end"] == 1500 and r["moved"] == 0 for r in out)
+
+    def test_clock_set_back_an_hour(self):
+        """Forty minutes into a Sealed hour, the clock goes back an hour."""
+        read = self._reads(60, [(2400 - self.HOUR, 5000 + 2400)])["reads"][0]
+        assert read["elapsed"] == 2400, "elapsed must not follow the clock backwards"
+        assert read["remaining"] == 1200
+        assert read["flow"] == "Sealed", "the free Cancel of the first two minutes must not re-open"
+        assert read["now"] == 2400, "the sprint's own now is unmoved"
+        assert read["moved"] == -self.HOUR
+        assert read["display_end"] == 3600 - self.HOUR, (
+            "the end shown is twenty minutes from what the clock now reads"
+        )
+
+    @pytest.mark.parametrize("shield,flow", [("Soft", "Immediate"), ("Firm", "Confirm"), ("Sealed", "Sealed")])
+    def test_no_shield_gets_its_grace_period_back(self, shield, flow):
+        read = self._reads(60, [(600 - 2 * self.HOUR, 5600)], shield=shield)["reads"][0]
+        assert read["flow"] == flow
+
+    def test_clock_set_forward_an_hour(self):
+        """Minute 46 of 90, the clock goes forward past the sprint's end."""
+        read = self._reads(90, [(2760 + 2 * self.HOUR, 5000 + 2760)])["reads"][0]
+        assert read["over"] is False, "a changed clock must not finish the sprint"
+        assert read["elapsed"] == 2760 and read["remaining"] == 2640
+        assert read["now"] == 2760
+        assert read["display_end"] == 5400 + 2 * self.HOUR
+
+    def test_twenty_minutes_asleep_still_count(self):
+        """
+        The monotonic count runs while the PC sleeps (that is why it was
+        chosen), and so does the clock: the first tick after waking sees the
+        whole nap, as #203 needs.
+        """
+        out = self._reads(25, [(300, 5300), (1500, 6500), (1800, 6800)])["reads"]
+        assert out[0]["remaining"] == 1200
+        assert out[1]["over"] is True and out[1]["moved"] == 0
+        assert out[2]["remaining"] == -300, "seen five minutes after its time was up"
+        assert out[2]["now"] == 1800, "and the rules are asked about the real moment"
+
+    def test_a_small_clock_correction_does_not_move_the_shown_end(self):
+        out = self._reads(25, [(603, 5600), (596, 5600), (610, 5600)])["reads"]
+        assert out[0]["display_end"] == 1500 and out[1]["display_end"] == 1500
+        assert out[2]["display_end"] == 1510, "a real step is followed"
+
+    def test_the_monotonic_count_never_runs_the_sprint_backwards(self):
+        read = self._reads(25, [(0, 4000)])["reads"][0]
+        assert read["elapsed"] == 0
+
+    # ---- a restart: the count is gone, so the clock is used once, bounded
+
+    def test_a_restart_carries_on_from_the_clock(self):
+        """Ten minutes in, five of them with Basalt closed; the new process counts from 20."""
+        out = self._reads(25, [(600, 20), (660, 80)],
+                          resume={"wall": 600, "mono": 20, "watched": 300})
+        assert out["resume_decision"] == "Resume"
+        assert [r["elapsed"] for r in out["reads"]] == [600, 660]
+        assert out["reads"][0]["remaining"] == 900
+        assert out["reads"][0]["flow"] == "Sealed"
+
+    def test_a_restart_with_the_clock_set_back_cannot_rewind_the_sprint(self):
+        """
+        Forty minutes watched, the clock set back to before the sprint began,
+        then Basalt killed and started again: by the clock nothing has elapsed.
+        """
+        out = self._reads(60, [(-3000, 20), (-2400, 620)],
+                          resume={"wall": -3000, "mono": 20, "watched": 2400})
+        first, later = out["reads"]
+        assert first["elapsed"] == 2400, "never less than the time Basalt already watched"
+        assert first["flow"] == "Sealed", "a restart must not re-open the free Cancel"
+        assert later["elapsed"] == 3000 and later["remaining"] == 600
+
+    def test_a_restart_with_the_clock_set_forward_is_capped_at_the_sprints_length(self):
+        out = self._reads(60, [(3000, 20)], resume={"wall": 3000, "mono": 20, "watched": 600})
+        assert out["reads"][0]["elapsed"] == 3000, "inside the sprint the clock is believed"
+        beyond = self._reads(60, [(9000, 20)], resume={"wall": 9000, "mono": 20, "watched": 600})
+        assert beyond["reads"][0]["elapsed"] == 3600 and beyond["reads"][0]["remaining"] == 0
+
+    def test_what_a_restart_past_the_end_credits_is_decided_by_watched_time(self):
+        """The existing half-watched rule, unchanged: the clock alone earns nothing."""
+        barely = self._reads(60, [(9000, 20)], resume={"wall": 9000, "mono": 20, "watched": 600})
+        assert barely["resume_decision"] == "RecordInterrupted"
+        mostly = self._reads(60, [(9000, 20)], resume={"wall": 9000, "mono": 20, "watched": 2400})
+        assert mostly["resume_decision"] == "RecordCompleted"
+
+
+# ========== Sealed's wait grows with early ends (overhaul item 22b), real C#
+
+class TestSealedWaitGrows:
+    """
+    Sealed's exit was a fixed thirty seconds. It doubles with each sprint
+    ended early in the last seven days, up to five minutes, and goes back to
+    thirty seconds after a week without one.
+    """
+
+    DAY = 86400
+
+    @staticmethod
+    def _probe(request):
+        from core.model_probe import probe
+        return probe(request)
+
+    @pytest.mark.parametrize("ended_early,seconds", [
+        (0, 30), (1, 60), (2, 120), (3, 240), (4, 300), (5, 300), (50, 300), (-1, 30),
+    ])
+    def test_the_wait_doubles_and_is_capped_at_five_minutes(self, ended_early, seconds):
+        out = self._probe({"cmd": "sealed-wait", "ended_early": ended_early})
+        assert out["seconds"] == seconds
+        assert out["sealed_delay"] == seconds, "the end flow's delay is the same number"
+        assert out["cap_seconds"] == 300 and out["window_days"] == 7
+
+    @pytest.mark.parametrize("ended_early", [0, 3, 9])
+    def test_firms_wait_does_not_grow(self, ended_early):
+        assert self._probe({"cmd": "sealed-wait", "ended_early": ended_early})["firm_delay"] == 5
+
+    @pytest.mark.parametrize("ended_early", [0, 1, 4])
+    def test_short_timers_keep_the_ui_suites_wait_short(self, ended_early):
+        out = self._probe({"cmd": "sealed-wait", "ended_early": ended_early, "short": True})
+        assert out["seconds"] == 8, "--short-timers shortens the wait and stops it growing"
+
+    def test_what_counts_as_ended_early_in_the_last_week(self):
+        now = 30 * self.DAY
+        sessions = [
+            {"ended": now - 3600, "shield": "Sealed"},                        # counts
+            {"ended": now - 6 * self.DAY, "shield": "Soft"},                  # counts: any shield
+            {"ended": now - 7 * self.DAY + 60, "shield": "Firm"},             # counts: just inside
+            {"ended": now - 7 * self.DAY, "shield": "Firm"},                  # exactly a week: out
+            {"ended": now - 8 * self.DAY, "shield": "Sealed"},                # too old
+            {"ended": now - 3600, "completed": True},                         # finished
+            {"ended": now - 3600, "interrupted": True},                       # nobody chose that
+            {"ended": None},                                                  # never ended
+        ]
+        assert self._probe({"cmd": "ended-early-recently", "now": now, "sessions": sessions})["count"] == 3
+
+    def test_a_week_without_an_early_end_resets_it(self):
+        now = 30 * self.DAY
+        old = [{"ended": now - 8 * self.DAY}] * 4
+        count = self._probe({"cmd": "ended-early-recently", "now": now, "sessions": old})["count"]
+        assert count == 0
+        assert self._probe({"cmd": "sealed-wait", "ended_early": count})["seconds"] == 30
+
+    @pytest.mark.parametrize("left,text", [
+        (29.2, "You can end it in 30 s."), (1, "You can end it in 1 s."),
+        (59.5, "You can end it in 1:00."), (192, "You can end it in 3:12."),
+        (300, "You can end it in 5:00."),
+    ])
+    def test_a_long_wait_counts_down_in_minutes_and_seconds(self, left, text):
+        assert self._probe({"cmd": "sealed-wait", "ended_early": 0, "left": left})["wait_text"] == text
+
+
+# ====== Sealed's sentence and its stated cost (overhaul item 22a, 22c), real C#
+
+class TestSealedSentence:
+    """
+    Sealed's way out asked for the same three words every time. It now asks
+    for a new sentence of eight plain words each time the end panel opens.
+    """
+
+    # Words that could read as a remark about the person typing them.
+    BLAME = {
+        "late", "lazy", "slow", "slowly", "idle", "weak", "lost", "wrong", "quit", "quits",
+        "stop", "stops", "fail", "fails", "tired", "waste", "wastes", "break", "breaks",
+        "give", "gives", "bad", "poor", "guilty", "shame", "sorry", "never", "again",
+        "distracted", "drifts", "wanders", "sleeps", "waits", "falls", "sinks", "fades",
+    }
+
+    @staticmethod
+    def _probe(request):
+        from core.model_probe import probe
+        return probe(request)
+
+    def _sentences(self, seed=7, count=200):
+        return self._probe({"cmd": "sealed-sentence", "seed": seed, "count": count})["sentences"]
+
+    def test_every_sentence_is_eight_plain_lower_case_words(self):
+        words = set(self._probe({"cmd": "sealed-words"})["words"])
+        for sentence in self._sentences():
+            parts = sentence.split(" ")
+            assert len(parts) == 8, sentence
+            assert all(part in words for part in parts), sentence
+            assert sentence == sentence.lower() and re.fullmatch(r"[a-z ]+", sentence), sentence
+
+    def test_it_reads_as_a_sentence(self):
+        for sentence in self._sentences(count=50):
+            parts = sentence.split(" ")
+            assert parts[0] == "the" and parts[6] == "the", sentence
+            assert parts[2] != parts[7], f"the two nouns must differ: {sentence}"
+
+    def test_it_is_new_each_time_the_panel_opens(self):
+        sentences = self._sentences(count=300)
+        assert all(a != b for a, b in zip(sentences, sentences[1:])), "never the one just shown"
+        assert len(set(sentences)) > 290, "and not a short rotation that could be learned"
+
+    def test_different_runs_get_different_sentences(self):
+        assert self._sentences(seed=1, count=5) != self._sentences(seed=2, count=5)
+
+    def test_the_word_list_is_calm_and_easy_to_type(self):
+        out = self._probe({"cmd": "sealed-words"})
+        words = out["words"]
+        assert out["word_count"] == 8
+        assert len(words) == len(set(words)), "no word in two lists"
+        for word in words:
+            assert re.fullmatch(r"[a-z]{3,8}", word), f"{word!r}: plain lower-case letters, 3 to 8"
+            assert word not in self.BLAME, f"{word!r} could read as blame"
+        assert len(words) > 60, "enough words that sentences do not repeat"
+
+    # ---- matching what was typed
+
+    SHOWN = "the quiet river rests gently beside the garden"
+
+    @pytest.mark.parametrize("typed,ok", [
+        ("the quiet river rests gently beside the garden", True),
+        ("The Quiet River Rests Gently Beside The Garden", True),
+        ("  the   quiet river rests  gently beside the garden  ", True),
+        ("the quiet river\trests gently beside the garden", True),
+        ("the quiet river rests gently beside the garden.", False),
+        ("the quiet river rests beside the garden", False),
+        ("the quiet garden rests gently beside the river", False),
+        ("thequietriverrestsgentlybesidethegarden", False),
+        ("end my sprint", False),
+        ("", False), (None, False),
+    ])
+    def test_matching_ignores_case_and_repeated_spaces_only(self, typed, ok):
+        assert self._probe({"cmd": "phrase-matches", "typed": typed, "phrase": self.SHOWN})["matches"] is ok
+
+    @pytest.mark.parametrize("phrase", ["", "   ", None])
+    def test_no_sentence_means_nothing_matches(self, phrase):
+        """An empty box must never confirm, whatever went wrong with the sentence."""
+        assert self._probe({"cmd": "phrase-matches", "typed": "", "phrase": phrase})["matches"] is False
+
+    def test_the_python_mirror_agrees(self):
+        for typed in (self.SHOWN, self.SHOWN.upper(), self.SHOWN + ".", "end my sprint", ""):
+            real = self._probe({"cmd": "phrase-matches", "typed": typed, "phrase": self.SHOWN})["matches"]
+            assert phrase_matches(typed, self.SHOWN) is real, typed
+
+    # ---- the cost, said before Start
+
+    @pytest.mark.parametrize("seconds,grown,text", [
+        (30, False, "Ending a Sealed sprint early takes a 30-second wait and a typed sentence."),
+        (60, True, "Ending a Sealed sprint early takes a 60-second wait and a typed sentence. "
+                   "The wait grows with each sprint ended early in the last 7 days."),
+        (120, True, "Ending a Sealed sprint early takes a 2-minute wait and a typed sentence. "
+                    "The wait grows with each sprint ended early in the last 7 days."),
+        (240, True, "Ending a Sealed sprint early takes a 4-minute wait and a typed sentence. "
+                    "The wait grows with each sprint ended early in the last 7 days."),
+        (300, True, "Ending a Sealed sprint early takes a 5-minute wait and a typed sentence. "
+                    "The wait grows with each sprint ended early in the last 7 days."),
+        (8, False, "Ending a Sealed sprint early takes an 8-second wait and a typed sentence."),
+    ])
+    def test_the_cost_line_states_the_real_wait(self, seconds, grown, text):
+        out = self._probe({"cmd": "sealed-cost", "seconds": seconds, "grown": grown})
+        assert out["text"] == text
+        assert "!" not in out["text"]
+
+    @pytest.mark.parametrize("ended_early", [0, 1, 2, 3, 4, 7])
+    def test_the_line_and_the_wait_are_the_same_number(self, ended_early):
+        """What Today says before Start is what the end panel then makes you wait."""
+        wait = self._probe({"cmd": "sealed-wait", "ended_early": ended_early})["seconds"]
+        line = self._probe({"cmd": "sealed-cost", "seconds": wait, "grown": ended_early > 0})["text"]
+        number = int(wait // 60) if wait >= 120 else int(wait)
+        unit = "minute" if wait >= 120 else "second"
+        assert f" {number}-{unit} wait" in line, line

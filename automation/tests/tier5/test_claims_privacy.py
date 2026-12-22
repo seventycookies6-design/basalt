@@ -81,7 +81,9 @@ class TestLegalPagesMatchTheProduct:
         server = (Path(SERVER_DIR) / "server.js").read_text(encoding="utf-8")
         index = (Path(WEBSITE_DIR) / "index.html").read_text(encoding="utf-8").lower()
         if "automatic_tax" not in server:
-            assert "sales tax" not in index and "vat" not in index, \
+            # VAT as a word: a bare substring also matched "activated" in the
+            # privacy section's own sentence about deactivating.
+            assert "sales tax" not in index and not re.search(r"\bvat\b", index), \
                 "the site claims tax is handled at checkout, but Stripe Tax is not enabled"
 
     def test_the_terms_state_a_minimum_age(self):
@@ -242,7 +244,7 @@ class TestPrivacyClaimsMatchTheCode:
             self.LICENSE_SERVICE, re.DOTALL)
         assert match, "could not find the /validate PostAsJsonAsync call in LicenseService.cs"
         sent_fields = set(re.findall(r"(\w+)\s*=", match.group(1)))
-        assert sent_fields == {"licenseKey", "email", "deviceId", "deviceName"}, (
+        assert sent_fields == {"licenseKey", "email", "deviceId", "nextDeviceId", "deviceName"}, (
             "the licence check's field list changed in LicenseService.cs; update the "
             "phrase map in this test and the privacy copy on the site, in the app "
             "card and in legal.html in the same PR"
@@ -252,6 +254,11 @@ class TestPrivacyClaimsMatchTheCode:
             "licenseKey": "license key",
             "email": "email",
             "deviceId": "device identifier",
+            # A second identifier sent beside the first while this PC changes
+            # over to one that survives renaming it (10e). It has to be said
+            # to be a second one: mapped to "device identifier" it passed on
+            # copy that still promised a single identifier.
+            "nextDeviceId": "second device identifier",
             "deviceName": "device name",
         }
         assert set(phrase_for_field) == sent_fields, \
@@ -280,7 +287,9 @@ class TestPrivacyClaimsMatchTheCode:
     def test_delete_everything_releases_the_seat_first(self):
         delete_method = self.DATA_PRIVACY.split("DeleteEverythingAsync(")[-1]
         assert "DeactivateAsync" in delete_method
-        assert "settingsService.Reset()" in delete_method
+        assert "settingsService.PurgeEverything()" in delete_method
+        assert delete_method.index("DeactivateAsync") < delete_method.index("settingsService.PurgeEverything()"), \
+            "the seat is released while the record that identifies it still exists"
 
     def test_legal_privacy_policy_matches_the_same_fields(self):
         policy = self.LEGAL.lower()
@@ -423,7 +432,8 @@ class TestFirmWarnsBeforeItCloses:
         graceful = sweep.split("if (!graceful)", 1)[1]
         # Inside the graceful branch, the ask must come before any Kill.
         ask = graceful.index("CloseMainWindow()")
-        kill = graceful.index("KillAll(processes, shield);", ask)
+        # The kill is CloseNow, which also checks whether the app went (overhaul item 5).
+        kill = graceful.index("CloseNow(key, app, processes, shield, counts: false", ask)
         assert ask < kill
 
     def test_hard_kill_still_skips_the_warning(self):
@@ -987,10 +997,12 @@ class TestOnePriceEverywhere:
 
 class TestThirdPartyNoticesShip:
     """
-    The Lucide icons are ISC and the runtime, ProtectedData and Velopack are
-    MIT; all of them require their notice to travel with the binary
-    (LEGAL_CHECKLIST 8.2). A notice file that exists in the repo but is not
-    copied to the output ships nothing.
+    The runtime, ProtectedData and Velopack are MIT, and each requires its
+    notice to travel with the binary (LEGAL_CHECKLIST 8.2). A notice file that
+    exists in the repo but is not copied to the output ships nothing. Since
+    #430 the app bundles no icons or fonts (Lucide and Inter went; the app
+    uses Windows' own Segoe faces), and the notices must say so rather than
+    list components that no longer ship.
     """
 
     NOTICES = Path(DESKTOP_DIR) / "THIRD-PARTY-NOTICES.txt"
@@ -1009,16 +1021,19 @@ class TestThirdPartyNoticesShip:
         csproj = self.CSPROJ.read_text(encoding="utf-8")
         for package in re.findall(r'PackageReference Include="([^"]+)"', csproj):
             assert package in notices, f"{package} ships with the app but is not in the notices"
-        assert "Lucide" in notices and "ISC" in notices, (
-            "the icon geometries are Lucide's and their ISC notice must ship"
-        )
 
-    def test_the_icons_licence_and_the_notices_agree(self):
-        icons = (Path(DESKTOP_DIR) / "Assets" / "Icons" / "LICENSE").read_text(encoding="utf-8")
+    def test_the_notices_match_the_icons_and_fonts_that_ship(self):
         notices = self.NOTICES.read_text(encoding="utf-8")
-        for line in ("Copyright (c) for portions of Lucide are held by Cole Bemis",
-                     "Permission to use, copy, modify, and/or distribute this software"):
-            assert line in icons and line in notices
+        icons = (Path(DESKTOP_DIR) / "Styles" / "Icons.xaml").read_text(encoding="utf-8")
+        bundles_icons = "StreamGeometry" in icons or (Path(DESKTOP_DIR) / "Assets" / "Icons").exists()
+        bundles_fonts = (Path(DESKTOP_DIR) / "Assets" / "Fonts").exists()
+        assert ("Lucide" in notices) == bundles_icons, (
+            "the notices must name Lucide exactly when the app ships Lucide geometry")
+        assert bool(re.search(r"\bInter\b", notices)) == bundles_fonts, (
+            "the notices must name Inter exactly when the app embeds it")
+        if not (bundles_icons or bundles_fonts):
+            assert "Segoe UI Variable" in notices and "Segoe Fluent Icons" in notices, (
+                "say which system faces the app uses, and that none is included")
 
 class TestTheSiteDescribesTheCloseTheAppDoes:
     """
@@ -1048,24 +1063,45 @@ class TestTheSiteDescribesTheCloseTheAppDoes:
             "the page must not imply every user gets a warning — Hard kill gives none"
         )
 
+    def test_the_soft_card_says_hard_kill_closes_instead(self):
+        """
+        Hard kill mode closes a blocked app at once at every shield, Soft
+        included (`terminate = shield >= ShieldLevel.Firm || hardKill`). The
+        Soft card used to say only that the app is never closed unless you
+        choose Close (#435).
+        """
+        blocker = (Path(DESKTOP_DIR) / "Services" / "AppBlockerService.cs").read_text(encoding="utf-8")
+        if "shield >= ShieldLevel.Firm || hardKill" not in blocker:
+            pytest.skip("Hard kill no longer applies to Soft; reword the Soft card")
+        index = (Path(WEBSITE_DIR) / "index.html").read_text(encoding="utf-8")
+        shields = index.split('<section id="shields">', 1)[1].split("</section>", 1)[0]
+        soft = shields.split("</article>", 1)[0]
+        flat = " ".join(re.sub(r"<[^>]+>", " ", soft).split())
+        assert "Soft" in flat and "Hard kill mode closes it at once" in flat
+
 
 class TestFontAndSiteIconNoticesShip:
     """
-    Inter (OFL) is embedded in the app and Lucide (ISC) is drawn inline on the
-    site. Both licences ask for their notice to travel with the copy. A file in
-    the repo that never reaches the output, or a page with the icons and no
-    notice beside it, distributes the work without the licence.
+    Lucide (ISC) is drawn inline on the site, and Inter (OFL) is self-hosted
+    there. Both licences ask for their notice to travel with the copy. A file
+    in the repo that never reaches the output, or a page with the icons and no
+    notice beside it, distributes the work without the licence. (The app
+    embedded Inter until #430; it now uses Windows' Segoe UI Variable.)
     """
 
-    def test_the_font_licence_is_copied_next_to_the_app(self):
+    def test_a_font_embedded_in_the_app_ships_its_licence(self):
         csproj = (Path(DESKTOP_DIR) / "FlowShield.csproj").read_text(encoding="utf-8")
+        fonts = re.findall(r'Include="Assets\\Fonts\\([^"]+\.(?:ttf|otf))"', csproj)
+        if not fonts:
+            assert "Open Font License" not in \
+                (Path(DESKTOP_DIR) / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8"), \
+                "the notices still describe an embedded font the app no longer ships"
+            return
         entry = csproj.split('Include="Assets\\Fonts\\OFL.txt"', 1)
-        assert len(entry) == 2, "Inter's OFL.txt is no longer in the project"
+        assert len(entry) == 2, "an embedded font's OFL.txt is not in the project"
         assert "CopyToOutputDirectory" in entry[1].split("/>", 1)[0], (
             "OFL.txt is in the project but never reaches the output folder"
         )
-        notices = (Path(DESKTOP_DIR) / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
-        assert "Inter" in notices and "Open Font License" in notices
 
     def test_every_page_with_lucide_icons_links_the_notice(self):
         site = Path(WEBSITE_DIR)
@@ -1076,3 +1112,82 @@ class TestFontAndSiteIconNoticesShip:
                 assert 'rel="license" href="icons-LICENSE.txt"' in html, (
                     f"{page.name} draws Lucide icons but does not link their licence"
                 )
+
+
+class TestTheSecondIdentifierAndTheSeatTokenAreDisclosed:
+    """
+    Review of overhaul item 10. The licence work made the Windows app send two
+    things the privacy copy did not mention: a second hashed device identifier
+    (made from the Windows account's SID, which the policy never named) beside
+    the first, and the seat token the server issues. The policy still said
+    "the identifier is a one-way hash of a Windows installation id", and the
+    check above passed because both ids were mapped to one phrase.
+    """
+
+    LEGAL = (Path(WEBSITE_DIR) / "legal.html").read_text(encoding="utf-8")
+    SITE = (Path(WEBSITE_DIR) / "index.html").read_text(encoding="utf-8")
+    SETTINGS_VIEW = (Path(DESKTOP_DIR) / "Views" / "SettingsView.xaml").read_text(encoding="utf-8-sig")
+    LICENSE_SERVICE = (Path(DESKTOP_DIR) / "Services" / "LicenseService.cs").read_text(encoding="utf-8")
+    IDENTITY = (Path(DESKTOP_DIR) / "Services" / "DeviceIdentity.cs").read_text(encoding="utf-8")
+
+    def collected(self) -> str:
+        block = re.search(r"<h3>What we collect</h3>(.*?)<h3>", self.LEGAL, re.DOTALL)
+        assert block, 'legal.html\'s "What we collect" section is missing'
+        return " ".join(block.group(1).lower().split())
+
+    def what_leaves(self) -> str:
+        tag = re.search(
+            r'<TextBlock\b[^>]*AutomationProperties\.AutomationId="WhatLeavesText"[^>]*/>',
+            self.SETTINGS_VIEW)
+        assert tag, "the WhatLeavesText control is missing from SettingsView.xaml"
+        return re.search(r'Text="([^"]*)"', tag.group(0)).group(1).lower()
+
+    def site_privacy(self) -> str:
+        section = re.search(r'<section id="privacy">(.*?)</section>', self.SITE, re.DOTALL)
+        assert section, "the site's #privacy section is missing"
+        return " ".join(section.group(1).lower().split())
+
+    def test_the_policy_says_what_each_identifier_is_a_hash_of(self):
+        legacy = self.IDENTITY.split("private static string ComputeLegacy()")[1].split("\n    }")[0]
+        stable = self.IDENTITY.split("private static string? ComputeStable()")[1].split("\n    }")[0]
+        assert "Environment.MachineName" in legacy and "Environment.UserName" in legacy, \
+            "the first identifier changed what it hashes; update the policy and this test"
+        assert "identity.User?.Value" in stable and "StableSalt, guid, sid" in stable, \
+            "the second identifier changed what it hashes; update the policy and this test"
+
+        policy = self.collected()
+        assert "of a windows installation id, your computer's name and your windows user name" in policy
+        assert "second device identifier" in policy
+        assert "security identifier (sid)" in policy
+        assert "the installation id and the sid are sent only inside those hashes" in policy
+        assert "only the hashes are sent" not in policy, \
+            "the PC name and Windows user name are hashed and also sent as the device's name"
+        assert "computer's name and windows user name, sent as they are" in policy
+        assert "the identifier is a one-way hash of a windows installation id, specific to basalt" not in policy, \
+            "that sentence left out the names and the second identifier"
+
+    def test_the_policy_says_both_identifiers_are_sent_until_the_server_confirms(self):
+        assert "nextDeviceId = ids.NextDeviceId" in self.LICENSE_SERVICE
+        assert "both are sent together" in self.collected()
+
+    def test_the_seat_token_is_disclosed_wherever_what_leaves_is_listed(self):
+        assert "seatToken = settings.LicenseSeatToken" in self.LICENSE_SERVICE, \
+            "the app stopped sending the seat token; update the copy and this test"
+        for name, text in (("legal.html", self.collected()),
+                           ("the app's Your data card", self.what_leaves()),
+                           ("the site's #privacy section", self.site_privacy())):
+            assert "seat token" in text, f"{name} does not mention the seat token the app sends back"
+            assert "activated by email" in text, \
+                f"{name} must say when the seat token is sent: only by a PC that holds no key"
+
+    def test_the_seat_token_is_only_sent_where_the_copy_says(self):
+        """Deactivating by email: one request, to /devices, and nowhere else."""
+        assert self.LICENSE_SERVICE.count("seatToken = ") == 1
+        own = self.LICENSE_SERVICE.split("private async Task<SeatRelease> ReleaseOwnSeatAsync")[1].split(
+            "\n    }")[0]
+        assert "seatToken = settings.LicenseSeatToken" in own
+
+    def test_the_new_sentences_keep_to_the_tone_rules(self):
+        for text in (self.what_leaves(), self.site_privacy()):
+            assert "!" not in text
+            assert "licence" not in text, 'customer text spells it "license"'

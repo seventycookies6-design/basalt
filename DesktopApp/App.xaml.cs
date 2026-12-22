@@ -25,7 +25,11 @@ public partial class App : Application
 
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
-            Log.Error($"fatal: {(args.ExceptionObject as Exception)?.Message ?? "unknown"}");
+        {
+            // With its trace: this is the last line a crashed copy writes.
+            if (args.ExceptionObject is Exception fatal) Log.Error("fatal", fatal);
+            else Log.Error("fatal: unknown");
+        };
 
         var args = e.Args ?? Array.Empty<string>();
         // Links are left out of the log: an activation link carries a licence key.
@@ -59,6 +63,15 @@ public partial class App : Application
         {
             Models.SchedulePlanner.UseShortSchedules = true;
             Log.Info("short schedule windows enabled by --short-schedules flag");
+        }
+
+        // --long-notice-lock: the Soft notice's buttons ignore input for six
+        // seconds instead of 1.5, so tier 3 can see a click being ignored (#432).
+        // Test only; it changes no rule, only a clock.
+        if (args.Any(a => a.Equals("--long-notice-lock", StringComparison.OrdinalIgnoreCase)))
+        {
+            Models.SoftOverlayPolicy.UseLongInputLock = true;
+            Log.Info("six-second notice lock enabled by --long-notice-lock flag");
         }
 
         if (args.Any(a => a.Equals("--dev", StringComparison.OrdinalIgnoreCase)))
@@ -234,7 +247,7 @@ public partial class App : Application
     private static void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         Log.Error("unhandled UI exception", e.Exception);
-        new Views.FriendlyErrorDialog(e.Exception).ShowDialog();
+        Views.FriendlyErrorDialog.ShowFor(e.Exception);
         e.Handled = true;
     }
 

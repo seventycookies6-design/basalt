@@ -13,7 +13,30 @@ public class TodayViewModel : ViewModelBase
     private readonly DispatcherTimer _tick;
 
     private FocusSession? _current;
+
+    /// <summary>The running sprint's end on its own timeline (see <see cref="SprintNow"/>).</summary>
     private DateTime _endsAtUtc;
+
+    /// <summary>
+    /// The running sprint's time, on a count the PC's clock cannot move
+    /// (overhaul item 8). Null when no sprint is running.
+    /// </summary>
+    private SprintClock? _clock;
+
+    /// <summary>
+    /// The monotonic count the sprint is timed on. Environment.TickCount64
+    /// rather than Stopwatch: on Windows it keeps counting while the PC is
+    /// asleep or hibernating, and a sprint's time has to run out with the lid
+    /// shut. The reasoning is in <see cref="SprintClock"/>.
+    /// </summary>
+    private static long MonotonicMs => Environment.TickCount64;
+
+    /// <summary>
+    /// "Now" for every rule about the running sprint: its start plus the time
+    /// that has really passed. The same as the PC's clock until someone
+    /// changes that clock, and then still right.
+    /// </summary>
+    private DateTime SprintNow => _clock?.Now(MonotonicMs) ?? DateTime.UtcNow;
 
     /// <summary>
     /// Blocks enforced during the sprint currently running.
@@ -37,6 +60,13 @@ public class TodayViewModel : ViewModelBase
             _main.SaveSettings();
             Raise(nameof(WhatsNewVisible));
         });
+        DismissRecoveryNoticeCommand = new RelayCommand(() =>
+        {
+            S.RecoveryNotice = null;
+            _main.SaveSettings();
+            Raise(nameof(RecoveryNoticeVisible));
+        });
+        ShowDataFolderCommand = new RelayCommand(() => _main.OpenUrl(_main.SettingsService.SettingsDirectory));
 
         // Normal priority (#319), as the scheduler's since #316: WPF's default,
         // Background, sits below input, rendering and the calls that serve UI
@@ -67,13 +97,26 @@ public class TodayViewModel : ViewModelBase
 
         // F5: breaks and cycles. Three buttons on the summary card and the
         // cycle chooser above it; every rule they follow lives in CycleState.
-        StartBreakCommand = new RelayCommand(StartBreak, () => BreakOfferVisible && !IsOnBreak);
-        SkipBreakCommand = new RelayCommand(SkipBreak, () => BreakOfferVisible || IsOnBreak);
+        StartBreakCommand = new RelayCommand(StartBreak, () => StartBreakVisible);
+        SkipBreakCommand = new RelayCommand(SkipBreak, () => IsOnBreak);
         StartNextSprintCommand = new RelayCommand(StartNextSprint, () => BreakOfferVisible || IsOnBreak);
 
         // F6: the template chips, and the heads-up card a schedule puts up.
-        ApplyTemplateCommand = new RelayCommand(p => { if (p is TemplateRow row) ApplyTemplate(row.Template); },
-                                                _ => !IsRunning && !IsOnBreak);
+        ApplyTemplateCommand = new RelayCommand(p =>
+        {
+            if (p is not TemplateRow row) return;
+            _main.CurrentPage = AppPage.Today;
+            ApplyTemplate(row.Template);
+        }, _ => ReadyVisible && !_main.IsLocked);
+        StartTemplateCommand = new RelayCommand(p =>
+        {
+            if (p is not TemplateRow row) return;
+            _main.CurrentPage = AppPage.Today;
+            StartTemplate(row.Template, skipOpenAppsPanel: false);
+        }, _ => ReadyVisible && !_main.IsLocked);
+        OpenPlansCommand = new RelayCommand(() => _main.OpenPlans(PlansSection.Schedules));
+        OpenTemplatesCommand = new RelayCommand(() => _main.OpenPlans(PlansSection.Templates));
+        OpenBlocklistsCommand = new RelayCommand(() => _main.OpenPlans(PlansSection.Blocklists));
         StartNowCommand = new RelayCommand(StartNow);
         SkipTodayCommand = new RelayCommand(SkipToday);
 
@@ -83,6 +126,9 @@ public class TodayViewModel : ViewModelBase
 
         RefreshStats();
         RefreshTemplates();
+        RefreshClockLines();
+        RefreshUpNext(DateTime.UtcNow);
+        ShowIdleStatus(RingCaption.Ready);
     }
 
     private AppSettings S => _main.Settings;
@@ -92,6 +138,15 @@ public class TodayViewModel : ViewModelBase
     public string WhatsNewTitle => _whatsNew.Title;
     public IReadOnlyList<ReleaseNoteLine> WhatsNewLines => _whatsNew.Lines;
     public RelayCommand DismissWhatsNewCommand { get; }
+
+    // ---- "Basalt restored a backup" / "could not read its settings" ----
+    // Shown until OK is pressed, on every launch, because the alternative is a
+    // customer who finds a week of sprints gone and never learns why.
+    public bool RecoveryNoticeVisible => S.RecoveryNotice?.NeedsNotice == true;
+    public string RecoveryNoticeTitle => S.RecoveryNotice is { } report ? SettingsRecoveryCopy.Title(report) : "";
+    public string RecoveryNoticeText => S.RecoveryNotice is { } report ? SettingsRecoveryCopy.Body(report, DateTime.Now) : "";
+    public RelayCommand DismissRecoveryNoticeCommand { get; }
+    public RelayCommand ShowDataFolderCommand { get; }
 
     public RelayCommand StartCommand { get; }
 
@@ -112,6 +167,16 @@ public class TodayViewModel : ViewModelBase
     public RelayCommand SelectShieldSoftCommand { get; }
     public RelayCommand SelectShieldFirmCommand { get; }
     public RelayCommand SelectShieldSealedCommand { get; }
+
+    // ------------------------------------------------ the mini timer (item 23)
+
+    /// <summary>Raised by "Mini timer" in the running state. MainWindow opens the small always-on-top countdown.</summary>
+    public event EventHandler? MiniTimerRequested;
+
+    private RelayCommand? _showMiniTimerCommand;
+    /// <summary>Only asks for the mini timer to be shown: it cannot start, change or end anything.</summary>
+    public RelayCommand ShowMiniTimerCommand => _showMiniTimerCommand ??= new RelayCommand(
+        () => MiniTimerRequested?.Invoke(this, EventArgs.Empty), () => IsRunning || IsOnBreak);
 
     // ------------------------------------------------------ ending a sprint (F2)
 
@@ -148,7 +213,13 @@ public class TodayViewModel : ViewModelBase
 
     public bool PhraseRequired => _endFlow == EndFlow.Sealed;
 
-    public string SealedPhrase => EndSprintPolicy.SealedPhrase;
+    private string _endPhrase = "";
+    /// <summary>
+    /// The sentence a Sealed sprint asks for, new each time the end panel
+    /// opens (overhaul item 22). Shown as text; the box under it refuses
+    /// paste, so it has to be read and typed.
+    /// </summary>
+    public string EndPhrase { get => _endPhrase; private set => Set(ref _endPhrase, value); }
 
     private string _phraseText = "";
     public string PhraseText
@@ -157,7 +228,25 @@ public class TodayViewModel : ViewModelBase
         set { if (Set(ref _phraseText, value)) UpdateEndPanel(); }
     }
 
-    private TimeSpan Elapsed => _current is null ? TimeSpan.Zero : DateTime.UtcNow - _current.StartedUtc;
+    /// <summary>
+    /// Time into the running sprint, from <see cref="SprintClock"/>. It was
+    /// the PC's clock minus the start time, so setting the clock back made it
+    /// negative and re-opened the free Cancel at every shield.
+    /// </summary>
+    private TimeSpan Elapsed => _current is null || _clock is null ? TimeSpan.Zero : _clock.Elapsed(MonotonicMs);
+
+    /// <summary>Sprints ended early in the last seven days: what Sealed's wait grows with.</summary>
+    private int EndedEarlyRecently => EndSprintPolicy.EndedEarlyRecently(S.Sessions, DateTime.UtcNow);
+
+    /// <summary>
+    /// Sealed's cost, said under the shield selector before Start (overhaul
+    /// item 22): the wait as it stands today, and the typed sentence.
+    /// </summary>
+    public string SealedCostText => ShieldCopy.SealedCost(
+        EndSprintPolicy.SealedWait(EndedEarlyRecently),
+        grown: EndSprintPolicy.SealedWait(EndedEarlyRecently) > EndSprintPolicy.SealedWait(0));
+
+    public bool SealedCostVisible => !IsRunning && SelectedShield == ShieldLevel.Sealed;
 
     /// <summary>The end button's label, which changes as the grace period runs out.</summary>
     public string EndButtonLabel => !IsRunning || _current is null
@@ -192,19 +281,25 @@ public class TodayViewModel : ViewModelBase
                 return true;
 
             default:
-                _endUnlocksUtc = DateTime.UtcNow + EndSprintPolicy.DelayFor(_endFlow);
+                // Sealed's wait grows with each sprint ended early this week;
+                // the one being ended is not in the list yet.
+                _endUnlocksUtc = SprintNow + EndSprintPolicy.DelayFor(_endFlow, EndedEarlyRecently);
                 _phraseText = "";
                 Raise(nameof(PhraseText));
                 Raise(nameof(PhraseRequired));
+                // A fresh sentence each time, never the one shown last time.
+                EndPhrase = _endFlow == EndFlow.Sealed
+                    ? SealedSentence.Generate(Random.Shared, EndPhrase)
+                    : "";
 
-                var left = (int)Math.Ceiling((_endsAtUtc - DateTime.UtcNow).TotalMinutes);
+                var left = (int)Math.Ceiling((_endsAtUtc - SprintNow).TotalMinutes);
                 var after = EndSprintPolicy.MomentumAfterEndingEarly(S.MomentumScore, _current.Shield);
                 EndPanelTitle = _endFlow == EndFlow.Sealed ? "This sprint is sealed" : "End this sprint early?";
                 EndPanelText =
                     $"{left} minute{(left == 1 ? "" : "s")} left. Ending now counts as ended early: " +
                     $"momentum {S.MomentumScore:0} → {after:0}." +
                     (_endFlow == EndFlow.Sealed
-                        ? $" If you really need to stop, wait for the countdown, then type \"{EndSprintPolicy.SealedPhrase}\"."
+                        ? " If you really need to stop, wait for the countdown, then type the sentence below."
                         : "");
                 EndPanelVisible = true;
                 UpdateEndPanel();
@@ -217,12 +312,14 @@ public class TodayViewModel : ViewModelBase
     {
         if (!EndPanelVisible) return;
 
-        var wait = _endUnlocksUtc - DateTime.UtcNow;
+        // On the sprint's own clock, so the wait cannot be skipped by
+        // setting the PC's clock forward.
+        var wait = _endUnlocksUtc - SprintNow;
         var waited = wait <= TimeSpan.Zero;
         EndCountdownText = waited
-            ? (PhraseRequired && !EndSprintPolicy.PhraseMatches(PhraseText) ? "Type the phrase to confirm." : "")
-            : $"You can end it in {(int)Math.Ceiling(wait.TotalSeconds)} s.";
-        EndAnywayEnabled = waited && (!PhraseRequired || EndSprintPolicy.PhraseMatches(PhraseText));
+            ? (PhraseRequired && !EndSprintPolicy.PhraseMatches(PhraseText, EndPhrase) ? "Type the sentence to confirm." : "")
+            : EndSprintPolicy.WaitText(wait);
+        EndAnywayEnabled = waited && (!PhraseRequired || EndSprintPolicy.PhraseMatches(PhraseText, EndPhrase));
     }
 
     private void EndAnyway()
@@ -257,6 +354,7 @@ public class TodayViewModel : ViewModelBase
         _tick.Stop();
         IsRunning = false;
         _current = null;
+        _clock = null;
         _main.Blocker.StopEnforcing();
 
         // Cancelling inside the grace period leaves no record, but it does stop
@@ -267,7 +365,7 @@ public class TodayViewModel : ViewModelBase
         S.ActiveSprint = null;
         _main.SaveSettings();
 
-        SessionStateText = RingCaption.Cancelled;
+        ShowIdleStatus(RingCaption.Cancelled);
         Raise(nameof(CycleProgressText));
         Raise(nameof(CycleProgressVisible));
         JournalPromptVisible = false;
@@ -296,12 +394,19 @@ public class TodayViewModel : ViewModelBase
             Raise(nameof(PrimaryActionLabel));
             Raise(nameof(SessionStateText));
             Raise(nameof(SealedRestartHintVisible));
+            Raise(nameof(SealedCostVisible));
             Raise(nameof(SoftHardKillHintVisible));
             Raise(nameof(EndButtonVisible));
             Raise(nameof(EndButtonLabel));
             Raise(nameof(CanSwitchProfile));
             Raise(nameof(TemplatesVisible));
+            Raise(nameof(GlowVisible));
+            Raise(nameof(MomentumTodayVisible));
+            Raise(nameof(RunningVisible));
+            Raise(nameof(ResultVisible));
+            Raise(nameof(RingVisible));
             RaiseSprintOptions();
+            RefreshClockLines();
         }
     }
 
@@ -312,7 +417,12 @@ public class TodayViewModel : ViewModelBase
     /// running. Read by the Soft notice (F7), which names the time the blocklist
     /// holds until.
     /// </summary>
-    public DateTime EndsAtUtc => _endsAtUtc;
+    /// <summary>
+    /// When the running sprint ends, by the PC's clock as it reads now. For
+    /// showing only ("until 10:19 PM"); if the clock has been changed
+    /// mid-sprint the time shown moves with it, and the sprint's length does not.
+    /// </summary>
+    public DateTime EndsAtUtc => _clock?.DisplayEndUtc(MonotonicMs, DateTime.UtcNow) ?? _endsAtUtc;
 
     private TimeSpan _remaining;
     /// <summary>Time left in the running sprint; drives the tray countdown (F19).</summary>
@@ -338,8 +448,22 @@ public class TodayViewModel : ViewModelBase
 
     // Every line comes from RingCaption (the break's from BreakCopy.Caption), whose
     // list tier 5 lays out inside the ring (#304).
-    private string _sessionStateText = RingCaption.Ready;
+    private string _sessionStateText = RingCaption.NothingBlocked;
+    /// <summary>The Now card's status line, beside "Now" (#431).</summary>
     public string SessionStateText { get => _sessionStateText; private set => Set(ref _sessionStateText, value); }
+
+    /// <summary>What the idle status line leads with (RingCaption's constants).</summary>
+    private string _statusLead = RingCaption.Ready;
+
+    /// <summary>
+    /// An idle status line: what just happened, then what is blocked now,
+    /// which depends on the nightly sleep window (RingCaption.Status).
+    /// </summary>
+    private void ShowIdleStatus(string lead)
+    {
+        _statusLead = lead;
+        SessionStateText = RingCaption.Status(lead, AppBlockerService.IsWithinSleepWindow(S));
+    }
 
     private string _intentionDisplayText = "";
     /// <summary>The running sprint's intention, shown under the timer (F13).</summary>
@@ -496,8 +620,12 @@ public class TodayViewModel : ViewModelBase
             Raise(nameof(ShieldDescription));
             Raise(nameof(ShieldBestFor));
             Raise(nameof(SealedRestartHintVisible));
+            Raise(nameof(SealedCostVisible));
+            Raise(nameof(SealedCostText));
             Raise(nameof(SoftHardKillHintVisible));
             Raise(nameof(SprintOptionsSummary));
+            // A paused cycle's card says what its next sprint does to open apps.
+            if (CyclePaused) Raise(nameof(BreakPanelText));
         }
     }
 
@@ -528,6 +656,10 @@ public class TodayViewModel : ViewModelBase
         private set
         {
             if (!Set(ref _journalPromptVisible, value)) return;
+            Raise(nameof(ResultVisible));
+            Raise(nameof(RingVisible));
+            Raise(nameof(ReadyVisible));
+            Raise(nameof(MomentumTodayVisible));
             _main.RefreshLockScreen();
         }
     }
@@ -578,6 +710,11 @@ public class TodayViewModel : ViewModelBase
 
     private string _summaryMinutesText = "";
     public string SummaryMinutesText { get => _summaryMinutesText; private set => Set(ref _summaryMinutesText, value); }
+
+    private int _summaryBlocks;
+    public int SummaryBlocks { get => _summaryBlocks; private set => Set(ref _summaryBlocks, value); }
+    private string _summaryChange = "";
+    public string SummaryChange { get => _summaryChange; private set => Set(ref _summaryChange, value); }
 
     private string _summaryDistractionsText = "";
     public string SummaryDistractionsText { get => _summaryDistractionsText; private set => Set(ref _summaryDistractionsText, value); }
@@ -665,7 +802,12 @@ public class TodayViewModel : ViewModelBase
             Raise(nameof(SprintRingVisible));
             Raise(nameof(BreakRingVisible));
             Raise(nameof(TemplatesVisible));
+            Raise(nameof(GlowVisible));
+            Raise(nameof(ResultVisible));
+            Raise(nameof(RingVisible));
+            Raise(nameof(EndBreakVisible));
             RaiseSprintOptions();
+            RefreshClockLines();
         }
     }
 
@@ -677,6 +819,9 @@ public class TodayViewModel : ViewModelBase
         private set
         {
             if (!Set(ref _breakOfferVisible, value)) return;
+            // A paused cycle is an offer on the break card; when the card
+            // goes (a sprint starts, the cycle is ended), so does the pause.
+            if (!value) CyclePaused = false;
             Raise(nameof(BreakPanelVisible));
             Raise(nameof(BreakPanelTitle));
             Raise(nameof(BreakPanelText));
@@ -686,16 +831,60 @@ public class TodayViewModel : ViewModelBase
 
     public bool BreakPanelVisible => BreakOfferVisible || IsOnBreak;
 
-    public bool StartBreakVisible => BreakOfferVisible && !IsOnBreak;
+    private bool _cyclePaused;
+    /// <summary>
+    /// A cycle's break ended while nobody was watching (the PC slept through
+    /// it), so the next sprint was not started (overhaul item 7b). The break
+    /// card stays up as an offer: "Start next sprint" carries the cycle on,
+    /// "End cycle" drops it. Only ever true together with
+    /// <see cref="BreakOfferVisible"/>.
+    /// </summary>
+    public bool CyclePaused
+    {
+        get => _cyclePaused;
+        private set
+        {
+            if (!Set(ref _cyclePaused, value)) return;
+            Raise(nameof(BreakPanelTitle));
+            Raise(nameof(BreakPanelText));
+            Raise(nameof(StartBreakVisible));
+        }
+    }
 
-    public string BreakPanelTitle => IsOnBreak ? "On a break" : "Take a break";
+    /// <summary>No break is offered while a cycle is paused: its break is the one that just ended.</summary>
+    public bool StartBreakVisible => BreakOfferVisible && !IsOnBreak && !CyclePaused;
+
+    /// <summary>"End break", while one runs: the old Skip break's mid-break use (#431).</summary>
+    public bool EndBreakVisible => IsOnBreak;
+
+    public string StartBreakLabel
+    {
+        get
+        {
+            var minutes = OfferedBreakMinutes;
+            var article = minutes is 8 or 11 or 18 ? "an" : "a";
+            return $"Take {article} {minutes} min break";
+        }
+    }
+
+    public void RefreshBreakOffer()
+    {
+        Raise(nameof(StartBreakLabel));
+        Raise(nameof(BreakPanelText));
+    }
+
+    public string BreakPanelTitle => IsOnBreak ? "On a break"
+        : CyclePaused ? BreakCopy.PausedTitle
+        : "Take a break";
 
     /// <summary>
     /// The offer, or the break running. Both name the nightly sleep shield when
     /// its window is open (#272, #301); the words live in <see cref="BreakCopy"/>.
     /// </summary>
-    public string BreakPanelText => BreakCopy.PanelText(AppBlockerService.IsWithinSleepWindow(S),
-        IsOnBreak, OfferedBreakIsLong, OfferedBreakMinutes, SleepBlockingViewModel.Format(S.SleepBlockEndTime));
+    public string BreakPanelText => CyclePaused && !IsOnBreak
+        ? BreakCopy.PausedText(_cycle.CycleLabel, closesOpenApps: SelectedShield != ShieldLevel.Soft)
+        : BreakCopy.PanelText(AppBlockerService.IsWithinSleepWindow(S),
+            IsOnBreak, OfferedBreakIsLong, OfferedBreakMinutes, TimeText.Time(S.SleepBlockEndTime));
 
     /// <summary>
     /// The break the last completed sprint earned: the template's own length
@@ -757,7 +946,7 @@ public class TodayViewModel : ViewModelBase
     /// </summary>
     private void StartBreak()
     {
-        if (IsRunning || IsOnBreak || !BreakOfferVisible) return;
+        if (IsRunning || IsOnBreak || !StartBreakVisible) return;
 
         var minutes = OfferedBreakMinutes;
         var now = DateTime.UtcNow;
@@ -790,21 +979,31 @@ public class TodayViewModel : ViewModelBase
         CommandManager.InvalidateRequerySuggested();
     }
 
-    /// <summary>Skipping is free: no momentum, no streak, no goal, nothing recorded.</summary>
+    /// <summary>
+    /// Ending a running break early ("End break"). Free: no momentum, no
+    /// streak, no goal, nothing recorded. Since #431 there is no Skip break on
+    /// the offer itself: starting the next sprint is the skip, and an offer
+    /// left alone simply goes when the next sprint starts.
+    /// </summary>
     private void SkipBreak()
     {
-        if (!BreakOfferVisible && !IsOnBreak) return;
+        if (!IsOnBreak) return;
         Log.Info(IsOnBreak ? "break cut short" : "break skipped");
         EndBreak(notify: false);
         ContinueCycleOrIdle();
     }
 
-    /// <summary>Straight into the next sprint, whether or not a break is running.</summary>
+    /// <summary>
+    /// Straight into the next sprint, whether or not a break is running.
+    ///
+    /// The break is not ended here. StartSprint ends it at the moment the
+    /// sprint really starts, which is after the open-apps question when that
+    /// is asked. Ending it first meant "Not now" on the question gave back a
+    /// Today with the break, or the offer of one, already gone.
+    /// </summary>
     private void StartNextSprint()
     {
         if (!BreakOfferVisible && !IsOnBreak) return;
-        EndBreak(notify: false);
-        BreakOfferVisible = false;
         StartSprint();
     }
 
@@ -832,7 +1031,7 @@ public class TodayViewModel : ViewModelBase
         S.ActiveBreak = null;
         _main.SaveSettings();
 
-        SessionStateText = RingCaption.BreakOver;
+        ShowIdleStatus(RingCaption.BreakOver);
         UpdateIdleDisplay();
         _main.OnSprintStateChanged();
         CommandManager.InvalidateRequerySuggested();
@@ -843,6 +1042,40 @@ public class TodayViewModel : ViewModelBase
                     ? $"Back to it — {_cycle.CycleLabel.ToLowerInvariant()}."
                     : "Back to it when you're ready.");
     }
+
+    /// <summary>
+    /// The cycle waits: the break card offers its next sprint, and nothing
+    /// starts until someone presses it (or Start, which carries the cycle on
+    /// the same way). Nothing is saved, so closing Basalt drops the cycle, as
+    /// a break that ran out while Basalt was closed always has.
+    /// </summary>
+    private void PauseCycle()
+    {
+        if (!_cycle.StartsNextSprint) return;
+
+        CyclePaused = true;
+        BreakOfferVisible = true;
+        ShowIdleStatus(RingCaption.CyclePaused);
+        UpdateIdleDisplay();
+        CommandManager.InvalidateRequerySuggested();
+        _main.Notify(NotificationKind.BreakOver, BreakCopy.PausedTitle,
+            BreakCopy.PausedNotice(_cycle.CycleLabel));
+    }
+
+    private RelayCommand? _endCycleCommand;
+    /// <summary>"End cycle" on a paused cycle's card: free, like skipping a break. Nothing is recorded.</summary>
+    public RelayCommand EndCycleCommand => _endCycleCommand ??= new RelayCommand(() =>
+    {
+        if (!CyclePaused) return;
+        Log.Info("paused cycle ended by hand");
+        BreakOfferVisible = false;
+        _cycle = CycleState.Nothing;
+        Raise(nameof(CycleProgressText));
+        Raise(nameof(CycleProgressVisible));
+        ShowIdleStatus(RingCaption.Ready);
+        UpdateIdleDisplay();
+        CommandManager.InvalidateRequerySuggested();
+    }, () => CyclePaused);
 
     /// <summary>In a cycle, the next sprint starts by itself; otherwise Today goes quiet.</summary>
     private void ContinueCycleOrIdle()
@@ -856,6 +1089,17 @@ public class TodayViewModel : ViewModelBase
         var remaining = _breakEndsUtc - DateTime.UtcNow;
         if (remaining <= TimeSpan.Zero)
         {
+            // Seen late, the next sprint is never started for anyone: the PC
+            // slept through the break's end and nobody may be at the desk
+            // (overhaul item 7b). CycleState decides what "late" is.
+            if (_cycle.WhenBreakRunsOut(-remaining) == BreakRunOut.PauseCycle)
+            {
+                Log.Info($"break ended {(-remaining).TotalMinutes:0} minute(s) ago, unseen; cycle paused");
+                EndBreak(notify: false);
+                PauseCycle();
+                return;
+            }
+
             EndBreak(notify: true);
             ContinueCycleOrIdle();
             return;
@@ -1047,7 +1291,9 @@ public class TodayViewModel : ViewModelBase
     /// </summary>
     private bool CanUseSpaceShortcut() =>
         _main.CurrentPage == AppPage.Today && !_main.FirstRun.IsVisible
-        && Keyboard.FocusedElement is not TextBox;
+        && Keyboard.FocusedElement is not TextBox
+        // Space in the open setup panel picks the focused option (#431).
+        && !SprintOptionsVisible;
 
     // -------------------------------------------- the blocklist in use (F9)
 
@@ -1059,7 +1305,8 @@ public class TodayViewModel : ViewModelBase
     /// that matters is the timer (§1), so the profile says its name and stays out
     /// of the way.
     /// </summary>
-    public string ProfileCaption => _main.BlockedApps.ProfileCaption;
+    public IEnumerable<BlockedApp> PreviewApps => S.ActiveProfile.Apps.Where(app => app.IsEnabled).Take(3);
+    public string ProfileCaption => TodayCopy.BlocklistLine(S.ActiveProfile.Name, S.ActiveProfile.Apps.Count);
 
     /// <summary>The switcher's chips, shared with the Blocked Apps page.</summary>
     public System.Collections.ObjectModel.ObservableCollection<BlocklistProfile> Profiles =>
@@ -1077,10 +1324,22 @@ public class TodayViewModel : ViewModelBase
     /// <summary>Idle only: a running sprint keeps the blocklist it started with.</summary>
     public bool CanSwitchProfile => !IsRunning && _main.BlockedApps.CanSwitchProfile;
 
-    /// <summary>Called when the profile is renamed, switched, added or deleted.</summary>
+    /// <summary>
+    /// Goes up whenever a blocklist's apps or name change. A blocklist's Apps is
+    /// a plain list, so the setup panel's dropdown re-reads it on this instead
+    /// (it kept saying "No apps yet" after apps were added; found on a real PC).
+    /// </summary>
+    public int ProfilesRevision { get; private set; }
+
+    /// <summary>Called when the profile is renamed, switched, added or deleted, or its apps change.</summary>
     public void RefreshProfileCaption()
     {
+        ProfilesRevision++;
+        Raise(nameof(ProfilesRevision));
         Raise(nameof(ProfileCaption));
+        Raise(nameof(PreviewApps));
+        Raise(nameof(SelectedProfile));
+        Raise(nameof(SprintDetailsBlocklistText));
         Raise(nameof(ProfileSwitcherVisible));
         Raise(nameof(CanSwitchProfile));
     }
@@ -1088,13 +1347,8 @@ public class TodayViewModel : ViewModelBase
     // --------------------------------------- sprint options, folded (#147)
 
     /// <summary>
-    /// Length, shield, blocklist and cycle fold away behind one summary line
-    /// so that, idle, Today is the timer, the templates and Start sprint. The
-    /// templates already preset all four (F6); Change opens the pickers.
-    ///
-    /// Folded is only how it looks: Shift+1/2/3 and a template still change
-    /// the choices, the line follows them, and the shield warnings stay
-    /// outside the fold so a Sealed or hard-kill caveat is never hidden.
+    /// Quick lengths share their selection with the full setup panel. Shield
+    /// warnings remain on Today even when both selectors are closed.
     /// </summary>
     private bool _sprintOptionsOpen;
 
@@ -1109,13 +1363,28 @@ public class TodayViewModel : ViewModelBase
         SprintOptionsRowVisible && (_sprintOptionsOpen || CustomMinutesErrorVisible);
 
     public string SprintOptionsSummary => SprintOptionsCopy.Summary(
-        IsCustomSelected && !IsCustomMinutesValid ? 0 : SelectedMinutes, SelectedShield, CycleSprints);
+        IsCustomSelected && !IsCustomMinutesValid ? 0 : SelectedMinutes, CycleSprints);
 
-    public string SprintOptionsToggleText => SprintOptionsVisible ? "Done" : "Change";
+    public string SprintOptionsToggleText => "Set up";
 
-    /// <summary>Spoken name; the test driver reads it to open the fold without closing it.</summary>
+    /// <summary>Spoken name; the test driver reads it to open the panel without closing it.</summary>
     public string SprintOptionsToggleName =>
-        SprintOptionsVisible ? "Hide sprint options" : "Change sprint options";
+        SprintOptionsVisible ? "Close sprint setup" : "Set up this sprint";
+
+    /// <summary>The panel's Close and Done, and Esc and a click outside it (#431).</summary>
+    private RelayCommand? _closeSprintOptionsCommand;
+    public RelayCommand CloseSprintOptionsCommand => _closeSprintOptionsCommand ??= new RelayCommand(CloseSprintOptions);
+
+    /// <summary>
+    /// Closes the setup panel. An invalid custom length keeps it open, so the
+    /// reason Start is greyed out is never folded away (#147's rule).
+    /// </summary>
+    public void CloseSprintOptions()
+    {
+        if (!_sprintOptionsOpen) return;
+        _sprintOptionsOpen = false;
+        RaiseSprintOptions();
+    }
 
     private RelayCommand? _toggleSprintOptionsCommand;
     public RelayCommand ToggleSprintOptionsCommand => _toggleSprintOptionsCommand ??= new RelayCommand(() =>
@@ -1128,11 +1397,194 @@ public class TodayViewModel : ViewModelBase
 
     private void RaiseSprintOptions()
     {
+        Raise(nameof(ReadyVisible));
         Raise(nameof(SprintOptionsRowVisible));
         Raise(nameof(SprintOptionsVisible));
         Raise(nameof(SprintOptionsSummary));
         Raise(nameof(SprintOptionsToggleText));
         Raise(nameof(SprintOptionsToggleName));
+    }
+
+    // ------------------------------------------- the Now card's states (#431)
+
+    /// <summary>
+    /// The Now card's right-hand side before a sprint: the summary with Set
+    /// up, the shield selector, the plan and Start. Gone while a sprint or
+    /// break runs, while F7's open-apps question is up, and while the end of
+    /// the last sprint is shown in its place.
+    /// </summary>
+    public bool ReadyVisible => !IsRunning && !IsOnBreak && !JournalPromptVisible && !RunningAppsPanelVisible;
+
+    /// <summary>The plan, Details and End sprint early.</summary>
+    public bool RunningVisible => IsRunning;
+
+    /// <summary>
+    /// The end of a sprint in the countdown's place: the result, "What
+    /// moved?" and the lit mark. A break started from it brings the ring
+    /// back for the break's countdown; the note stays until it is saved.
+    /// </summary>
+    public bool ResultVisible => JournalPromptVisible && !IsRunning && !IsOnBreak;
+
+    /// <summary>The ring, whenever the lit mark isn't in its place.</summary>
+    public bool RingVisible => !ResultVisible;
+
+    /// <summary>
+    /// The soft teal glow behind the ring: only while a sprint runs ("Basalt
+    /// is holding"), never during a break or at rest, and it never pulses
+    /// (DESIGN_SYSTEM.md Part A, Depth).
+    /// </summary>
+    public bool GlowVisible => IsRunning && !IsOnBreak;
+
+    private string _ringEndsText = "";
+    /// <summary>Under the countdown: "ends 10:49 PM" before a sprint, "until 10:19 PM" during one.</summary>
+    public string RingEndsText { get => _ringEndsText; private set => Set(ref _ringEndsText, value); }
+
+    /// <summary>"if you start now", under "ends …" before a sprint only.</summary>
+    public bool RingEndsHintVisible => !IsRunning && !IsOnBreak;
+    public string RingEndsHint => TodayCopy.IfYouStartNow;
+
+    private string _setupPanelEndsText = "";
+    /// <summary>The setup panel's line under its title: "Ends 10:49 PM if you start now."</summary>
+    public string SetupPanelEndsText { get => _setupPanelEndsText; private set => Set(ref _setupPanelEndsText, value); }
+
+    /// <summary>
+    /// The times beside the countdown. Before a sprint they move with the
+    /// clock, so the scheduler's tick refreshes them (<see cref="RefreshNow"/>).
+    /// </summary>
+    private void RefreshClockLines()
+    {
+        var nowLocal = DateTime.Now;
+        if (IsOnBreak)
+            RingEndsText = TodayCopy.Until(_breakEndsUtc.ToLocalTime());
+        else if (IsRunning)
+            RingEndsText = TodayCopy.Until(EndsAtUtc.ToLocalTime());
+        else
+            RingEndsText = TodayCopy.EndsAt(nowLocal + CycleState.SprintLength(SelectedMinutes));
+        SetupPanelEndsText = TodayCopy.PanelEndsAt(nowLocal + CycleState.SprintLength(SelectedMinutes));
+        Raise(nameof(RingEndsHintVisible));
+    }
+
+    /// <summary>
+    /// Run on every scheduler tick: the "ends at" times, the idle status (the
+    /// sleep window can open or close while Today sits idle) and Up next.
+    /// </summary>
+    public void RefreshNow(DateTime nowUtc)
+    {
+        RefreshClockLines();
+        if (!IsRunning && !IsOnBreak)
+            SessionStateText = RingCaption.Status(_statusLead, AppBlockerService.IsWithinSleepWindow(S));
+        RefreshUpNext(nowUtc);
+    }
+
+    // ---- the end of a sprint (#431)
+
+    private bool _summaryTitleVisible;
+    /// <summary>
+    /// The kind line under the headline after ending early ("Ended early. It'll
+    /// recover."). A finished sprint needs none: the status line already says
+    /// "Sprint complete".
+    /// </summary>
+    public bool SummaryTitleVisible { get => _summaryTitleVisible; private set => Set(ref _summaryTitleVisible, value); }
+
+    private string _summaryFactsText = "";
+    /// <summary>"Firm, 10:04 to 10:19 PM.", beside what the shield did.</summary>
+    public string SummaryFactsText { get => _summaryFactsText; private set => Set(ref _summaryFactsText, value); }
+
+    private bool _summaryMomentumUp;
+    /// <summary>The up arrow beside "Up 6 today": shown only for a gain.</summary>
+    public bool SummaryMomentumUp { get => _summaryMomentumUp; private set => Set(ref _summaryMomentumUp, value); }
+
+    /// <summary>
+    /// "Not now" beside Save note: closes the end of the sprint without a
+    /// note, so the next sprint can be set up. The sprint is already recorded.
+    /// </summary>
+    private RelayCommand? _dismissJournalCommand;
+    public RelayCommand DismissJournalCommand => _dismissJournalCommand ??= new RelayCommand(() =>
+    {
+        if (!JournalPromptVisible) return;
+        JournalPromptVisible = false;
+        JournalText = "";
+        _main.RefreshAccess();
+    });
+
+    // ---- the Momentum card (#431)
+
+    private string _todayFactsText = "No sprint yet today";
+    /// <summary>"No sprint yet today" or "2 sprints today, 50 minutes focused": no zero counters.</summary>
+    public string TodayFactsText { get => _todayFactsText; private set => Set(ref _todayFactsText, value); }
+
+    public string MomentumWhileRunning => TodayCopy.MomentumWhileRunning;
+
+    /// <summary>Today's facts and the streak: idle, with no sprint's end on screen.</summary>
+    public bool MomentumTodayVisible => !IsRunning && !JournalPromptVisible;
+
+    // ---- a running sprint's Details (#431)
+
+    private bool _sprintDetailsOpen;
+    /// <summary>The Details disclosure. Closed each time a sprint starts.</summary>
+    public bool SprintDetailsOpen { get => _sprintDetailsOpen; set => Set(ref _sprintDetailsOpen, value); }
+
+    /// <summary>"Firm: Closes blocked apps."</summary>
+    public string SprintDetailsShieldText => _current is null ? "" : $"{_current.Shield}: {ShieldCopy.Promise(_current.Shield)}";
+
+    public string SprintDetailsStartedText => _current is null ? "" : TodayCopy.Started(_current.StartedUtc.ToLocalTime());
+
+    public string SprintDetailsBlocklistText => ProfileCaption;
+
+    /// <summary>What the shield has stopped so far this sprint, deduplicated as the summary is.</summary>
+    public string SprintBlocksText => TodayCopy.BlockedSoFar(_blocksThisSprint);
+
+    // ---- the setup panel's blocklist dropdown (#431)
+
+    /// <summary>
+    /// The dropdown's choice. Setting it goes through the same command the
+    /// Blocked Apps switcher uses, so Sealed's lock is one rule in one place.
+    /// </summary>
+    public BlocklistProfile? SelectedProfile
+    {
+        get => S.ActiveProfile;
+        set
+        {
+            if (value is not null && !ReferenceEquals(value, S.ActiveProfile) && SelectProfileCommand.CanExecute(value))
+                SelectProfileCommand.Execute(value);
+            Raise(nameof(SelectedProfile));
+        }
+    }
+
+    // ---- Up next (#431)
+
+    private string _upNextWhen = "";
+    public string UpNextWhen { get => _upNextWhen; private set => Set(ref _upNextWhen, value); }
+
+    private string _upNextWhat = TodayCopy.NothingScheduledHint;
+    public string UpNextWhat { get => _upNextWhat; private set => Set(ref _upNextWhat, value); }
+
+    private bool _upNextScheduled;
+    /// <summary>Whether a time is shown; without one the card says nothing is scheduled.</summary>
+    public bool UpNextScheduled { get => _upNextScheduled; private set => Set(ref _upNextScheduled, value); }
+
+    public string NothingScheduled => TodayCopy.NothingScheduled;
+
+    /// <summary>The next schedule start or the sleep window, whichever comes first.</summary>
+    public void RefreshUpNext(DateTime nowUtc)
+    {
+        var zone = TimeZoneInfo.Local;
+        TodayCopy.ScheduledStart? next = null;
+        var soonest = S.Schedules
+            .Where(s => s.Enabled)
+            .Select(s => (Schedule: s, At: ScheduleMatcher.NextStartUtc(s, nowUtc, zone)))
+            .Where(x => x.At is not null)
+            .OrderBy(x => x.At)
+            .FirstOrDefault();
+        if (soonest.Schedule is not null && S.FindTemplate(soonest.Schedule.TemplateId) is { } template)
+            next = new TodayCopy.ScheduledStart(TimeZoneInfo.ConvertTimeFromUtc(soonest.At!.Value, zone),
+                template.Name, template.SprintMinutes, template.Shield);
+
+        var line = TodayCopy.UpNext(TimeZoneInfo.ConvertTimeFromUtc(nowUtc, zone), next,
+            S.IsSleepBlockEnabled, S.SleepBlockStartTime, S.SleepBlockEndTime);
+        UpNextScheduled = line is not null;
+        UpNextWhen = line?.When ?? "";
+        UpNextWhat = line?.What ?? TodayCopy.NothingScheduledHint;
     }
 
     /// <summary>Shift+1/2/3 only change the shield where the segmented buttons do: idle, on Today.</summary>
@@ -1150,6 +1602,18 @@ public class TodayViewModel : ViewModelBase
 
     public RelayCommand ApplyTemplateCommand { get; }
 
+    /// <summary>A template card's Start (#431): fills it in and starts, through every gate Start has.</summary>
+    public RelayCommand StartTemplateCommand { get; }
+
+    /// <summary>Up next's "Edit schedules": Plans, at its Schedules section (#433).</summary>
+    public RelayCommand OpenPlansCommand { get; }
+
+    /// <summary>The Templates card's "Edit templates": Plans, at its Templates section.</summary>
+    public RelayCommand OpenTemplatesCommand { get; }
+
+    /// <summary>The setup panel's "Edit blocklists": Plans, at its Blocklists section.</summary>
+    public RelayCommand OpenBlocklistsCommand { get; }
+
     /// <summary>Hidden while a sprint or break runs (spec 3.5): a preset is for the next start.</summary>
     public bool TemplatesVisible => !IsRunning && !IsOnBreak && Templates.Count > 0;
 
@@ -1159,6 +1623,7 @@ public class TodayViewModel : ViewModelBase
         Templates.Clear();
         foreach (var template in S.Templates) Templates.Add(new TemplateRow(template));
         Raise(nameof(TemplatesVisible));
+        RefreshUpNext(DateTime.UtcNow);
     }
 
     /// <summary>
@@ -1267,7 +1732,7 @@ public class TodayViewModel : ViewModelBase
     private string _headsUpText = "";
     public string HeadsUpText { get => _headsUpText; private set => Set(ref _headsUpText, value); }
 
-    /// <summary>"17:00": the card's start, for the notification's title.</summary>
+    /// <summary>"17:00" or "5:00 PM": the card's start, for the notification's title.</summary>
     public string HeadsUpTimeText { get; private set; } = "";
 
     /// <summary>"Discord, Steam will be closed." as the card says it, or empty; for the notification's body.</summary>
@@ -1394,6 +1859,7 @@ public class TodayViewModel : ViewModelBase
         if (_headsUp is not { } headsUp) return;
         var schedule = headsUp.Schedule;
         schedule.Skip(TimeZoneInfo.ConvertTimeFromUtc(headsUp.StartUtc, TimeZoneInfo.Local).Date);
+        _main.Schedule.RefreshWeek();
         _main.SaveSettings();
         HideHeadsUp();
         _main.Toast("Skipped for today. Your momentum is unchanged.");
@@ -1413,7 +1879,11 @@ public class TodayViewModel : ViewModelBase
     public bool RunningAppsPanelVisible
     {
         get => _runningAppsPanelVisible;
-        private set => Set(ref _runningAppsPanelVisible, value);
+        private set
+        {
+            if (!Set(ref _runningAppsPanelVisible, value)) return;
+            Raise(nameof(ReadyVisible));
+        }
     }
 
     /// <summary>
@@ -1449,6 +1919,35 @@ public class TodayViewModel : ViewModelBase
     private RelayCommand? _startAnywayCommand;
     public RelayCommand StartAnywayCommand =>
         _startAnywayCommand ??= new RelayCommand(() => DismissRunningApps(closeThem: false));
+
+    private RelayCommand? _notNowCommand;
+    /// <summary>
+    /// The way back (overhaul item 7a): the question used to offer only two
+    /// ways to start, with Start, Set up and the plan field hidden behind it.
+    /// "Not now" starts nothing and closes nothing; Today is ready again, as it
+    /// was before Start was pressed. Escape presses it (IsCancel in the view).
+    /// </summary>
+    public RelayCommand NotNowCommand =>
+        _notNowCommand ??= new RelayCommand(LeaveRunningAppsQuestion);
+
+    private void LeaveRunningAppsQuestion()
+    {
+        if (!RunningAppsPanelVisible) return;
+
+        Log.Info($"pre-sprint: not now, with {RunningBlockedApps.Count} blocked app(s) open");
+        RunningAppsPanelVisible = false;
+        RunningBlockedApps.Clear();
+        Raise(nameof(RunningAppsTitle));
+        Raise(nameof(RunningAppsSummary));
+
+        // Nothing of the start that was asked about carries over: the next
+        // press of Start asks again, and announces itself as a sprint begun by
+        // hand. What a template filled in (length, shield, its break) stays,
+        // because Today still shows it.
+        _runningAppsAnswered = false;
+        _startingAnnouncedName = null;
+        CommandManager.InvalidateRequerySuggested();
+    }
 
     /// <summary>
     /// Set while the panel's answer is being acted on, so StartSprint knows not
@@ -1510,6 +2009,12 @@ public class TodayViewModel : ViewModelBase
         // Say what is about to be closed while there is still time to save
         // (F7, roadmap 1.8). Asked once per press: answering it calls back in
         // here, and a second panel would be a loop.
+        //
+        // Mid-cycle the question counts as answered (overhaul item 7b): that
+        // sprint was promised when the cycle began, and waiting on an answer
+        // in a window nobody may be looking at left nothing enforced. An open
+        // blocked app is then warned and closed as one opened mid-sprint is.
+        if (!_cycle.AsksAboutOpenApps) _runningAppsAnswered = true;
         if (!_runningAppsAnswered)
         {
             var open = _main.Blocker.RunningBlockedApps(S);
@@ -1526,6 +2031,12 @@ public class TodayViewModel : ViewModelBase
             }
         }
         _runningAppsAnswered = false;
+        RunningAppsPanelVisible = false;
+
+        // In a cycle the next sprint starts by itself and takes the last
+        // sprint's card away. Whatever was being typed in "What moved?" is
+        // kept with that sprint first, and saved with this one below.
+        KeepTypedNote();
 
         // A break on offer is over the moment a sprint starts, and a break still
         // running is cut short rather than left counting down behind the sprint.
@@ -1546,7 +2057,10 @@ public class TodayViewModel : ViewModelBase
         var announcedName = _startingAnnouncedName;
         _startingAnnouncedName = null;
 
+        // Read together: the clock for showing and saving, the monotonic
+        // count for timing.
         var now = DateTime.UtcNow;
+        var clock = SprintClock.Started(now, CycleState.SprintLength(SelectedMinutes), MonotonicMs);
         var intention = (IntentionText ?? "").Trim();
         _current = new FocusSession
         {
@@ -1579,7 +2093,7 @@ public class TodayViewModel : ViewModelBase
         };
         _main.SaveSettings();
 
-        BeginRunning(RingCaption.Engaged(SelectedShield));
+        BeginRunning(RingCaption.Engaged(SelectedShield, S.ActiveProfile.Apps.Count), clock);
         Log.Info($"sprint started: {SelectedMinutes}m at shield {SelectedShield}, "
                  + $"blocklist \"{S.ActiveProfile.Name}\"");
 
@@ -1594,22 +2108,30 @@ public class TodayViewModel : ViewModelBase
                 $"{SelectedShield} shield on for {SelectedMinutes} minutes.");
     }
 
-    private void BeginRunning(string stateText)
+    private void BeginRunning(string stateText, SprintClock clock)
     {
-        _endsAtUtc = _current!.StartedUtc + CycleState.SprintLength(_current.PlannedMinutes);
-        _lastHeartbeatUtc = DateTime.UtcNow;
+        _clock = clock;
+        _endsAtUtc = clock.EndsUtc;
+        _lastHeartbeatUtc = SprintNow;
         _blocksThisSprint = 0;
         _closedThisSprint = 0;
         _nudgesThisSprint = 0;
         _stoppedThisSprint.Clear();
         _endingSoonNotified = false;
         IsRunning = true;
+        _sprintOptionsOpen = false;
+        RaiseSprintOptions();
         SessionStateText = stateText;
+        SprintDetailsOpen = false;
+        Raise(nameof(SprintBlocksText));
+        Raise(nameof(SprintDetailsShieldText));
+        Raise(nameof(SprintDetailsStartedText));
+        Raise(nameof(SprintDetailsBlocklistText));
         JournalPromptVisible = false;
         // F14: the last sprint's milestone card goes with its summary card,
         // rather than staying up through the next sprint. It stays on History.
         MilestoneNoticeVisible = false;
-        IntentionDisplayText = string.IsNullOrWhiteSpace(_current.Intention) ? "" : _current.Intention;
+        IntentionDisplayText = string.IsNullOrWhiteSpace(_current!.Intention) ? "" : _current.Intention;
         IntentionDisplayVisible = IntentionDisplayText.Length > 0;
 
         // A schedule's card is for a sprint not yet running; once one is, its
@@ -1728,15 +2250,23 @@ public class TodayViewModel : ViewModelBase
                 // rule would call a sprint watched all along interrupted.
                 saved.WatchedMinutes ??= saved.WatchedSoFar;
 
+                // The count the sprint was timed on did not survive the
+                // restart, so the PC's clock says how far in it is, never less
+                // than the time already watched (SprintClock.Resumed).
+                var resumedAt = MonotonicMs;
+                var resumedClock = SprintClock.Resumed(saved.StartedUtc,
+                    CycleState.SprintLength(saved.PlannedMinutes),
+                    TimeSpan.FromMinutes(saved.WatchedSoFar), now, resumedAt);
+
                 // LastSeenUtc moves up, but the gap it spans is deliberately
                 // not added to WatchedMinutes: Basalt was closed for it.
-                saved.LastSeenUtc = now;
+                saved.LastSeenUtc = resumedClock.Now(resumedAt);
                 // A sprint and a break cannot both be running; the sprint wins.
                 S.ActiveBreak = null;
                 _main.SaveSettings();
 
-                var left = (int)Math.Ceiling((saved.EndsUtc - now).TotalMinutes);
-                BeginRunning(RingCaption.Resumed(saved.Shield));
+                var left = (int)Math.Ceiling(resumedClock.Remaining(resumedAt).TotalMinutes);
+                BeginRunning(RingCaption.Resumed(saved.Shield, S.ActiveProfile.Apps.Count), resumedClock);
                 _main.Toast($"Sprint resumed — {left} minute{(left == 1 ? "" : "s")} left.");
                 break;
 
@@ -1781,7 +2311,7 @@ public class TodayViewModel : ViewModelBase
                 _main.SaveSettings();
                 RefreshStats();
 
-                SessionStateText = completed ? RingCaption.FinishedWhileClosed : RingCaption.Interrupted;
+                ShowIdleStatus(completed ? RingCaption.FinishedWhileClosed : RingCaption.Interrupted);
                 _main.Toast(completed
                     ? "Your last sprint finished while Basalt was closed."
                     : "Your last sprint was interrupted — Basalt wasn't running for most of it.");
@@ -1820,14 +2350,17 @@ public class TodayViewModel : ViewModelBase
             return;
         }
 
-        var now = DateTime.UtcNow;
+        // The sprint's own now, not the PC's clock (overhaul item 8): time
+        // asleep still counts, a changed clock does not.
+        var now = SprintNow;
         var remaining = _endsAtUtc - now;
         if (remaining <= TimeSpan.Zero)
         {
             // Time being up is not the same as the sprint having happened
             // (#203). A DispatcherTimer doesn't tick while the PC sleeps, so the
-            // first tick after waking lands here with the whole nap behind it,
-            // and so does winding the clock forward. Judge it the way F3 judges
+            // first tick after waking lands here with the whole nap behind it.
+            // (Winding the clock forward used to land here too; the sprint's
+            // clock no longer follows it.) Judge it the way F3 judges
             // a sprint that ran out while Basalt was closed: finished only
             // if Basalt was watching for at least half of it. The final
             // stretch goes through the same cap as every heartbeat, which is
@@ -1869,9 +2402,12 @@ public class TodayViewModel : ViewModelBase
             // promises: inside the sleep window only the sprint's shield comes
             // down (#304).
             _main.Notify(NotificationKind.FiveMinutesLeft, "5 minutes left",
-                BreakCopy.EndingSoon(AppBlockerService.IsWithinSleepWindow(S, _endsAtUtc.ToLocalTime()),
-                    SleepBlockingViewModel.Format(S.SleepBlockEndTime)));
+                BreakCopy.EndingSoon(AppBlockerService.IsWithinSleepWindow(S, EndsAtUtc.ToLocalTime()),
+                    TimeText.Time(S.SleepBlockEndTime)));
         }
+
+        // "until 10:19 PM" follows the PC's clock if it is changed mid-sprint.
+        RingEndsText = TodayCopy.Until(EndsAtUtc.ToLocalTime());
 
         Remaining = remaining;
         RemainingText = remaining.TotalHours >= 1
@@ -1940,7 +2476,8 @@ public class TodayViewModel : ViewModelBase
         // still recorded as ended early below, momentum and all.
         _current.EndedUtc = RunningSprint.RecordedEnd(
             _current.StartedUtc, _endsAtUtc, S.ActiveSprint?.WatchedSoFar ?? 0,
-            DateTime.UtcNow, completed, interrupted);
+            SprintNow, completed, interrupted);
+        _clock = null;
         _current.Completed = completed;
         _current.Interrupted = interrupted;
         _current.BlocksEnforced = _blocksThisSprint;
@@ -2010,9 +2547,9 @@ public class TodayViewModel : ViewModelBase
         // earned it.
         RefreshStats();
 
-        SessionStateText = completed ? RingCaption.Complete
+        ShowIdleStatus(completed ? RingCaption.Complete
             : interrupted ? RingCaption.Interrupted
-            : RingCaption.EndedEarly;
+            : RingCaption.EndedEarly);
         // No card or "what moved?" for an interrupted sprint: there is nothing
         // to sum up, and F3's startup path doesn't show one either.
         if (!interrupted)
@@ -2034,7 +2571,7 @@ public class TodayViewModel : ViewModelBase
         if (completed)
         {
             _main.Notify(NotificationKind.SprintComplete, "Sprint complete",
-                $"{_current.PlannedMinutes} minutes done. Momentum {S.MomentumScore:0.0}.",
+                ShellCopy.SprintComplete(_current.PlannedMinutes, S.MomentumScore),
                 NotificationAction.OpenJournal);
         }
         else if (interrupted)
@@ -2059,7 +2596,7 @@ public class TodayViewModel : ViewModelBase
     {
         Raise(nameof(CycleProgressText));
         Raise(nameof(CycleProgressVisible));
-        Raise(nameof(BreakPanelText));
+        RefreshBreakOffer();
 
         if (CycleState.OffersBreak(completed))
         {
@@ -2120,13 +2657,24 @@ public class TodayViewModel : ViewModelBase
         SummaryTitle = completed
             ? "Sprint complete"
             : delta < 0
-                ? $"Ended early — momentum −{Math.Abs(delta)}. It'll recover."
+                ? $"Ended early, momentum −{Math.Abs(delta)}. It'll recover."
                 : "Ended early. It'll recover.";
-        SummaryMinutesText = $"{(int)Math.Round(session.ActualMinutes)} minutes focused";
-        SummaryDistractionsText = DistractionSummary(session);
-        SummaryMomentumText = $"{delta:+0;-0;0} → {S.MomentumScore:0}";
+        SummaryTitleVisible = !completed;
+        SummaryMinutesText = TodayCopy.MinutesFocused((int)Math.Round(session.ActualMinutes));
+        SummaryFactsText = TodayCopy.ResultFacts(session.Shield, session.StartedUtc.ToLocalTime(),
+            (session.EndedUtc ?? DateTime.UtcNow).ToLocalTime());
+        SummaryBlocks = session.BlocksEnforced;
+        SummaryChange = delta.ToString("+0;-0;0");
+        SummaryDistractionsText = TodayCopy.Distractions(session.AppsClosed, session.NudgesSent, session.BlocksEnforced);
+        // #431: the Momentum card shows today's change, not this one sprint's:
+        // "Up 6 today, from 186", from where today's first sprint began.
+        var firstToday = S.Sessions.FirstOrDefault(s => s.StartedUtc.ToLocalTime().Date == DateTime.Now.Date) ?? session;
+        var todayFrom = (int)Math.Round(firstToday.MomentumAtStart);
+        var todayDelta = (int)Math.Round(S.MomentumScore) - todayFrom;
+        SummaryMomentumText = TodayCopy.MomentumChange(todayDelta, todayFrom);
+        SummaryMomentumUp = todayDelta > 0;
         SummaryStreakVisible = S.CurrentStreak > 0;
-        SummaryStreakText = S.CurrentStreak == 1 ? "Day 1" : $"Day {S.CurrentStreak}";
+        SummaryStreakText = TodayCopy.StreakDay(S.CurrentStreak);
 
         var intention = session.Intention?.Trim() ?? "";
         SummaryIntentionText = intention.Length == 0 ? "" : $"You planned: {intention}";
@@ -2142,18 +2690,6 @@ public class TodayViewModel : ViewModelBase
         SummaryStoppedText = _stoppedThisSprint.Text;
         SummaryStoppedVisible = _stoppedThisSprint.Any;
     }
-
-    private static string DistractionSummary(FocusSession session)
-    {
-        if (session.AppsClosed > 0 || session.NudgesSent > 0)
-            return $"{session.AppsClosed} closed · {NudgeWord(session.NudgesSent)}";
-        if (session.BlocksEnforced > 0)
-            return CountWord(session.BlocksEnforced, "distraction") + " caught";
-        return "No distractions caught";
-    }
-
-    private static string NudgeWord(int count) => count == 1 ? "1 nudge" : $"{count} nudges";
-    private static string CountWord(int count, string word) => count == 1 ? $"1 {word}" : $"{count} {word}s";
 
     /// <summary>
     /// Momentum compounds on completion and decays — not resets — on an
@@ -2183,6 +2719,22 @@ public class TodayViewModel : ViewModelBase
         }
     }
 
+    /// <summary>
+    /// The summary card is about to close by itself (overhaul item 7b). A
+    /// note that was being typed goes to the sprint the card is about, the
+    /// same one Save note writes to; the caller saves settings.
+    /// </summary>
+    private void KeepTypedNote()
+    {
+        if (JournalNote.KeptWhenTheCardCloses(JournalPromptVisible, JournalText) is not { } note) return;
+        if (S.Sessions.LastOrDefault() is not { } last) return;
+
+        last.Journal = note;
+        JournalText = "";
+        Log.Info("a note being typed was kept as the next sprint started");
+        _main.Toast(JournalNote.KeptToast);
+    }
+
     private void SaveJournal()
     {
         var last = S.Sessions.LastOrDefault();
@@ -2202,6 +2754,7 @@ public class TodayViewModel : ViewModelBase
         if (IsRunning || IsOnBreak) return;
         RemainingText = $"{SelectedMinutes:00}:00";
         Progress = 0;
+        RefreshClockLines();
     }
 
     /// <summary>
@@ -2215,7 +2768,27 @@ public class TodayViewModel : ViewModelBase
         if (terminated) _closedThisSprint++;
         else _nudgesThisSprint++;
         _stoppedThisSprint.Record(name, terminated);
+        Raise(nameof(SprintBlocksText));
     }
+
+    /// <summary>
+    /// A blocked app that is still running after the shield tried to close it
+    /// (overhaul item 5): takes back the "closed" it was counted as.
+    /// </summary>
+    public void RecordCouldNotClose(string name)
+    {
+        if (!IsRunning) return;
+        if (_stoppedThisSprint.RecordCouldNotClose(name) && _closedThisSprint > 0) _closedThisSprint--;
+    }
+
+    private bool _progressExpanded;
+    public bool ProgressExpanded
+    {
+        get => _progressExpanded;
+        set => Set(ref _progressExpanded, value);
+    }
+
+    public string TodayDate => _statsDay.ToString("dddd, MMMM d");
 
     /// <summary>The local day the stats on Today were last worked out for.</summary>
     private DateTime _statsDay;
@@ -2229,6 +2802,7 @@ public class TodayViewModel : ViewModelBase
     public void RefreshStatsOnNewDay(DateTime nowUtc)
     {
         if (nowUtc.ToLocalTime().Date == _statsDay) return;
+        _main.Schedule.RefreshWeek();
         RefreshStats();
     }
 
@@ -2236,6 +2810,7 @@ public class TodayViewModel : ViewModelBase
     {
         var today = DateTime.Now.Date;
         _statsDay = today;
+        Raise(nameof(TodayDate));
         var todays = S.Sessions.Where(s => s.StartedUtc.ToLocalTime().Date == today).ToList();
 
         SessionsToday = todays.Count(s => s.Completed);
@@ -2253,10 +2828,14 @@ public class TodayViewModel : ViewModelBase
         _settledOnce = true;
 
         MomentumText = S.MomentumScore.ToString("0");
-        StreakText = S.CurrentStreak == 1 ? "1 day" : $"{S.CurrentStreak} days";
+        StreakText = TodayCopy.Streak(S.CurrentStreak);
+        TodayFactsText = TodayCopy.TodayFacts(SessionsToday, FocusMinutesToday);
         RefreshTrend(today);
         RefreshGoal(today);
         Raise(nameof(SealedRestartHintVisible));
+        // A sprint just ended early lengthens the wait this line states.
+        Raise(nameof(SealedCostVisible));
+        Raise(nameof(SealedCostText));
         Raise(nameof(SoftHardKillHintVisible));
     }
 

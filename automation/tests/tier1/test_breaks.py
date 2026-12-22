@@ -278,7 +278,9 @@ class TestBreaksAndCyclesSource:
         assert "Models.CycleState.UseShortTimers = true;" in app
 
     def test_today_names_the_break_and_the_cycle(self):
-        xaml = self.TODAY_XAML.read_text(encoding="utf-8")
+        # #431: the cycle chooser moved into the setup panel, ids and all.
+        xaml = self.TODAY_XAML.read_text(encoding="utf-8") + \
+            (self.ROOT / "Views" / "SetupPanel.xaml").read_text(encoding="utf-8")
         for automation_id in ("StartBreakButton", "SkipBreakButton", "StartNextSprintButton",
                               "BreakPanelTitle", "CycleProgressText",
                               "Cycle_Off", "Cycle_2", "Cycle_3", "Cycle_4"):
@@ -328,7 +330,7 @@ class TestBreakCopyInTheSleepWindow:
     def test_inside_the_window_every_line_says_the_sleep_shield_is_up(self, on_break, is_long):
         self.source()
         text = break_panel_text(True, on_break, is_long, 5, "06:00")
-        assert "sleep shield" in text and "06:00" in text, text
+        assert "sleep window" in text and "06:00" in text, text
         assert "still closed" in text, "and that blocked apps are still closed under it"
         assert "allowed" not in text, text
         assert not re.search(r"\bthe shield (is|stays) down|with the shield down", text), (
@@ -352,10 +354,10 @@ class TestBreakCopyInTheSleepWindow:
         assert long_offer.startswith("4 sprints in a row, so this break is 15 minutes."), long_offer
 
     @pytest.mark.parametrize("in_window,resumed,expected", [
-        (False, False, "Break — the shield is down"),
-        (False, True, "Break resumed —\nthe shield is down"),
-        (True, False, "Break — sleep shield still up"),
-        (True, True, "Break resumed —\nsleep shield still up"),
+        (False, False, "On a break. The shield is down."),
+        (False, True, "Break resumed. The shield is down."),
+        (True, False, "On a break. The sleep window is still open."),
+        (True, True, "Break resumed. The sleep window is still open."),
     ])
     def test_the_caption(self, in_window, resumed, expected):
         self.source()
@@ -365,7 +367,7 @@ class TestBreakCopyInTheSleepWindow:
     def test_inside_the_window_the_caption_says_the_sleep_shield_is_up(self, resumed):
         self.source()
         caption = break_caption(True, resumed)
-        assert "sleep shield" in caption and caption.endswith(" up"), caption
+        assert "sleep window" in caption and caption.rstrip(".").endswith(" open"), caption
         assert "down" not in caption, "inside the window only the sprint's shield is down"
 
     @pytest.mark.parametrize("in_window,on_break,is_long", BREAK_COPY_CASES)
@@ -389,3 +391,105 @@ class TestBreakCopyInTheSleepWindow:
         """DESIGN_SYSTEM §9: no exclamation marks anywhere the customer reads."""
         source = self.source()
         assert '!"' not in source and "! " not in source, source
+
+
+# ================= cycles keep their promise (overhaul item 7b), real C#
+
+class TestCyclePromises:
+    """
+    Three decisions a cycle makes without anyone pressing anything, run
+    against the real CycleState, JournalNote and BreakCopy through ModelProbe.
+    """
+
+    @staticmethod
+    def _probe(request):
+        from core.model_probe import probe
+        return probe(request)
+
+    # ---- (1) the open-apps question is for a person who pressed Start
+
+    @pytest.mark.parametrize("planned,done,asks", [
+        (0, 0, True),      # a single sprint
+        (1, 0, True),      # "1 sprint in a row" is a single sprint too
+        (3, 0, True),      # the first sprint of a cycle: someone pressed Start
+        (3, 1, False),     # mid-cycle: promised when the cycle began
+        (3, 2, False),
+        (3, 3, True),      # the cycle is finished; the next Start is a fresh one
+        (4, 3, False),
+    ])
+    def test_start_asks_about_open_apps_only_outside_a_cycle(self, planned, done, asks):
+        out = self._probe({"cmd": "cycle-open-apps", "planned": planned, "done": done, "phase": "Idle"})
+        assert out["asks"] is asks
+
+    def test_the_first_sprint_of_a_cycle_is_asked_about(self):
+        """Nothing has run yet, so the cycle is not 'mid' anything."""
+        out = self._probe({"cmd": "cycle-open-apps", "planned": 0, "done": 0, "phase": "Idle"})
+        assert out["asks"] is True
+
+    # ---- (2) a break seen late never starts a sprint
+
+    def test_the_limit_is_two_minutes(self):
+        out = self._probe({"cmd": "cycle-break-run-out", "planned": 3, "done": 1, "late_seconds": 0})
+        assert out["limit_seconds"] == 120
+
+    @pytest.mark.parametrize("late,decision", [
+        (0, "StartNextSprint"),
+        (1.5, "StartNextSprint"),          # an ordinary last tick
+        (120, "StartNextSprint"),          # exactly at the limit still starts
+        (121, "PauseCycle"),
+        (8 * 3600, "PauseCycle"),          # the lid was closed overnight
+    ])
+    def test_a_cycles_break_seen_late_pauses_instead_of_starting(self, late, decision):
+        out = self._probe({"cmd": "cycle-break-run-out", "planned": 3, "done": 1, "late_seconds": late})
+        assert out["decision"] == decision
+
+    @pytest.mark.parametrize("planned,done", [(0, 0), (1, 1), (3, 3)])
+    @pytest.mark.parametrize("late", [0, 8 * 3600])
+    def test_a_single_sprints_break_just_ends(self, planned, done, late):
+        """Nothing was promised after it, so there is nothing to pause."""
+        out = self._probe({"cmd": "cycle-break-run-out", "planned": planned, "done": done, "late_seconds": late})
+        assert out["decision"] == "GoIdle"
+
+    def test_the_last_break_of_a_cycle_starts_the_last_sprint_on_time(self):
+        out = self._probe({"cmd": "cycle-break-run-out", "planned": 4, "done": 3, "late_seconds": 1})
+        assert out["decision"] == "StartNextSprint"
+
+    # ---- (3) a note being typed is kept when the card closes by itself
+
+    @pytest.mark.parametrize("visible,typed,note", [
+        (True, "Finished chapter 3", "Finished chapter 3"),
+        (True, "  half a sent", "half a sent"),          # mid-word, trimmed, kept as it is
+        (True, "", None),
+        (True, "   ", None),                             # spaces are not a note
+        (True, None, None),
+        (False, "left over from an earlier card", None),   # no card, nothing to keep
+    ])
+    def test_what_was_typed_is_kept(self, visible, typed, note):
+        out = self._probe({"cmd": "journal-kept", "visible": visible, "typed": typed})
+        assert out["note"] == note
+
+    def test_the_kept_note_says_so_calmly(self):
+        toast = self._probe({"cmd": "journal-kept", "visible": True, "typed": "x"})["toast"]
+        assert toast == "Your note was saved with the last sprint."
+        assert "!" not in toast
+
+    # ---- the paused cycle's words
+
+    def test_the_paused_card_names_the_sprint_and_what_starting_does(self):
+        out = self._probe({"cmd": "break-paused-copy", "label": "Sprint 2 of 3", "closes": True})
+        assert out["title"] == "Cycle paused"
+        assert out["text"] == ("The break ended a while ago, so sprint 2 of 3 was not started for you. "
+                               "Start it when you are ready. Blocked apps that are open will be asked to close.")
+        assert out["notice"] == "The break ended a while ago. Sprint 2 of 3 starts when you say so."
+        assert out["status"] == "Cycle paused. Nothing is blocked."
+
+    def test_at_soft_the_card_promises_no_close(self):
+        out = self._probe({"cmd": "break-paused-copy", "label": "Sprint 2 of 3", "closes": False})
+        assert "close" not in out["text"], "Soft closes nothing, so the card must not say it will"
+        assert out["text"].endswith("Start it when you are ready.")
+
+    def test_the_paused_copy_claims_nothing_it_cannot_know(self):
+        """Basalt saw the break's end late; it does not know why."""
+        out = self._probe({"cmd": "break-paused-copy", "label": "Sprint 2 of 3", "closes": True})
+        for claim in ("asleep", "slept", "hibernat", "!"):
+            assert claim not in out["text"] and claim not in out["notice"], claim

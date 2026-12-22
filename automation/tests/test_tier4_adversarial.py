@@ -259,13 +259,27 @@ class TestNetworkFailure:
 
 # ========================================================= tampered storage
 
+def _clear_safety_copies():
+    """
+    Remove the copies Basalt keeps beside settings.json, so an unreadable file
+    has nothing to fall back to. Without this the app would, rightly, restore
+    whatever an earlier test last saved.
+    """
+    import shutil
+
+    parent = SETTINGS_PATH.parent
+    (parent / (SETTINGS_PATH.name + ".bak")).unlink(missing_ok=True)
+    shutil.rmtree(parent / "backups", ignore_errors=True)
+
+
 @pytest.mark.ui
 class TestTamperedSettings:
     def test_a_corrupt_settings_file_does_not_brick_the_app(self, logger):
-        """Garbage on disk should start a clean session, not crash."""
+        """Garbage on disk with no copy to fall back to starts a clean session, and says so."""
         from desktop.app_controller import DesktopController
 
         SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _clear_safety_copies()
         SETTINGS_PATH.write_text("this is not json at all", encoding="utf-8")
 
         ctrl = DesktopController(logger)
@@ -279,6 +293,53 @@ class TestTamperedSettings:
             status = ctrl.get_license_status_text().lower()
             assert "license active" not in status and "free trial" in status, \
                 "a corrupt file must start a clean trial, never read as a licence"
+
+            # It used to do this in silence (overhaul item 4).
+            ctrl.navigate_to_tab("Today")
+            assert ctrl.text_of("RecoveryNoticeTitle") == "Basalt could not read its settings"
+            assert "enter the key again" in ctrl.text_of("RecoveryNoticeText")
+        finally:
+            ctrl.close_app()
+
+    def test_a_damaged_file_goes_back_to_the_last_good_save_and_says_so(self, logger):
+        """
+        The customer's sprints and blocklist survive a damaged settings file:
+        Basalt restores the save before it and tells them, and the notice
+        stays until it is acknowledged.
+        """
+        from desktop.app_controller import DesktopController
+
+        ctrl = DesktopController(logger)
+        try:
+            ctrl.launch_app(clean_state=True)
+            ctrl.connect_window(timeout=30)
+            ctrl.navigate_to_tab("Plans")
+            assert ctrl.add_blocked_app("notepad")      # one save
+            # And a second. The newest save exists only in the file about to
+            # be damaged, so the copy that comes back is the one before it.
+            assert ctrl.add_blocked_app("mspaint")
+            time.sleep(1.0)
+            ctrl.close_app()
+
+            SETTINGS_PATH.write_text("this is not json at all", encoding="utf-8")
+
+            ctrl.launch_app(clean_state=False)
+            ctrl.connect_window(timeout=30)
+            time.sleep(1.2)
+            assert ctrl.text_of("RecoveryNoticeTitle") == "Basalt restored a backup"
+            assert "could not be read" in ctrl.text_of("RecoveryNoticeText")
+            ctrl.navigate_to_tab("Plans")
+            assert any("notepad" in name.lower() for name in ctrl.blocked_app_names()), \
+                "the blocklist from the last good save came back"
+
+            # Still there after a restart, gone once acknowledged.
+            ctrl.close_app()
+            ctrl.launch_app(clean_state=False)
+            ctrl.connect_window(timeout=30)
+            time.sleep(1.2)
+            assert ctrl.exists("RecoveryNoticeTitle", timeout=3)
+            ctrl.click("RecoveryNoticeDismiss")
+            ctrl.wait_until_gone("RecoveryNoticeTitle")
         finally:
             ctrl.close_app()
 
@@ -290,6 +351,7 @@ class TestTamperedSettings:
         from desktop.app_controller import DesktopController
 
         SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        _clear_safety_copies()
         SETTINGS_PATH.write_text(json.dumps({
             "Version": 1,
             "Protected": True,
@@ -374,7 +436,7 @@ class TestUIInputEdges:
         fresh_app.navigate_to_tab("Blocked Apps")
         fresh_app.add_blocked_app("x" * 300)
         time.sleep(1.0)
-        assert fresh_app.current_page_title() == "Blocked Apps", "the app fell over"
+        assert fresh_app.current_page_title() == "Plans", "the app fell over"
 
 
 # ====================================================== declined test cards

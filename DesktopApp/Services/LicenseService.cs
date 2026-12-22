@@ -28,6 +28,14 @@ public record LicenseResult(
 }
 
 /// <summary>
+/// What a deactivation did. <see cref="Deactivated"/> is whether the licence
+/// was removed from this PC; <see cref="SeatReleased"/> is whether its seat is
+/// free on the server. They differ on purpose: nothing may say a seat is free
+/// unless the server confirmed it.
+/// </summary>
+public record DeactivateResult(bool Deactivated, bool SeatReleased);
+
+/// <summary>
 /// Talks to the license server's <c>POST /validate</c> and caches the verdict in
 /// settings so the app opens in the right tier while offline.
 /// </summary>
@@ -92,6 +100,9 @@ public class LicenseService
         }
     }
 
+    /// <summary>A developer launch (<c>--dev</c>): failures may name the server and the error.</summary>
+    private static bool DevMode => (System.Windows.Application.Current as App)?.DevMode == true;
+
     private sealed class ValidateResponse
     {
         [JsonPropertyName("valid")] public bool Valid { get; set; }
@@ -103,6 +114,8 @@ public class LicenseService
         [JsonPropertyName("licenseKey")] public string? LicenseKey { get; set; }
         [JsonPropertyName("deviceCount")] public int? DeviceCount { get; set; }
         [JsonPropertyName("deviceLimit")] public int? DeviceLimit { get; set; }
+        [JsonPropertyName("seatToken")] public string? SeatToken { get; set; }
+        [JsonPropertyName("deviceIdAdopted")] public bool? DeviceIdAdopted { get; set; }
     }
 
     /// <summary>
@@ -128,6 +141,10 @@ public class LicenseService
             return LicenseResult.Failure("Enter your license key (or the email you used at checkout).");
 
         var url = settings.LicenseServerUrl.TrimEnd('/') + "/validate";
+
+        // Which id this PC goes by, and the one it is changing over to, if
+        // any (DeviceIdRules). Read once so every retry sends the same pair.
+        var ids = DeviceIdentity.For(settings);
 
         using var waiting = new CancellationTokenSource();
         if (progress is not null)
@@ -161,7 +178,8 @@ public class LicenseService
                     {
                         licenseKey = key,
                         email = mail,
-                        deviceId = DeviceIdentity.Id,
+                        deviceId = ids.DeviceId,
+                        nextDeviceId = ids.NextDeviceId,
                         deviceName = DeviceIdentity.Name,
                     }, cts.Token);
 
@@ -200,15 +218,27 @@ public class LicenseService
                 // never be worded like a rejected key.
                 Log.Error("license server unreachable after retries",
                     transportError ?? new Exception("unknown transport failure"));
-                return LicenseResult.Failure(
-                    $"Couldn't reach the license server at {settings.LicenseServerUrl}. " +
-                    "It may still be waking up — check it's running, then try again.");
+                return LicenseResult.Failure(LicenseWaitCopy.FailureMessage(
+                    LicenseWaitCopy.UnreachableMessage, DevMode, settings.LicenseServerUrl));
             }
 
             using var _ = response;
+
+            // /validate answers every verdict, including a rejected key, with
+            // HTTP 200. Anything else (too many requests, a proxy's error
+            // page) is not a verdict on the license, so it must neither read
+            // as a rejected key nor let RefreshAsync take a paid license away.
+            if (!response.IsSuccessStatusCode)
+            {
+                Log.Warn($"license check got HTTP {(int)response.StatusCode}, which is not a verdict");
+                return LicenseResult.Failure(LicenseWaitCopy.FailureMessage(
+                    LicenseWaitCopy.NoVerdictMessage, DevMode, $"HTTP {(int)response.StatusCode}"));
+            }
+
             var body = await response.Content.ReadFromJsonAsync<ValidateResponse>();
             if (body is null)
-                return LicenseResult.Failure("The license server returned an unreadable response.");
+                return LicenseResult.Failure(LicenseWaitCopy.FailureMessage(
+                    LicenseWaitCopy.NoVerdictMessage, DevMode, "empty response body"));
 
             // Anything from here on is the server's verdict, and is definitive.
 
@@ -217,8 +247,21 @@ public class LicenseService
                 MutateAndSave(settings, s =>
                 {
                     s.IsPro = true;
-                    s.LicenseKey = body.LicenseKey ?? key;
+                    // Only a key the server confirmed. It leaves the key out
+                    // of its answer when it matched the purchase by email, and
+                    // a key typed beside that email may be mistyped or another
+                    // license's. Stored, it sent Deactivate after a license
+                    // the server does not know: the answer was "not found",
+                    // the app said the seat was free, and the seat stayed held.
+                    s.LicenseKey = body.LicenseKey ?? "";
                     s.LicenseEmail = body.Email ?? mail;
+                    // What this PC needs to give its own seat back when it
+                    // holds no key (see ReleaseOwnSeatAsync).
+                    s.LicenseSeatToken = body.SeatToken ?? "";
+                    // The server moved this PC's seat to its stable id: use
+                    // that id alone from now on.
+                    if (DeviceIdRules.AdoptedAfter(ids, body.DeviceIdAdopted == true) is { } adopted)
+                        s.LicenseDeviceId = adopted;
                     s.LicenseStatus = body.Status ?? "active";
                     s.LicenseCheckedUtc = DateTime.UtcNow;
                     s.DeviceCount = body.DeviceCount ?? 0;
@@ -245,7 +288,7 @@ public class LicenseService
                     $"That license is {reason["license_".Length..]}.",
                 // Licences from the old monthly plan still report this way.
                 _ when reason.StartsWith("subscription_") =>
-                    $"That subscription is {reason["subscription_".Length..]}.",
+                    $"That license is {reason["subscription_".Length..]}.",
                 _ => "That license could not be validated.",
             };
 
@@ -266,14 +309,15 @@ public class LicenseService
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             Log.Error("license server unreachable", ex);
-            return LicenseResult.Failure(
-                $"Couldn't reach the license server at {settings.LicenseServerUrl}. " +
-                "Check it's running, then try again.");
+            return LicenseResult.Failure(LicenseWaitCopy.FailureMessage(
+                LicenseWaitCopy.UnreachableMessage, DevMode, settings.LicenseServerUrl));
         }
         catch (Exception ex)
         {
+            // The log has the exception; the customer gets a sentence.
             Log.Error("license validation failed", ex);
-            return LicenseResult.Failure($"Validation failed: {ex.Message}");
+            return LicenseResult.Failure(LicenseWaitCopy.FailureMessage(
+                LicenseWaitCopy.NoVerdictMessage, DevMode, ex.Message));
         }
         finally
         {
@@ -342,30 +386,28 @@ public class LicenseService
     /// it is gone we no longer know which licence to free — and a seat that is
     /// never released turns the device limit into a slow lockout for someone
     /// who is still paying.
+    ///
+    /// The release rides the same wait-and-retry ladder as activation
+    /// (<see cref="PostWithRetryAsync"/>): the licence server sleeps, and one
+    /// short un-retried call used to fail against a host that only needed a
+    /// minute to wake, after which the key was wiped and the seat was lost
+    /// while the app said it was free.
+    ///
+    /// With <paramref name="keepLicenseIfSeatNotReleased"/> a release that did
+    /// not go through leaves the licence on this PC, so the customer can try
+    /// again when online instead of losing the seat. Without it (Delete
+    /// everything, which must work offline) the local record goes regardless,
+    /// and <see cref="DeactivateResult.SeatReleased"/> says what happened.
     /// </summary>
-    public async Task DeactivateAsync(AppSettings settings)
+    public async Task<DeactivateResult> DeactivateAsync(
+        AppSettings settings, IProgress<string>? progress = null, bool keepLicenseIfSeatNotReleased = false)
     {
-        var key = settings.LicenseKey;
-        var url = settings.LicenseServerUrl.TrimEnd('/') + "/devices";
+        var seat = await ReleaseOwnSeatAsync(settings, progress);
 
-        if (!string.IsNullOrWhiteSpace(key))
+        if (seat == SeatRelease.Failed && keepLicenseIfSeatNotReleased)
         {
-            try
-            {
-                using var response = await _http.PostAsJsonAsync(url, new
-                {
-                    licenseKey = key,
-                    action = "release",
-                    deviceId = DeviceIdentity.Id,
-                });
-                Log.Info($"device seat release: HTTP {(int)response.StatusCode}");
-            }
-            catch (Exception ex)
-            {
-                // Deactivating locally must still work offline. The seat is
-                // recoverable from the website or by support.
-                Log.Warn($"could not release the device seat: {ex.Message}");
-            }
+            Log.Warn("deactivation stopped: the seat was not released, so the license stays on this PC");
+            return new DeactivateResult(Deactivated: false, SeatReleased: false);
         }
 
         MutateAndSave(settings, s =>
@@ -373,12 +415,169 @@ public class LicenseService
             s.IsPro = false;
             s.LicenseKey = "";
             s.LicenseEmail = "";
+            s.LicenseSeatToken = "";
             s.LicenseStatus = "";
             s.LicenseCheckedUtc = null;
             s.DeviceCount = 0;
             s.DeviceLimit = 0;
         });
         Log.Info("license deactivated locally");
+        return new DeactivateResult(Deactivated: true, SeatReleased: seat != SeatRelease.Failed);
+    }
+
+    private enum SeatRelease
+    {
+        /// <summary>The server confirmed the seat is free.</summary>
+        Released,
+        /// <summary>There is no seat to free: nothing identifies one here, or the server knows no such licence.</summary>
+        NothingToRelease,
+        /// <summary>The seat is still held: the server could not be reached, or refused.</summary>
+        Failed,
+    }
+
+    /// <summary>
+    /// Gives this PC's own seat back, waiting out a sleeping server.
+    ///
+    /// With a stored key the release is by key, as it always was. Activation
+    /// by email stores no key: the server gives the seat but deliberately
+    /// never tells an email-only caller the key, because then knowing a
+    /// buyer's address would be enough to read their key, list their devices
+    /// and release them. That left the app holding a seat it could never give
+    /// back. The choice made here is the per-device seat token the server
+    /// returns from /validate (Server/devicetoken.js, seatToken): sent back
+    /// with this PC's own device id it releases exactly this PC's seat, and
+    /// the answer carries no key and no device list. Storing the key after an
+    /// email activation was the alternative, and was rejected for the reason
+    /// above.
+    ///
+    /// A PC activated by email before seat tokens existed holds neither, so
+    /// it asks /validate once (by the same email) for its token first.
+    /// </summary>
+    private async Task<SeatRelease> ReleaseOwnSeatAsync(AppSettings settings, IProgress<string>? progress)
+    {
+        var url = settings.LicenseServerUrl.TrimEnd('/') + "/devices";
+
+        if (!string.IsNullOrWhiteSpace(settings.LicenseKey))
+        {
+            var ids = DeviceIdentity.For(settings);
+            using var response = await PostWithRetryAsync(url, new
+            {
+                licenseKey = settings.LicenseKey,
+                action = "release",
+                deviceId = ids.DeviceId,
+                // The seat may be under either id while this PC changes over.
+                nextDeviceId = ids.NextDeviceId,
+            }, progress, "device seat release");
+
+            if (response is null) return SeatRelease.Failed;
+
+            Log.Info($"device seat release: HTTP {(int)response.StatusCode}");
+            if (response.IsSuccessStatusCode) return SeatRelease.Released;
+
+            // The server knows no such licence, so it holds no seat for it either.
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+                return SeatRelease.NothingToRelease;
+
+            return SeatRelease.Failed;
+        }
+
+        if (string.IsNullOrWhiteSpace(settings.LicenseEmail) && string.IsNullOrWhiteSpace(settings.LicenseSeatToken))
+            return SeatRelease.NothingToRelease;
+
+        // Two tries at most: the second only after asking for a fresh token,
+        // when there was none or the server no longer accepts the stored one.
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            if (string.IsNullOrWhiteSpace(settings.LicenseSeatToken))
+            {
+                if (string.IsNullOrWhiteSpace(settings.LicenseEmail)) return SeatRelease.Failed;
+
+                var check = await ValidateAsync("", settings.LicenseEmail, settings, progress);
+                if (!check.Definitive) return SeatRelease.Failed;
+                // Not activated by the server's own answer: the purchase is no
+                // longer active, or every seat is taken by other devices.
+                // Either way this PC holds no seat.
+                if (!check.IsPro) return SeatRelease.NothingToRelease;
+                if (string.IsNullOrWhiteSpace(settings.LicenseSeatToken)) return SeatRelease.Failed;
+            }
+
+            // Read after the check above, which may just have adopted the
+            // stable id.
+            var ids = DeviceIdentity.For(settings);
+            using var response = await PostWithRetryAsync(url, new
+            {
+                action = "release",
+                deviceId = ids.DeviceId,
+                nextDeviceId = ids.NextDeviceId,
+                seatToken = settings.LicenseSeatToken,
+            }, progress, "device seat release by seat token");
+
+            if (response is null) return SeatRelease.Failed;
+
+            Log.Info($"device seat release by seat token: HTTP {(int)response.StatusCode}");
+            // 200 also covers "no seat was held under this id": either way
+            // this PC holds none now.
+            if (response.IsSuccessStatusCode) return SeatRelease.Released;
+
+            if (response.StatusCode != System.Net.HttpStatusCode.Forbidden) return SeatRelease.Failed;
+            MutateAndSave(settings, s => s.LicenseSeatToken = "");
+        }
+
+        return SeatRelease.Failed;
+    }
+
+    /// <summary>
+    /// POSTs <paramref name="payload"/> on <see cref="LicenseWaitCopy"/>'s
+    /// schedule: a long first attempt (a cold start takes about 50 seconds),
+    /// shorter follow-ups, short delays between. Timeouts, dropped connections
+    /// and 5xx answers are retried; any other answer is returned as it came.
+    /// Null means the server never answered.
+    /// </summary>
+    private async Task<HttpResponseMessage?> PostWithRetryAsync(
+        string url, object payload, IProgress<string>? progress, string what)
+    {
+        using var waiting = new CancellationTokenSource();
+        if (progress is not null)
+            _ = ReportWakingUpLaterAsync(progress, waiting.Token);
+
+        try
+        {
+            var stopwatch = Stopwatch.StartNew();
+            for (var attempt = 1; attempt <= LicenseWaitCopy.TotalAttempts; attempt++)
+            {
+                progress?.Report(LicenseWaitCopy.MessageFor(stopwatch.Elapsed.TotalSeconds));
+
+                using var cts = new CancellationTokenSource(
+                    TimeSpan.FromSeconds(LicenseWaitCopy.TimeoutForAttempt(attempt)));
+                try
+                {
+                    var response = await _http.PostAsJsonAsync(url, payload, cts.Token);
+                    if ((int)response.StatusCode < 500) return response;
+
+                    Log.Warn($"{what} got a server error (attempt {attempt}): "
+                             + $"HTTP {(int)response.StatusCode}; the server may be waking up");
+                    response.Dispose();
+                }
+                catch (Exception ex) when (ex is TaskCanceledException or OperationCanceledException or HttpRequestException)
+                {
+                    Log.Warn($"{what} failed (attempt {attempt}): {ex.Message}; the server may be waking up");
+                }
+
+                if (attempt < LicenseWaitCopy.TotalAttempts)
+                    await Task.Delay(TimeSpan.FromSeconds(LicenseWaitCopy.RetryDelaysSeconds[attempt - 1]));
+            }
+
+            return null;
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"{what} failed", ex);
+            return null;
+        }
+        finally
+        {
+            waiting.Cancel();
+        }
     }
 
     /// <summary>
@@ -416,10 +615,15 @@ public class LicenseService
     /// Roadmap 5.7 — the licence's "Your devices" list. Fetched on demand
     /// only (the Settings card calls this when it's expanded, or on its
     /// Refresh button) — never polled.
+    ///
+    /// <paramref name="licenseKey"/> is for the one case where there is no
+    /// stored key yet: activation was refused because every seat is taken, and
+    /// the list is of the licence whose key was just typed. The server lists
+    /// by key alone, so a PC holding no seat can still see and free one.
     /// </summary>
-    public async Task<DeviceListResult> ListDevicesAsync(AppSettings settings)
+    public async Task<DeviceListResult> ListDevicesAsync(AppSettings settings, string? licenseKey = null)
     {
-        var key = settings.LicenseKey;
+        var key = string.IsNullOrWhiteSpace(licenseKey) ? settings.LicenseKey : licenseKey.Trim();
         if (string.IsNullOrWhiteSpace(key))
             return new DeviceListResult(false, Array.Empty<DeviceInfo>(), 0, 0,
                 "No license key to look up.");
@@ -427,10 +631,13 @@ public class LicenseService
         var url = settings.LicenseServerUrl.TrimEnd('/') + "/devices";
         try
         {
+            // Both ids, so "this PC" is marked whichever one its seat is under.
+            var ids = DeviceIdentity.For(settings);
             using var response = await _http.PostAsJsonAsync(url, new
             {
                 licenseKey = key,
-                deviceId = DeviceIdentity.Id,
+                deviceId = ids.DeviceId,
+                nextDeviceId = ids.NextDeviceId,
             });
             var body = await response.Content.ReadFromJsonAsync<DevicesResponse>();
             if (body is null || !body.Ok)
@@ -466,9 +673,13 @@ public class LicenseService
     /// machine's own seat instead goes through <see cref="DeactivateAsync"/>,
     /// which already knows its own id.
     /// </summary>
-    public async Task<bool> ReleaseDeviceAsync(AppSettings settings, string deviceToken)
+    public async Task<bool> ReleaseDeviceAsync(
+        AppSettings settings, string deviceToken, string? licenseKey = null)
     {
-        var key = settings.LicenseKey;
+        // licenseKey: see ListDevicesAsync. This PC's own device id is left out
+        // of the request on purpose: the server releases by device id when one
+        // is sent, and the row being released is another device's.
+        var key = string.IsNullOrWhiteSpace(licenseKey) ? settings.LicenseKey : licenseKey.Trim();
         if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(deviceToken))
             return false;
 

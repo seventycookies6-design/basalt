@@ -37,7 +37,6 @@
     border-radius: 12px; padding: 16px 18px; margin: 0 0 36px;
   }
   .draft p { color: var(--color-text); margin: 0; font-size: 0.92rem; }
-  .back { display: inline-flex; align-items: center; margin-bottom: 28px; font-size: 0.9rem; text-decoration: none; color: var(--color-primary); }
 </style>
 </head>
 <body>
@@ -80,7 +79,7 @@
     ← Basalt</a>
 
   <h1>Terms, Privacy &amp; Refunds</h1>
-  <p class="updated">Version 1.1 (23 September 2026) · last updated 16 October 2026</p>
+  <p class="updated">Version 1.1 (23 September 2026) · last updated 19 November 2026</p>
 
   <div class="draft">
     <p><strong>These are drafts.</strong> They describe what Basalt actually does
@@ -205,9 +204,21 @@
     <li><strong>A device identifier and device name</strong>, sent when you
         activate or check a license, so a license can be limited to a number of
         computers and you can see and remove your own devices. The identifier is
-        a one-way hash of a Windows installation id, specific to Basalt. The
-        name is your computer's name and Windows user name, which may contain
-        your name. Nothing else about the computer is sent. The Android app,
+        a one-way hash, specific to Basalt, of a Windows installation id, your
+        computer's name and your Windows user name. Because that identifier
+        changes when the computer or the account is renamed, Basalt is moving
+        to a second device identifier that does not: a one-way hash, specific
+        to Basalt, of the same Windows installation id and your Windows
+        account's security identifier (SID). Until the license server has
+        confirmed the second device identifier, both are sent together; after
+        that only the second is. The installation id and the SID are sent only
+        inside those hashes. The
+        name is your computer's name and Windows user name, sent as they are,
+        and may contain your name. Nothing else about the computer is sent. When a computer is
+        activated, the license server gives it a seat token, a value that can
+        only free that computer's own seat. Basalt keeps it on your computer
+        and sends it back, with the device identifier, when you deactivate a
+        computer that was activated by email. The Android app,
         while in testing, sends a one-way hash of the phone's Android ID instead,
         specific to Basalt, and the phone's maker and model as its name.</li>
   </ul>
@@ -221,7 +232,8 @@
   <h3>What stays on your computer</h3>
   <p>Your block list, focus sessions, journal entries, momentum score, templates,
   schedules and preferences are stored locally and encrypted with Windows DPAPI
-  under your user account. <strong>None of it is uploaded.</strong> We do not know which
+  under your user account, with backup copies from the last seven days it was used and any
+  settings file Basalt could not read. <strong>None of it is uploaded.</strong> We do not know which
   applications or websites you block, when you work, or what you write in your journal.</p>
   <p>On Android these are kept in the app's private storage instead of DPAPI.
   If backup is turned on for your phone, Android may include them in your

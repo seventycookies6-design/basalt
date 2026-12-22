@@ -45,22 +45,52 @@ public class BlockedApp : INotifyPropertyChanged
     /// <summary>Where the icon came from, if known. Display only.</summary>
     public string? IconPath { get; set; }
 
-    /// <summary>Every process name this entry blocks.</summary>
-    [JsonIgnore]
-    public IEnumerable<string> AllProcessNames =>
-        new[] { ProcessName }.Concat(ExtraProcessNames)
-            .Where(n => !string.IsNullOrWhiteSpace(n))
-            .Select(n => n.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase);
+    private List<string> _folders = new();
+
+    /// <summary>
+    /// Folders this entry blocks by (overhaul item 25): any program whose
+    /// executable is inside one is this entry's, whatever its exe is called.
+    /// A game's install folder, or a launcher's games folders. Empty for an
+    /// ordinary app and absent from older settings files; never null.
+    /// On such an entry <see cref="ProcessName"/> is its key ("steam:730"),
+    /// which no process can be called, and it blocks no process by name.
+    /// </summary>
+    public List<string> Folders
+    {
+        get => _folders;
+        set => _folders = value ?? new List<string>();
+    }
+
+    /// <summary>
+    /// "steam" or "epic" when this entry is a launcher's whole library, so
+    /// its folders can follow the library as games and drives are added.
+    /// </summary>
+    public string? Library { get; set; }
 
     [JsonIgnore]
-    public string ProcessSummary => string.Join(", ", AllProcessNames.Select(n => n + ".exe"));
+    public bool IsFolderEntry => Folders.Any(f => !string.IsNullOrWhiteSpace(f));
+
+    /// <summary>Every process name this entry blocks. None for an entry that blocks by folder.</summary>
+    [JsonIgnore]
+    public IEnumerable<string> AllProcessNames =>
+        IsFolderEntry
+            ? Enumerable.Empty<string>()
+            : new[] { ProcessName }.Concat(ExtraProcessNames)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Select(n => n.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public string ProcessSummary => IsFolderEntry
+        ? "any program in " + Folders.First(f => !string.IsNullOrWhiteSpace(f))
+          + (Folders.Count > 1 ? $" and {Folders.Count - 1} more folder{(Folders.Count == 2 ? "" : "s")}" : "")
+        : string.Join(", ", AllProcessNames.Select(n => n + ".exe"));
 
     /// <summary>The suggestion catalog's category ("Chat", "Music" …) for
     /// this row's process, if it's a known app; null for a custom entry
     /// (UI-SPEC.md A3 category tag chip, graft from the raycast sketch).</summary>
     [JsonIgnore]
-    public string? Category => AppPicker.CategoryFor(ProcessName);
+    public string? Category => IsFolderEntry ? GameLibraries.PickerGroup : AppPicker.CategoryFor(ProcessName);
 
     [JsonIgnore]
     public bool HasCategory => !string.IsNullOrEmpty(Category);
@@ -95,6 +125,8 @@ public class BlockedApp : INotifyPropertyChanged
         Name = Name,
         ProcessName = ProcessName,
         ExtraProcessNames = new List<string>(ExtraProcessNames),
+        Folders = new List<string>(Folders),
+        Library = Library,
         IconPath = IconPath,
         IsEnabled = IsEnabled,
         AddedUtc = AddedUtc,
@@ -651,6 +683,20 @@ public class AppSettings
     public string? LastNotifiedUpdateVersion { get; set; }
 
     /// <summary>
+    /// Where the main window was when it was last closed or sent to the tray,
+    /// in device-independent pixels: its size and position when not
+    /// maximised. Null until it has been shown once. Checked against the
+    /// monitors of the day by <see cref="WindowPlacement"/> before it is used.
+    /// </summary>
+    public double? WindowLeft { get; set; }
+    public double? WindowTop { get; set; }
+    public double? WindowWidth { get; set; }
+    public double? WindowHeight { get; set; }
+
+    /// <summary>Whether the window was maximised then; it reopens maximised on the same monitor.</summary>
+    public bool WindowMaximized { get; set; }
+
+    /// <summary>
     /// Off by default (F4, roadmap 3.9). When on, Ctrl+Alt+F starts the last
     /// sprint from anywhere, registered with <c>RegisterHotKey</c> — no admin
     /// rights, no global keyboard hook. Turned back off automatically if the
@@ -664,6 +710,29 @@ public class AppSettings
     /// usually behind the distraction. Stored locally like everything else here.
     /// </summary>
     public bool ShowSoftOverlayEnabled { get; set; } = true;
+
+    /// <summary>
+    /// The small on-screen band (overhaul item 24): the warning before a
+    /// blocked app is closed, and the end of a sprint or a break, said in a
+    /// window of Basalt's own as well as in a Windows notification, which Do
+    /// Not Disturb can hide. On by default.
+    /// </summary>
+    public bool ShowNoticesOnScreen { get; set; } = true;
+
+    /// <summary>
+    /// The mini timer (overhaul item 23) opens by itself when the main window
+    /// is minimised or hidden to the tray while a sprint or a break runs. On
+    /// by default; off, it still opens from Today's button and the tray.
+    /// </summary>
+    public bool ShowMiniTimerWhenAway { get; set; } = true;
+
+    /// <summary>
+    /// Where the mini timer was dragged to: its top-left corner in screen
+    /// pixels. Null until it has been moved. Checked against the screens of
+    /// the day by <see cref="MiniTimerPlacement"/> every time it opens.
+    /// </summary>
+    public double? MiniTimerLeft { get; set; }
+    public double? MiniTimerTop { get; set; }
 
     /// <summary>
     /// Which colour theme the app draws in (F21, DESIGN_SYSTEM.md §12).
@@ -719,6 +788,21 @@ public class AppSettings
     public string LicenseEmail { get; set; } = "";
 
     /// <summary>
+    /// Issued by the license server when this PC is activated: it releases
+    /// exactly this PC's seat and nothing else. Activation by email is never
+    /// told the license key, so this is what Deactivate uses then. It is not
+    /// the key and cannot be turned into one (LicenseService.ReleaseOwnSeatAsync).
+    /// </summary>
+    public string LicenseSeatToken { get; set; } = "";
+
+    /// <summary>
+    /// The stable device id the license server has confirmed it knows this PC
+    /// by (DeviceIdRules). Empty until then: the PC keeps presenting its
+    /// original id, with the stable one alongside, so its seat moves over.
+    /// </summary>
+    public string LicenseDeviceId { get; set; } = "";
+
+    /// <summary>
     /// True once a licence has been activated: Basalt was bought. The name
     /// predates the one-time purchase (it meant "Pro subscriber") and is kept so
     /// existing settings files still load.
@@ -727,14 +811,57 @@ public class AppSettings
 
     /// <summary>When the free trial began: the first launch of a build that has one.</summary>
     public DateTime? TrialStartedUtc { get; set; }
-    /// <summary>
-    /// Where licence validation goes. Points at the deployed service so a
-    /// shipped build works without configuration; override it in Settings, or
-    /// with --server= on the command line, to test against a local server.
-    /// </summary>
-    public string LicenseServerUrl { get; set; } = "https://flowshield-license-server.onrender.com";
+    private string? _licenseServerOverride;
+    private string? _websiteOverride;
 
-    public string WebsiteUrl { get; set; } = "https://seventycookies6-design.github.io/flowshield";
+    /// <summary>
+    /// Where license validation goes: this build's server
+    /// (<see cref="AppAddresses.LicenseServer"/>) unless an override is stored.
+    /// Setting it to nothing, to this build's address or to an earlier
+    /// build's default clears the override. Not saved itself; see
+    /// <see cref="LicenseServerOverride"/>.
+    /// </summary>
+    [JsonIgnore]
+    public string LicenseServerUrl
+    {
+        get => AppAddresses.Effective(_licenseServerOverride, AppAddresses.LicenseServer);
+        set => LicenseServerOverride = value;
+    }
+
+    /// <summary>
+    /// What settings.json holds under "LicenseServerUrl": only an address
+    /// someone chose (the --dev field in Settings, or --server=), and nothing
+    /// at all otherwise. The address used to be saved with its default, which
+    /// froze that default into every copy that had run; a file from such a
+    /// copy reads here as no override.
+    /// </summary>
+    [JsonPropertyName("LicenseServerUrl")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LicenseServerOverride
+    {
+        get => _licenseServerOverride;
+        set => _licenseServerOverride = AppAddresses.AsOverride(
+            value, AppAddresses.LicenseServer, AppAddresses.EarlierLicenseServers);
+    }
+
+    /// <summary>The website in force: Buy, Terms, privacy and help open under it. As <see cref="LicenseServerUrl"/>.</summary>
+    [JsonIgnore]
+    public string WebsiteUrl
+    {
+        get => AppAddresses.Effective(_websiteOverride, AppAddresses.Website);
+        set => WebsiteOverride = value;
+    }
+
+    /// <summary>What settings.json holds under "WebsiteUrl": an override (--website=) or nothing.</summary>
+    [JsonPropertyName("WebsiteUrl")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WebsiteOverride
+    {
+        get => _websiteOverride;
+        set => _websiteOverride = AppAddresses.AsOverride(
+            value, AppAddresses.Website, AppAddresses.EarlierWebsites);
+    }
+
     public DateTime? LicenseCheckedUtc { get; set; }
     public string LicenseStatus { get; set; } = "";
 
@@ -742,6 +869,27 @@ public class AppSettings
     public int DeviceCount { get; set; }
 
     public int DeviceLimit { get; set; }
+
+    /// <summary>
+    /// Takes over the license <paramref name="current"/> holds, for a backup
+    /// about to replace it: a copy from before the purchase must not undo it,
+    /// nor one from before a refund bring it back. With no license to carry,
+    /// the backup keeps its own, which may be the only copy left.
+    /// </summary>
+    public void CarryLicenseFrom(AppSettings current)
+    {
+        if (!current.IsPro && string.IsNullOrWhiteSpace(current.LicenseKey)) return;
+
+        LicenseKey = current.LicenseKey;
+        LicenseEmail = current.LicenseEmail;
+        LicenseSeatToken = current.LicenseSeatToken;
+        LicenseDeviceId = current.LicenseDeviceId;
+        IsPro = current.IsPro;
+        LicenseCheckedUtc = current.LicenseCheckedUtc;
+        LicenseStatus = current.LicenseStatus;
+        DeviceCount = current.DeviceCount;
+        DeviceLimit = current.DeviceLimit;
+    }
 
     // ---- sessions & momentum -------------------------------------------
     public int DefaultSprintMinutes { get; set; } = 25;
@@ -889,6 +1037,14 @@ public class AppSettings
     public bool HasAccessAt(DateTime nowUtc) => IsPro || IsTrialActiveAt(nowUtc);
 
     /// <summary>Deep-copy used by the settings service to snapshot before writes.</summary>
+    /// <summary>
+    /// A settings recovery the customer has not acknowledged yet: set at
+    /// startup when the settings file could not be read, cleared by OK on
+    /// Today's notice. Kept in the file so a launch straight to the tray
+    /// cannot swallow it.
+    /// </summary>
+    public SettingsLoadReport? RecoveryNotice { get; set; }
+
     public AppSettings Clone()
     {
         var json = System.Text.Json.JsonSerializer.Serialize(this);

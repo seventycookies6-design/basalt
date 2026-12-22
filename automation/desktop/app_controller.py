@@ -36,16 +36,42 @@ from core.settings_guard import clear_trial_record, launch_app_process
 # A running sprint puts the countdown in the title ("Basalt — 14:32", F19),
 # so windows are matched on the prefix rather than the exact title.
 WINDOW_TITLE_RE = rf"^{APP_WINDOW_TITLE}( .*)?$"
+# The main window's AutomationId (MainWindow.xaml). Other top-level windows of
+# the app, such as the notice band and the mini timer, have their own.
+MAIN_WINDOW_ID = "FlowShieldMainWindow"
 
 TAB_IDS = {
     "today": "Tab_Today",
+    "plans": "Tab_Plans",
     "history": "Tab_History",
-    "blocked apps": "Tab_BlockedApps",
-    "blockedapps": "Tab_BlockedApps",
-    # F6 renamed Sleep Blocking to Schedule; the tab kept its AutomationId.
-    "schedule": "Tab_SleepBlocking",
     "settings": "Tab_Settings",
+    # Plans (#433) replaced Blocked Apps and Schedule. Their names still work:
+    # each opens Plans, and navigate_to_tab opens the matching editor there.
+    "blocked apps": "Tab_Plans",
+    "blockedapps": "Tab_Plans",
+    "schedule": "Tab_Plans",
 }
+
+# The title each name lands on, where it isn't the name itself.
+TAB_TITLES = {"blocked apps": "Plans", "blockedapps": "Plans", "schedule": "Plans"}
+
+# Plans' editors (#433). Their controls are collapsed, so out of the UIA tree,
+# until Edit opens them; element() opens the right one first, as it opens the
+# setup panel for its pickers, so `set_text("NewAppNameInput", ...)` means what
+# it meant on Blocked Apps.
+BLOCKLIST_EDITOR_IDS = {
+    "ProfileNameInput", "RenameProfileButton", "DuplicateProfileButton", "DeleteProfileButton",
+    "ConfirmDeleteProfileButton", "CancelDeleteProfileButton", "DeleteProfileConfirmText",
+    "ProfileHint", "BlockedAppsStatusText", "BlockedAppsEmptyText", "BlockedAppsList",
+    "NewAppNameInput", "AddAppButton", "NewSiteInput", "AddSiteButton", "SitesHint",
+    "RefreshProcessesButton", "AppSearchInput", "AppSearchNotice", "AppPickerList",
+    "BlocklistDoneButton",
+}
+BLOCKLIST_EDITOR_PREFIXES = ("RemoveApp_", "AppEnabledSwitch_", "RemoveSite_", "Pick_")
+SLEEP_EDITOR_IDS = {"SleepStartInput", "SleepEndInput", "SaveSleepWindowButton",
+                    "SleepStatusText", "SleepGetProButton", "SleepEditorDoneButton"}
+# Restore built-in templates sits in the Templates section's ⋯ menu.
+TEMPLATES_MENU_IDS = {"RestoreTemplatesButton"}
 
 
 class DesktopControllerError(RuntimeError):
@@ -69,16 +95,26 @@ def _uia():
     return _IUIA, _UIA_DLL
 
 
-# Today's pickers that fold behind "Change" (#147). Exact ids and prefixes, so
-# a lookalike such as the Schedule page's TemplateShield_Soft is left alone.
+# Today's pickers in the setup panel that "Set up" opens (#147, moved into
+# the panel in #431). Exact ids and prefixes, so a lookalike such as the
+# Schedule page's TemplateShield_Soft is left alone. The shield level stays on
+# Today next to Start, so Shield_ is not one of them.
 SPRINT_OPTIONS_TOGGLE = "SprintOptionsToggle"
-SPRINT_OPTION_PREFIXES = ("SprintLength_", "Shield_", "Cycle_", "TodayProfile_")
-SPRINT_OPTION_IDS = {"CustomMinutesInput", "CustomMinutesError",
-                     "ShieldDescriptionText", "ShieldBestForText", "CycleDescriptionText"}
+SETUP_PANEL_DONE = "SetupPanelDone"
+SPRINT_OPTION_PREFIXES = ("SprintLength_", "Cycle_", "TodayProfile_")
+SPRINT_OPTION_IDS = {"CustomMinutesInput", "CustomMinutesError", "CycleDescriptionText",
+                     "TodayBlocklistDropdown"}
+
+# What may be read with the panel open without closing it: Set up itself, and
+# what the panel changes on Today beneath it ("the ring and summary update as
+# you choose"). The panel's own SetupPanel* controls neither open nor close
+# it, so a test can ask whether it is open.
+PANEL_LEAVES_OPEN = {SPRINT_OPTIONS_TOGGLE, "SprintOptionsSummary", "SprintTimerText",
+                     "RingEndsText", "TodayProfileCaption", "ToastText", "PageTitle"}
 
 
 def is_sprint_option(auto_id: str) -> bool:
-    """Whether an AutomationId is one of Today's folded sprint pickers."""
+    """Whether an AutomationId is one of the setup panel's controls."""
     return auto_id in SPRINT_OPTION_IDS or auto_id.startswith(SPRINT_OPTION_PREFIXES)
 
 
@@ -232,7 +268,12 @@ class DesktopController:
                     self.app = Application(backend="uia").connect(
                         title_re=WINDOW_TITLE_RE, timeout=2
                     )
-                window = self.app.window(title_re=WINDOW_TITLE_RE, top_level_only=True)
+                # By id as well as title: the on-screen notice band and the
+                # mini timer are top-level windows of the same process whose
+                # accessible names also begin "Basalt", and a spec that matches
+                # two windows fails every later lookup while one is showing.
+                window = self.app.window(title_re=WINDOW_TITLE_RE, auto_id=MAIN_WINDOW_ID,
+                                         top_level_only=True)
                 window.wait("exists visible ready", timeout=5)
                 self.window = window
                 self._say(f"connected to window (hwnd {window.handle}, pid {self.pid})")
@@ -252,7 +293,7 @@ class DesktopController:
             return False
         try:
             for window in Desktop(backend="uia").windows(
-                title_re=WINDOW_TITLE_RE, visible_only=True
+                title_re=WINDOW_TITLE_RE, auto_id=MAIN_WINDOW_ID, visible_only=True
             ):
                 try:
                     if window.process_id() == self.pid:
@@ -352,7 +393,8 @@ class DesktopController:
 
     # ------------------------------------------------------- element access
 
-    def element(self, auto_id: str, control_type: str | None = None, timeout: float | None = None):
+    def element(self, auto_id: str, control_type: str | None = None, timeout: float | None = None,
+                open_editors: bool = True):
         """
         Resolve a control by AutomationId.
 
@@ -371,6 +413,18 @@ class DesktopController:
         _, uia = _uia()
         if is_sprint_option(auto_id):
             self._open_sprint_options(uia)
+        elif auto_id not in PANEL_LEAVES_OPEN and not auto_id.startswith("SetupPanel"):
+            self._close_sprint_options(uia)
+        if open_editors:
+            self._show_section(uia, auto_id)
+        if not open_editors:
+            pass
+        elif auto_id in BLOCKLIST_EDITOR_IDS or auto_id.startswith(BLOCKLIST_EDITOR_PREFIXES):
+            self._open_plans_editor(uia, "ProfileNameInput", self._active_blocklist_edit_id())
+        elif auto_id in SLEEP_EDITOR_IDS:
+            self._open_plans_editor(uia, "SleepStartInput", "EditSleepBlockingButton")
+        elif auto_id in TEMPLATES_MENU_IDS:
+            return self._menu_item(uia, auto_id, "TemplatesMoreButton", timeout)
         condition = _automation_id_condition(auto_id)
 
         deadline = time.time() + timeout
@@ -393,17 +447,129 @@ class DesktopController:
                 )
             time.sleep(0.15)
 
+    def _show_section(self, uia, auto_id: str) -> None:
+        """Reveal a control in a collapsed Today row or an inactive Plans tab."""
+        section = None
+        if auto_id.startswith("Shield_"):
+            section = "ShieldPicker"
+        elif auto_id == "IntentionInput":
+            section = "IntentionToggle"
+        elif auto_id in {"MomentumValue", "MomentumRulesLink", "StreakText", "TodayFactsText",
+                         "DailyGoalProgressText", "DailyGoalBar", "DailyGoalNote", "MomentumTrendRange",
+                         "MomentumTrendPeak"}:
+            section = "TodayProgressToggle"
+        elif auto_id in BLOCKLIST_EDITOR_IDS or auto_id.startswith(
+                BLOCKLIST_EDITOR_PREFIXES + ("EditBlocklist_", "Profile_", "NewProfile", "AddAppTo_")):
+            section = "PlansBlocklistsTab"
+        elif auto_id in SLEEP_EDITOR_IDS or auto_id.startswith(
+                ("Schedule", "AddSchedule", "EditSchedule", "SleepBlock", "SleepWindow", "EditSleep")):
+            section = "PlansSchedulesTab"
+        elif auto_id in TEMPLATES_MENU_IDS or auto_id.startswith(
+                ("NewTemplate", "EditTemplate_", "TemplatesMore", "PlansTemplateStart_", "TemplateRow_", "TemplateDetail_")):
+            section = "PlansPresetsTab"
+        if section is None:
+            return
+        root = self.window.element_info.element
+        if root.FindFirst(uia.TreeScope_Descendants, _automation_id_condition(auto_id)):
+            return
+        found = root.FindFirst(uia.TreeScope_Descendants, _automation_id_condition(section))
+        if found and found.CurrentIsEnabled:
+            button = UIAWrapper(UIAElementInfo(found))
+            if section.startswith("Plans"):
+                button.iface_selection_item.Select()
+            elif not button.iface_toggle.CurrentToggleState:
+                button.iface_toggle.Toggle()
+
+    @staticmethod
+    def _active_blocklist_edit_id() -> str:
+        """Edit on the row of the blocklist in use, which is the one an edit lands on."""
+        try:
+            from core import state_verifier
+            settings = state_verifier.read_settings()
+            active = next((p for p in settings.get("Profiles", [])
+                           if p.get("Id") == settings.get("ActiveProfileId")), None)
+            name = (active or (settings.get("Profiles") or [{}])[0]).get("Name") or "Default"
+        except Exception:                           # no settings yet: the first profile
+            name = "Default"
+        return f"EditBlocklist_{name}"
+
+    def _open_plans_editor(self, uia, marker_id: str, edit_id: str) -> None:
+        """
+        Open one of Plans' editors before looking for its controls (#433).
+
+        `marker_id` is a control that exists only while the editor is open, so
+        an open editor is left alone. When Plans isn't showing, or Edit is
+        disabled (a Sealed sprint holds the blocklist), it does nothing and the
+        lookup answers as it would have.
+        """
+        try:
+            root = self.window.element_info.element
+            if root.FindFirst(uia.TreeScope_Descendants, _automation_id_condition(marker_id)):
+                return
+            found = root.FindFirst(uia.TreeScope_Descendants, _automation_id_condition(edit_id))
+            if not found:
+                return
+            edit = UIAWrapper(UIAElementInfo(found))
+            if not edit.is_enabled():
+                return
+            edit.invoke()
+            time.sleep(0.45)
+        except Exception as exc:                    # COM hiccup; the lookup still runs
+            self._say(f"could not open the editor for '{marker_id}' (continuing): {exc}")
+
+    def _menu_item(self, uia, auto_id: str, button_id: str, timeout: float):
+        """
+        An item in a ⋯ menu (#433). A WPF context menu is a popup window of its
+        own, so its items are not under the main window in the UIA tree: open
+        the menu, then look in the app's top-level windows.
+        """
+        import ctypes
+        from ctypes import wintypes
+
+        condition = _automation_id_condition(auto_id)
+        pid = wintypes.DWORD()
+        ctypes.windll.user32.GetWindowThreadProcessId(self.window.handle, ctypes.byref(pid))
+        iuia, _ = _uia()
+        same_process = iuia.CreatePropertyCondition(uia.UIA_ProcessIdPropertyId, pid.value)
+
+        def find():
+            windows = iuia.GetRootElement().FindAll(uia.TreeScope_Children, same_process)
+            for i in range(windows.Length):
+                found = windows.GetElement(i).FindFirst(uia.TreeScope_Descendants, condition)
+                if found:
+                    return UIAWrapper(UIAElementInfo(found))
+            return None
+
+        item = find()
+        if item is None:
+            button = self.window.element_info.element.FindFirst(
+                uia.TreeScope_Descendants, _automation_id_condition(button_id))
+            if button:
+                UIAWrapper(UIAElementInfo(button)).invoke()
+                time.sleep(0.4)
+        deadline = time.time() + timeout
+        while item is None:
+            item = find()
+            if item is not None:
+                break
+            if time.time() >= deadline:
+                raise DesktopControllerError(
+                    f"no menu item with AutomationId '{auto_id}' appeared within {timeout}s")
+            time.sleep(0.15)
+        return item
+
     def _open_sprint_options(self, uia) -> None:
         """
-        Unfold Today's sprint options before looking for one of the pickers.
+        Open the setup panel before looking for one of its controls.
 
-        Since the Today declutter (#147) the length, shield, blocklist and
-        cycle pickers sit behind "Change", and a collapsed control is not in
+        Since #431 the length, cycle and blocklist pickers are in the setup
+        panel that Today's "Set up" opens, and a collapsed control is not in
         the UIA tree at all. Opening it here keeps every existing test's
-        `choose("Shield_Firm")` meaning what it always did. The toggle's name
-        says which way it goes, so this never folds an open panel shut, and
-        when the toggle is absent (a sprint is running, or another page is
-        showing) it does nothing and the lookup answers as before.
+        `click("SprintLength_15")` meaning what it always did. The button's
+        name says which way it goes ("Set up this sprint" while closed), so
+        this never closes an open panel, and when the button is absent (a
+        sprint is running, or another page is showing) it does nothing and the
+        lookup answers as before.
         """
         try:
             found = self.window.element_info.element.FindFirst(
@@ -412,15 +578,35 @@ class DesktopController:
             if not found:
                 return
             toggle = UIAWrapper(UIAElementInfo(found))
-            if toggle.window_text().startswith("Change"):
+            if toggle.window_text().startswith("Set up"):
                 toggle.invoke()
                 time.sleep(0.35)
         except Exception as exc:                    # COM hiccup; the lookup still runs
-            self._say(f"could not open the sprint options (continuing): {exc}")
+            self._say(f"could not open the setup panel (continuing): {exc}")
 
-    def exists(self, auto_id: str, timeout: float = 1.5) -> bool:
+    def _close_sprint_options(self, uia) -> None:
+        """
+        Close the setup panel before reaching anything else.
+
+        The panel light-dismisses: a transparent layer over the page catches a
+        click outside it, so a real click on Today's Start or shield level
+        would close the panel instead of pressing the control. Done closes it
+        first. When the panel isn't open this costs one lookup.
+        """
         try:
-            self.element(auto_id, timeout=timeout)
+            found = self.window.element_info.element.FindFirst(
+                uia.TreeScope_Descendants, _automation_id_condition(SETUP_PANEL_DONE)
+            )
+            if not found:
+                return
+            UIAWrapper(UIAElementInfo(found)).invoke()
+            time.sleep(0.35)
+        except Exception as exc:                    # COM hiccup; the lookup still runs
+            self._say(f"could not close the setup panel (continuing): {exc}")
+
+    def exists(self, auto_id: str, timeout: float = 1.5, open_editors: bool = True) -> bool:
+        try:
+            self.element(auto_id, timeout=timeout, open_editors=open_editors)
             return True
         except Exception:
             return False
@@ -779,7 +965,7 @@ class DesktopController:
                 f"unknown tab '{tab_name}' (known: {sorted(set(TAB_IDS))})"
             )
 
-        expected = tab_name.strip()
+        expected = TAB_TITLES.get(key, tab_name.strip())
         title = ""
 
         for attempt in range(1, attempts + 1):
@@ -803,6 +989,18 @@ class DesktopController:
             f"could not navigate to '{expected}' after {attempts} attempts "
             f"(page title is '{title}')"
         )
+
+    def open_blocklist_editor(self) -> None:
+        """Edit on the blocklist in use, on Plans (#433). Does nothing if it is open or Edit is disabled."""
+        _, uia = _uia()
+        self._show_section(uia, "ProfileNameInput")
+        self._open_plans_editor(uia, "ProfileNameInput", self._active_blocklist_edit_id())
+
+    def open_sleep_editor(self) -> None:
+        """Edit on Plans' sleep-blocking row (#433)."""
+        _, uia = _uia()
+        self._show_section(uia, "SleepStartInput")
+        self._open_plans_editor(uia, "SleepStartInput", "EditSleepBlockingButton")
 
     def current_page_title(self) -> str:
         return self.text_of("PageTitle")
@@ -931,18 +1129,45 @@ class DesktopController:
         time.sleep(0.4)
 
     def select_profile_on_today(self, name: str) -> None:
-        """The same switch, from Today's chips before a sprint starts."""
-        self.click(f"TodayProfile_{name}")
+        """
+        The same switch, from the setup panel's blocklist dropdown (#431). The
+        dropdown's rows exist in the UIA tree once it has been opened.
+        """
+        dropdown = self.element("TodayBlocklistDropdown")
+        try:
+            dropdown.expand()
+        except Exception:
+            dropdown.click_input()
+        time.sleep(0.4)
+        item = self.element(f"TodayProfile_{name}")
+        try:
+            item.iface_selection_item.Select()
+        except Exception:
+            item.click_input()
+        try:
+            dropdown.collapse()
+        except Exception:
+            pass
         time.sleep(0.4)
 
     def new_profile(self, name: str) -> None:
         """
-        Add a profile that starts as a copy of the list on screen, which is what
-        New profile does — a profile is a named blocklist, not an empty page.
+        Add a blocklist that starts as a copy of the one open, under this name:
+        Duplicate, then Rename. New blocklist itself starts an empty one since
+        overhaul item 29; the suite's profile tests want "this list with a few
+        apps changed", which is what Duplicate is for.
         """
-        self.set_text("ProfileNameInput", name)
-        self.click("NewProfileButton")
+        self.click("DuplicateProfileButton")
         time.sleep(0.5)
+        self.rename_profile(name)
+
+    def use_open_blocklist(self) -> None:
+        """
+        Use for sprints, in the open blocklist. Opening or creating a blocklist
+        no longer puts it in use (overhaul item 16); this or its row's radio does.
+        """
+        self.click("UseEditedBlocklistButton")
+        time.sleep(0.4)
 
     def rename_profile(self, name: str) -> None:
         self.set_text("ProfileNameInput", name)
@@ -1004,7 +1229,8 @@ class DesktopController:
         """
         deadline = time.time() + timeout
         while time.time() < deadline:
-            if not self.exists(auto_id, timeout=0.2):
+            # Never reopen one of Plans' editors to check that it closed.
+            if not self.exists(auto_id, timeout=0.2, open_editors=False):
                 return
         raise DesktopControllerError(f"'{auto_id}' was still on the page after {timeout}s")
 
@@ -1137,11 +1363,28 @@ class DesktopController:
         while time.time() < deadline and "cancel" in self.end_button_label().lower():
             time.sleep(0.4)
 
-    def stop_sprint(self, *, phrase: str = "end my sprint") -> None:
+    def end_phrase(self, timeout: float = 3.0) -> str:
+        """
+        The sentence Sealed's end panel is asking for. It is generated when the
+        panel opens (overhaul item 22), so it has to be read each time; it used
+        to be the fixed "end my sprint".
+        """
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            sentence = self.text_of("EndPhraseText", timeout=0.5)
+            if sentence:
+                return sentence
+            time.sleep(0.2)
+        raise DesktopControllerError("Sealed's end panel showed no sentence to type (EndPhraseText)")
+
+    def stop_sprint(self, *, phrase: str | None = None) -> None:
         """
         End a running sprint early, going through whatever its shield requires
         (F2): wait out the grace period so it is recorded, then confirm Firm's
-        countdown or type Sealed's phrase.
+        countdown or type Sealed's sentence. ``phrase`` overrides what is typed,
+        for a test that wants the wrong words; by default it is the sentence the
+        panel shows. The text is set or typed, never pasted: the box refuses
+        paste.
         """
         self.wait_out_grace_period()
         self.click("StopSprintButton")
@@ -1149,7 +1392,7 @@ class DesktopController:
         if not self.exists("KeepGoingButton", timeout=1.5):
             return                                            # Soft ended straight away
         if self.exists("EndPhraseInput", timeout=0.8):
-            self.set_text("EndPhraseInput", phrase)
+            self.set_text("EndPhraseInput", phrase if phrase is not None else self.end_phrase())
         deadline = time.time() + 15
         while time.time() < deadline and not self.is_control_enabled("EndAnywayButton"):
             time.sleep(0.4)
@@ -1159,7 +1402,18 @@ class DesktopController:
         return self.text_of("SprintTimerText")
 
     def session_state(self) -> str:
-        return self.text_of("SessionStateText")
+        """
+        The line under the ring, or "" at rest: Today hides it while nothing is
+        blocked. Looks for either until one is there, because a scheduled sprint
+        can start between the two looks. Neither in time is still an error.
+        """
+        deadline = time.time() + UI_ACTION_TIMEOUT
+        while time.time() < deadline:
+            if self.exists("SessionStateText", timeout=0.3):
+                return self.text_of("SessionStateText")
+            if self.exists("StartSprintButton", timeout=0.3):
+                return ""
+        raise DesktopControllerError("Today shows neither its status line nor Start")
 
     def select_shield(self, level: str) -> None:
         self.click(f"Shield_{level.capitalize()}")

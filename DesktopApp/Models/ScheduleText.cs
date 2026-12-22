@@ -36,22 +36,19 @@ public static class ScheduleText
         return string.Join(", ", ordered.Select(Short));
     }
 
-    /// <summary>"17:00". 24-hour, like the sleep window.</summary>
-    public static string Time(int minuteOfDay)
-    {
-        var m = Math.Clamp(minuteOfDay, 0, 24 * 60 - 1);
-        return string.Create(CultureInfo.InvariantCulture, $"{m / 60:00}:{m % 60:00}");
-    }
+    /// <summary>"17:00" or "5:00 PM": a schedule's start, as the PC writes a time (overhaul item 20).</summary>
+    public static string Time(int minuteOfDay, CultureInfo? culture = null) =>
+        TimeText.Time(minuteOfDay, culture);
 
     /// <summary>
-    /// "Next: tonight 17:00 (middle dot) Homework evening". "Tonight" from 17:00,
+    /// "Next: tonight 17:00, Homework evening". "Tonight" from 17:00,
     /// "today" before it, then "tomorrow", then the day's short name, and
     /// "next Mon" once a week or more away, when "Mon" alone would read as today.
     /// A start already behind now (a clock set back) reads as today too.
     /// </summary>
-    public static string NextUp(string templateName, DateTime startLocal, DateTime nowLocal)
+    public static string NextUp(string templateName, DateTime startLocal, DateTime nowLocal, CultureInfo? culture = null)
     {
-        var time = Time((int)startLocal.TimeOfDay.TotalMinutes);
+        var time = Time((int)startLocal.TimeOfDay.TotalMinutes, culture);
         var days = (startLocal.Date - nowLocal.Date).Days;
         var when = days switch
         {
@@ -60,6 +57,7 @@ public static class ScheduleText
             >= 7 => $"next {Short(startLocal.DayOfWeek)}",
             _ => Short(startLocal.DayOfWeek),
         };
-        return $"Next: {when} {time} \u00B7 {templateName}";
+        // A comma, not a middle dot (design/redesign-2026-11/README.md, #433).
+        return $"Next: {when} {time}, {templateName}";
     }
 }

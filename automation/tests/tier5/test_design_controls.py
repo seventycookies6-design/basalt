@@ -11,7 +11,10 @@ class TestNavigationUsesIconsNotUnicodeGlyphs:
     """
     Design system §5. The navigation used Unicode glyphs (U+25F7, U+2298,
     U+263E, U+2699), which render differently across Windows versions and did
-    not match each other. They are now Lucide geometry in Styles/Icons.xaml.
+    not match each other. They were Lucide geometry from #151, and since #430
+    they are Segoe Fluent Icons glyphs named in Styles/Icons.xaml, drawn in
+    that font (with Segoe MDL2 Assets on Windows 10) rather than whatever
+    font a view happens to use.
 
     A font-dependent glyph reintroduced in a view would look fine on the
     machine that added it and wrong on a customer's, so it is caught here
@@ -37,144 +40,125 @@ class TestNavigationUsesIconsNotUnicodeGlyphs:
                     if ch in line:
                         offenders.append(f"{name}:{n} contains U+{ord(ch):04X}")
         assert not offenders, (
-            "use a Path with the Icon style and a geometry from Icons.xaml:\n  "
+            "use a TextBlock with the Icon style and a glyph from Icons.xaml:\n  "
             + "\n  ".join(offenders))
 
 
-    # The rail's icons, by key. Each is drawn in a 20 x 20 box with
-    # Stretch=Uniform, so a geometry whose bounds aren't square is drawn
-    # narrower than its neighbours, and one covering less of the grid is
-    # drawn heavier.
+    # The rail's icons, by key.
     NAV_ICONS = ("IconToday", "IconHistory", "IconBlocked", "IconSleep", "IconSettings")
+    ICONS = Path(DESKTOP_DIR) / "Styles" / "Icons.xaml"
 
-    @staticmethod
-    def _bounds(path_data: str) -> tuple[float, float, float, float]:
-        """Exact-enough bounds of absolute M/L/A/Z path data: arcs are
-        sampled along their real centre, not taken from their end points,
-        because a gear's or a circle's extremes sit mid-arc."""
-        import math
-        tokens = re.findall(r"[MLAZ]|-?[\d.]+", path_data)
-        xs, ys = [], []
-        x = y = 0.0
-        i = 0
-        while i < len(tokens):
-            cmd = tokens[i]
-            i += 1
-            if cmd in ("M", "L"):
-                x, y = float(tokens[i]), float(tokens[i + 1])
-                i += 2
-                xs.append(x); ys.append(y)
-            elif cmd == "A":
-                rx, _ry, _rot, large, sweep, x2, y2 = (float(t) for t in tokens[i:i + 7])
-                i += 7
-                # SVG endpoint-to-centre conversion, for a circular arc.
-                dx, dy = (x - x2) / 2, (y - y2) / 2
-                d2 = dx * dx + dy * dy
-                rx = max(rx, math.sqrt(d2))
-                k = math.sqrt(max(0.0, (rx * rx - d2) / d2)) if d2 else 0.0
-                if int(large) == int(sweep):
-                    k = -k
-                cx, cy = (x + x2) / 2 + k * dy, (y + y2) / 2 - k * dx
-                a1 = math.atan2(y - cy, x - cx)
-                a2 = math.atan2(y2 - cy, x2 - cx)
-                span = a2 - a1
-                if sweep and span < 0:
-                    span += 2 * math.pi
-                elif not sweep and span > 0:
-                    span -= 2 * math.pi
-                for s in range(65):
-                    a = a1 + span * s / 64
-                    xs.append(cx + rx * math.cos(a)); ys.append(cy + rx * math.sin(a))
-                x, y = x2, y2
-        return min(xs), min(ys), max(xs), max(ys)
-
-    def test_nav_icons_are_evenly_proportioned(self):
-        """#406: the gear covered 15 x 19 of the grid (its top and bottom
-        teeth reached further from the centre than its side ones), so the
-        rail drew it tall and narrow beside four round icons."""
-        icons = (Path(DESKTOP_DIR) / "Styles" / "Icons.xaml").read_text(encoding="utf-8")
-        problems = []
+    def test_nav_icons_are_glyphs_from_the_windows_icon_font(self):
+        """#430 (DESIGN_SYSTEM.md Part A, Type and icons): app icons are Segoe
+        Fluent Icons, with Segoe MDL2 Assets as the Windows 10 fallback. Each
+        is one private-use code point, which only means something in that
+        font, so the Icon style must name both families. (Before #430 these
+        were Lucide geometries, measured for even bounds; a font's glyphs are
+        drawn on one grid by design, so the bounds check went with them.)"""
+        icons = self.ICONS.read_text(encoding="utf-8")
+        family = re.search(r'<FontFamily x:Key="IconFont">([^<]+)</FontFamily>', icons)
+        assert family and family.group(1) == "Segoe Fluent Icons, Segoe MDL2 Assets", (
+            "the icon font must be Segoe Fluent Icons, falling back to Segoe MDL2 Assets")
+        style = icons.split('<Style x:Key="Icon" TargetType="TextBlock">', 1)
+        assert len(style) == 2, "the Icon style must be a TextBlock style"
+        assert '{StaticResource IconFont}' in style[1].split("</Style>", 1)[0]
         for key in self.NAV_ICONS:
-            data = re.search(rf'x:Key="{key}">([^<]+)<', icons).group(1)
-            left, top, right, bottom = self._bounds(data)
-            width, height = right - left, bottom - top
-            if abs(width - height) > 0.25:
-                problems.append(f"{key} covers {width:.2f} x {height:.2f}: not square")
-            if not 17.5 <= max(width, height) <= 18.5:
-                problems.append(f"{key} covers {max(width, height):.2f} of the grid, not 18")
-        assert not problems, "\n  ".join(["nav icons drawn at uneven sizes:"] + problems)
+            glyph = re.search(rf'<sys:String x:Key="{key}">&#x([0-9A-Fa-f]{{4}});</sys:String>', icons)
+            assert glyph, f"{key} must be one Segoe Fluent Icons code point"
+            assert 0xE000 <= int(glyph.group(1), 16) <= 0xF8FF, f"{key} is not a private-use glyph"
 
-    def test_the_lucide_notice_is_kept(self):
-        notice = Path(DESKTOP_DIR) / "Assets" / "Icons" / "LICENSE"
-        assert notice.exists(), "Lucide is ISC-licensed; keep its notice with the icons"
-        text = notice.read_text(encoding="utf-8")
-        assert "ISC License" in text and "Lucide" in text
+    def test_nav_icons_sit_in_a_square_box(self):
+        """Each glyph is centred in a box as wide as it is tall, so the rail's
+        icons line up whatever their shapes."""
+        icons = self.ICONS.read_text(encoding="utf-8")
+        for key in ("Icon", "IconSmall"):
+            style = icons.split(f'<Style x:Key="{key}" ', 1)[1].split("</Style>", 1)[0]
+            width = re.search(r'Property="Width" Value="([\d.]+)"', style).group(1)
+            height = re.search(r'Property="Height" Value="([\d.]+)"', style).group(1)
+            size = re.search(r'Property="FontSize" Value="([\d.]+)"', style).group(1)
+            assert width == height == size, f"{key}: {width} x {height} for a {size} px glyph"
 
-class TestInterTypeScale:
+    def test_no_icon_is_bundled(self):
+        """The icons are part of Windows, so the app ships no icon geometry or
+        icon licence of its own (the Lucide notice went with Lucide)."""
+        icons = self.ICONS.read_text(encoding="utf-8")
+        assert "StreamGeometry" not in icons and "PathGeometry" not in icons, (
+            "an icon drawn as geometry is a bundled icon set again; use a Segoe Fluent Icons glyph")
+        assert not (Path(DESKTOP_DIR) / "Assets" / "Icons").exists()
+
+class TestSegoeUiVariableTypeScale:
     """
-    DESIGN_SYSTEM.md §3: Inter, embedded, is the only face the app actually
-    renders in (today's fallback chain put it third, behind two Segoe UI
-    entries nobody's machine was missing). Embedded as a resource, with its
-    OFL licence kept alongside, and its pack URI assembly-qualified so it
-    also resolves when the render kit hosts the built DLL rather than
-    launching FlowShield.exe.
+    DESIGN_SYSTEM.md Part A, Type and icons (#430): the app's face is Segoe UI
+    Variable, the Windows 11 system face, with the Display cut for the
+    countdown and titles and the Text cut for everything else, falling back
+    to Segoe UI on Windows 10. Nothing is bundled. (Until #430 this class
+    pinned the embedded Inter; Part A changed.)
+
+    Engineering fact, measured on Windows 11 build 26300: WPF resolves
+    "Segoe UI Variable Text" and "Segoe UI Variable Display" to SEGUIVAR.TTF
+    but the bare "Segoe UI Variable" to plain Segoe UI. The theme probe checks
+    the resolved file; this class checks the cut is always named.
     """
 
-    FONTS_DIR = Path(DESKTOP_DIR) / "Assets" / "Fonts"
     CSPROJ = Path(DESKTOP_DIR) / "FlowShield.csproj"
     THEME = Path(DESKTOP_DIR) / "Styles" / "Theme.xaml"
     TODAY_VIEW = Path(DESKTOP_DIR) / "Views" / "TodayView.xaml"
     VIEWS = ("MainWindow.xaml", "Views/BlockedAppsView.xaml", "Views/FriendlyErrorDialog.xaml",
              "Views/SleepBlockingView.xaml", "Views/TodayView.xaml", "Views/SettingsView.xaml")
 
-    EMBEDDED_WEIGHTS = ("Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf")
+    STACKS = {
+        "FontStack": "Segoe UI Variable Text, Segoe UI",
+        "FontStackDisplay": "Segoe UI Variable Display, Segoe UI",
+    }
 
-    # A view is allowed to reference the FontStack resource, or -- for
-    # licence keys and anything the user must copy exactly, §3's own
-    # exception -- the Cascadia Mono fallback. Nothing else.
-    ALLOWED_FONT_FAMILY_VALUES = ("{StaticResource FontStack}", "Cascadia Mono, Consolas, monospace")
+    # A view is allowed to reference a stack resource, or -- for licence keys
+    # and anything the user must copy exactly, §3's own exception -- the
+    # Cascadia Mono fallback. Nothing else.
+    ALLOWED_FONT_FAMILY_VALUES = ("{StaticResource FontStack}", "{StaticResource FontStackDisplay}",
+                                  "Cascadia Mono, Consolas, monospace")
 
-    def test_fonts_are_embedded_on_disk_and_in_the_csproj(self):
+    def _stack(self, key: str) -> str:
+        theme = self.THEME.read_text(encoding="utf-8-sig")
+        match = re.search(rf'<FontFamily x:Key="{key}">([^<]+)</FontFamily>', theme)
+        assert match, f"Theme.xaml should define the {key} FontFamily resource"
+        return match.group(1)
+
+    def test_the_stacks_name_their_optical_cut(self):
+        for key, expected in self.STACKS.items():
+            assert self._stack(key) == expected, f"{key} is {self._stack(key)!r}, not {expected!r}"
+
+    def test_bare_segoe_ui_variable_is_never_named(self):
+        """The bare family silently draws plain Segoe UI in WPF."""
+        offenders = []
+        for path in [self.THEME, Path(DESKTOP_DIR) / "Styles" / "Pickers.xaml"] + [
+                Path(DESKTOP_DIR) / name for name in self.VIEWS]:
+            text = path.read_text(encoding="utf-8-sig")
+            for match in re.finditer(r"Segoe UI Variable(?! (?:Text|Display|Small))", text):
+                if not self._in_comment(text, match.start()):
+                    offenders.append(f"{path.name}:{text.count(chr(10), 0, match.start()) + 1}")
+        assert not offenders, "name the optical cut (Text or Display): " + ", ".join(offenders)
+
+    @staticmethod
+    def _in_comment(text: str, index: int) -> bool:
+        return text.rfind("<!--", 0, index) > text.rfind("-->", 0, index)
+
+    def test_no_font_files_are_bundled(self):
+        """System faces only: no embedded font, so no font licence to ship."""
         csproj = self.CSPROJ.read_text(encoding="utf-8")
-        for weight in self.EMBEDDED_WEIGHTS:
-            font_path = self.FONTS_DIR / weight
-            assert font_path.is_file(), (
-                f"{font_path} is missing -- Inter must actually be embedded, not just "
-                f"referenced")
-            assert f'Assets\\Fonts\\{weight}' in csproj, (
-                f"{weight} exists on disk but has no <Resource Include> entry in "
-                f"FlowShield.csproj, so it won't ship in the build")
+        assert not re.search(r'Include="[^"]+\.(?:ttf|otf|woff2?)"', csproj), (
+            "a font is bundled again; Part A uses Segoe UI Variable from Windows")
+        assert "pack://application:,,,/FlowShield;component/Assets/Fonts" not in \
+            self.THEME.read_text(encoding="utf-8-sig")
+        assert not (Path(DESKTOP_DIR) / "Assets" / "Fonts").exists()
 
-    def test_bold_is_not_embedded_unless_the_scale_uses_it(self):
-        """
-        §3's scale doesn't use weight 700 anywhere in the app (it's reserved
-        for the site hero). UI-SPEC.md §2 is explicit: don't embed Inter-Bold
-        unless a real in-app use is found. A stray Bold file would be dead
-        weight nobody meant to ship.
-        """
-        assert not (self.FONTS_DIR / "Inter-Bold.ttf").exists(), (
-            "Inter-Bold is embedded but nothing in the §3 app scale uses weight 700 -- "
-            "either use it for something real and document why, or drop it")
-
-    def test_the_ofl_licence_is_present(self):
-        licence = self.FONTS_DIR / "OFL.txt"
-        assert licence.is_file(), "Inter is OFL-licensed; its licence text must ship with it"
-        text = licence.read_text(encoding="utf-8")
-        assert "SIL Open Font License" in text
-
-    def test_font_stack_is_an_assembly_qualified_pack_uri(self):
-        """
-        A relative pack URI resolves fine when FlowShield.exe launches itself,
-        but silently falls back to a system font when the render kit hosts
-        the built DLL directly -- the exact split this test guards against.
-        """
-        theme = self.THEME.read_text(encoding="utf-8")
-        match = re.search(r'<FontFamily x:Key="FontStack">([^<]+)</FontFamily>', theme)
-        assert match, "Theme.xaml should define the FontStack FontFamily resource"
-        stack = match.group(1)
-        assert stack.startswith("pack://application:,,,/FlowShield;component/Assets/Fonts/#Inter"), (
-            f"FontStack is {stack!r} -- it must start with the assembly-qualified pack "
-            f"URI form, or the render kit's hosted-DLL rendering falls back to Segoe")
+    def test_display_is_for_the_countdown_numbers_and_titles(self):
+        theme = self.THEME.read_text(encoding="utf-8-sig")
+        for key in ("Timer", "Stat", "H1"):
+            style = theme.split(f'<Style x:Key="{key}" ', 1)[1].split("</Style>", 1)[0]
+            assert '{StaticResource FontStackDisplay}' in style, f"{key} must use the Display cut"
+        for key in ("Body", "H2"):
+            style = theme.split(f'<Style x:Key="{key}" ', 1)[1].split("</Style>", 1)[0]
+            assert '{StaticResource FontStack}' in style, f"{key} must use the Text cut"
 
     def test_no_view_sets_a_font_family_other_than_the_stack(self):
         offenders = []
@@ -187,7 +171,7 @@ class TestInterTypeScale:
                     if value not in self.ALLOWED_FONT_FAMILY_VALUES:
                         offenders.append(f"{name}:{n} sets FontFamily={value!r}")
         assert not offenders, (
-            "a view should reference the FontStack resource (or, for licence keys "
+            "a view should reference a FontStack resource (or, for licence keys "
             "only, the Cascadia Mono fallback), not set its own literal FontFamily:\n  "
             + "\n  ".join(offenders))
 
@@ -206,10 +190,9 @@ class TestInterTypeScale:
         survives a restyle better than matching on FontSize.
         """
         xml = self.TODAY_VIEW.read_text(encoding="utf-8")
-        tabular_ids = (
-            "SprintTimerText", "MomentumValue", "SessionsTodayValue",
-            "FocusMinutesValue", "BlocksTodayValue", "DailyGoalProgressText",
-        )
+        # #431 removed Today's three counters (sessions, minutes, blocks);
+        # today's facts are one line of words in the Momentum card now.
+        tabular_ids = ("SprintTimerText", "MomentumValue", "DailyGoalProgressText")
         offenders = []
         for automation_id in tabular_ids:
             tag = self._tag_for(xml, automation_id)
@@ -411,13 +394,13 @@ class TestTimerRingA4:
             "SprintTimerText stays on the TextBlock itself, inside the Viewbox")
 
 
-    def test_inter_display_semibold_is_embedded(self):
-        font_path = Path(DESKTOP_DIR) / "Assets" / "Fonts" / "InterDisplay-SemiBold.ttf"
-        assert font_path.is_file(), "InterDisplay-SemiBold.ttf must be embedded on disk"
-        csproj = (Path(DESKTOP_DIR) / "FlowShield.csproj").read_text(encoding="utf-8")
-        assert r"Assets\Fonts\InterDisplay-SemiBold.ttf" in csproj, (
-            "InterDisplay-SemiBold.ttf exists on disk but has no <Resource Include> "
-            "entry in FlowShield.csproj, so it won't ship in the build")
+    def test_the_timer_is_in_the_display_cut_with_tabular_figures(self):
+        """Part A: Display for the countdown (#430; this pinned the embedded
+        Inter Display file before Part A moved the app to Segoe UI Variable)."""
+        theme = (Path(DESKTOP_DIR) / "Styles" / "Theme.xaml").read_text(encoding="utf-8-sig")
+        timer = theme.split('<Style x:Key="Timer" ', 1)[1].split("</Style>", 1)[0]
+        assert '{StaticResource FontStackDisplay}' in timer
+        assert 'Property="Typography.NumeralAlignment" Value="Tabular"' in timer
 
 
 class TestTodayAutomationIdsUnchangedA4:
@@ -457,6 +440,20 @@ class TestTodayAutomationIdsUnchangedA4:
         "DailyGoalProgressText", "DailyGoalBar", "DailyGoalNote",
     }
 
+    # #431 moved the length, custom and cycle pickers into the setup panel,
+    # ids and all: they must be found there instead.
+    SETUP_PANEL = Path(DESKTOP_DIR) / "Views" / "SetupPanel.xaml"
+    MOVED_TO_SETUP_PANEL = {"SprintLength_15", "SprintLength_25", "SprintLength_45", "SprintLength_60",
+                            "SprintLength_90", "SprintLength_Custom", "CustomMinutesInput", "CustomMinutesError"}
+
+    # #431 removed these on purpose, each listed in its PR: the three zero
+    # counters (the spec removes them; today's facts became one line of words),
+    # the plan repeated under the result (it is in "You planned: ... What
+    # moved?", and the same fact is not stated twice), and EndSprintPanel, a
+    # Border's id UI Automation never surfaced (#134).
+    REMOVED_431 = {"SessionsTodayValue", "FocusMinutesValue", "BlocksTodayValue",
+                   "SummaryIntentionText", "EndSprintPanel"}
+
     # Elements UI Automation never surfaces -- an AutomationId here can never
     # be resolved, so it's not a legitimate handle for anything. Border and
     # ItemsControl are deliberately excluded here: two pre-existing ids
@@ -474,8 +471,12 @@ class TestTodayAutomationIdsUnchangedA4:
     def test_every_expected_automation_id_is_still_present(self):
         xml = self.TODAY_VIEW.read_text(encoding="utf-8")
         found = set(re.findall(r'AutomationId="([^"]+)"', xml))
-        missing = self.EXPECTED_IDS - self.MOVED_TO_HISTORY - found
+        missing = self.EXPECTED_IDS - self.MOVED_TO_HISTORY - self.MOVED_TO_SETUP_PANEL - self.REMOVED_431 - found
         assert not missing, f"AutomationIds removed or renamed by A4: {sorted(missing)}"
+
+    def test_the_ids_moved_into_the_setup_panel_are_there(self):
+        found = set(re.findall(r'AutomationId="([^"]+)"', self.SETUP_PANEL.read_text(encoding="utf-8")))
+        assert self.MOVED_TO_SETUP_PANEL <= found, sorted(self.MOVED_TO_SETUP_PANEL - found)
 
     def test_the_moved_ids_are_on_history(self):
         history = (Path(DESKTOP_DIR) / "Views" / "HistoryView.xaml").read_text(encoding="utf-8")
@@ -625,20 +626,34 @@ class TestKeyboardAndFocusF21:
             # its shadow and its tint on separate layers. It is a container,
             # like a Border; the buttons inside keep their tab stops.
             "CardTinted",
+            # The dropdown's drawn face (#430): the ComboBox itself is the tab
+            # stop and opens with Alt+Down or F4, as in WPF's own template; a
+            # focusable toggle inside it would be a second, silent stop.
+            "DropdownToggle",
         }
         allowed_ids = {
             # The same legend's own list: not hit-testable either, and every
             # cell it explains is focusable in its place (HeatCellItem).
             "HeatmapLegend",
-            # The Schedule page's ScrollViewer: a container. Focusable, it took
-            # a Tab stop of its own and drew a dashed rectangle round the whole
-            # page. Every control inside keeps its tab stop, and Page Up/Down
-            # from any of them still scrolls it.
-            "SchedulePageScroll",
+            # Plans' ScrollViewer (#433; the Schedule page's before it): a
+            # container. Focusable, it took a Tab stop of its own and drew a
+            # dashed rectangle round the whole page. Every control inside keeps
+            # its tab stop, and Page Up/Down from any of them still scrolls it.
+            "PlansPageScroll",
+            # Sidebar scrolling has no action of its own. Each preset keeps both buttons.
+            "PresetsScroll",
             # First-run's shield step scrolls at the smallest window (#406),
             # and is a container for the same reason: the three option cards
             # keep their tab stops, and arrow keys move between them.
             "FirstRunShieldScroll",
+            # The setup panel's body scrolls on a short window (#431), and is a
+            # container for the same reason: its pickers keep their tab stops,
+            # and Tab cycles inside the panel.
+            "SetupPanelScroll",
+            # The lock screen's card scrolls on a very short window (#434); the
+            # key field, Buy and Activate inside keep their tab stops, and Tab
+            # cycles inside the panel.
+            "TrialEndedScroll",
         }
 
         offenders = []
@@ -972,3 +987,778 @@ class TestDatePickersFollowTheActiveTheme:
         colours = [(kind, key) for kind, key in references if key in tokens]
         assert colours, "Picker templates must use the shared colour tokens"
         assert all(kind == "DynamicResource" for kind, _ in colours), colours
+
+
+class TestRedesignControls430:
+    """
+    The control vocabulary of the redesign (DESIGN_SYSTEM.md Part A,
+    Information hierarchy and Depth; design/redesign-2026-11/README.md):
+    raised buttons, recessed fields, a segmented selector, a toggle that says
+    its state, a chevron disclosure and a dropdown. These pin what the rules
+    promise -- selection never by tone alone, state written down, a visible
+    focus -- not where anything sits.
+    """
+
+    THEME = Path(DESKTOP_DIR) / "Styles" / "Theme.xaml"
+
+    def style(self, key: str) -> str:
+        theme = self.THEME.read_text(encoding="utf-8-sig")
+        assert f'<Style x:Key="{key}" ' in theme, f"Theme.xaml has no {key} style"
+        return theme.split(f'<Style x:Key="{key}" ', 1)[1].split("\n    </Style>", 1)[0]
+
+    def test_every_selection_style_marks_the_pick_with_teal_not_only_tone(self):
+        """The same teal marker as the sidebar: a picked option shows it, so
+        selection never depends on the thumb's fill alone."""
+        for key in ("Segment", "SegmentCheck", "SegmentShield", "SegmentItem", "OptionCard"):
+            block = self.style(key)
+            assert re.search(r'x:Name="marker"[^>]*Background="\{DynamicResource Primary\}"', block, re.S), key
+            checked = block.split('<Trigger Property="IsChecked" Value="True">', 1)[1].split("</Trigger>", 1)[0]
+            assert 'TargetName="marker" Property="Opacity" Value="1"' in checked, key
+            assert 'Property="FontWeight" Value="SemiBold"' in checked, f"{key}: weight is the second signal"
+
+    def test_the_stated_switch_writes_on_and_off(self):
+        block = self.style("SwitchStated")
+        assert 'x:Name="state"' in block and 'Text="Off"' in block
+        checked = block.split('<Trigger Property="IsChecked" Value="True">', 1)[1].split("</Trigger>", 1)[0]
+        assert 'TargetName="state" Property="Text" Value="On"' in checked
+        assert 'TargetType="CheckBox"' in block, "a CheckBox keeps the Toggle pattern UI Automation reports"
+
+    def test_a_switch_that_is_on_moves_its_knob_too(self):
+        checked = self.style("Switch").split('<Trigger Property="IsChecked" Value="True">', 1)[1].split("</Trigger>", 1)[0]
+        assert 'TargetName="knob" Property="HorizontalAlignment" Value="Right"' in checked
+        assert "PrimaryGradient" in checked
+
+    def test_the_disclosure_reports_open_and_turns_its_chevron(self):
+        block = self.style("Disclosure")
+        assert 'TargetType="ToggleButton"' in block, "a ToggleButton reports open/closed to UI Automation"
+        assert "{StaticResource IconChevronDown}" in block
+        assert '<RotateTransform Angle="180"/>' in block
+        assert "FocusVisual" in block
+
+    def test_borderless_disclosures_hide_both_raised_edges(self):
+        flat = self.style("Disclosure").partition('<Trigger Property="BorderThickness" Value="0">')[2]
+        for edge in ("lit", "under"):
+            assert f'TargetName="{edge}" Property="Visibility" Value="Collapsed"' in flat.partition("</Trigger>")[0]
+
+    def test_the_field_keeps_its_hint_and_shows_focus_on_its_bottom_line(self):
+        block = self.style("Field")
+        assert "{DynamicResource Well}" in block and "{DynamicResource WellLine}" in block
+        focused = block.split('<Trigger Property="IsKeyboardFocused" Value="True">', 1)[1].split("</Trigger>", 1)[0]
+        assert 'TargetName="line" Property="BorderBrush" Value="{DynamicResource Primary}"' in focused
+        assert "AutomationProperties.HelpText" in block, "the placeholder still comes from HelpText (#406)"
+
+    def test_buttons_are_raised_and_keep_a_focus_ring(self):
+        for key in ("BtnBase", "BtnPrimary", "BtnQuiet", "Disclosure"):
+            block = self.style(key)
+            assert 'TargetName="focus" Property="Opacity" Value="1"' in block, f"{key} lost its focus ring"
+        base = self.style("BtnBase")
+        assert 'x:Name="lit"' in base and "{DynamicResource ControlHighlight}" in base
+        assert 'x:Name="under"' in base and "{DynamicResource ControlShadow}" in base
+        primary = self.style("BtnPrimary")
+        assert 'Value="{DynamicResource PrimaryGradient}"' in primary
+        assert "{DynamicResource ShadowPrimary}" in primary
+
+    def test_the_dropdown_opens_an_e3_flyout(self):
+        block = self.style("Dropdown")
+        assert 'TargetType="ComboBox"' in block
+        assert 'Style="{StaticResource Flyout}"' in block
+        assert "IsDropDownOpen" in block
+        assert 'Value="{DynamicResource ShadowE3}"' in self.style("Flyout")
+
+
+class TestTodayRedesign431:
+    """
+    #431: Today's Now card, the setup panel, the glow and Buy. These pin the
+    new behaviour in the source; tier 3 drives the same things in the app.
+    """
+
+    ROOT = Path(DESKTOP_DIR)
+
+    def read(self, *parts):
+        return self.ROOT.joinpath(*parts).read_text(encoding="utf-8")
+
+    def member(self, code, signature):
+        start = code.index(signature)
+        return code[start:start + 900]
+
+    @pytest.mark.parametrize("view,source", [
+        ("MainWindow.xaml", "Today.GoalFraction"),
+        ("Views/SoftOverlayWindow.xaml", "RingRemaining"),
+    ])
+    def test_empty_progress_rings_hide_the_round_cap(self, view, source):
+        path = next(tag for tag in re.findall(r"<Path\b[^>]+>", self.read(view))
+                    if "ProgressArc" in tag and source in tag)
+        binding = re.search(r'Data="([^"]+)"', path).group(1)
+        assert f'Visibility="{binding.replace("ProgressArc", "PositiveVis")}"' in path
+
+    # ---- Buy steps out of the way while a sprint runs
+
+    def test_buy_is_hidden_while_a_sprint_runs(self):
+        main_vm = self.read("ViewModels", "MainViewModel.cs")
+        # #434 added "&& !PageHasItsOwnBuy" (Settings and the lock screen have
+        # their own Buy); the sprint condition is unchanged.
+        assert re.search(r"public bool BuyVisible\s*=>\s*IsNotPro\s*&&\s*!Today\.IsRunning\b", main_vm)
+        changed = self.member(main_vm, "public void OnSprintStateChanged()")
+        assert "Raise(nameof(BuyVisible));" in changed, "the button must follow the sprint as it starts and ends"
+        window = self.read("MainWindow.xaml")
+        buy = re.search(r'<Button\b[^>]*AutomationProperties\.AutomationId="GetProNavButton"[^>]*>', window, re.S)
+        assert buy, "the rail's Buy button"
+        assert 'Visibility="{Binding BuyVisible, Converter={StaticResource BoolVis}}"' in buy.group(0)
+
+    def test_buy_in_the_rail_is_secondary_so_start_stays_the_one_primary(self):
+        window = self.read("MainWindow.xaml")
+        buy = re.search(r'<Button\b[^>]*AutomationProperties\.AutomationId="GetProNavButton"[^>]*>', window, re.S)
+        assert 'Style="{StaticResource BtnQuiet}"' in buy.group(0)
+        assert 'Command="{Binding GetProCommand}"' in buy.group(0)
+        assert 'models:Pricing.BuyLabel' in buy.group(0)
+
+    # ---- the glow: only while a sprint runs, and never pulsing
+
+    def test_the_glow_is_present_only_while_a_sprint_runs(self):
+        vm = self.read("ViewModels", "TodayViewModel.cs")
+        assert re.search(r"public bool GlowVisible\s*=>\s*IsRunning\s*&&\s*!IsOnBreak;", vm)
+        running = self.member(vm, "public bool IsRunning")
+        on_break = self.member(vm, "public bool IsOnBreak")
+        assert "Raise(nameof(GlowVisible));" in running and "Raise(nameof(GlowVisible));" in on_break
+        xaml = self.read("Views", "TodayView.xaml")
+        glow = re.search(r'<Ellipse x:Name="Glow"[^>]*/>', xaml, re.S)
+        assert glow, "the glow behind the ring"
+        assert 'Visibility="{Binding GlowVisible, Converter={StaticResource BoolVis}}"' in glow.group(0)
+        assert 'Fill="{DynamicResource GlowGradient}"' in glow.group(0)
+
+    def test_the_glow_never_pulses(self):
+        xaml = self.read("Views", "TodayView.xaml")
+        code = self.read("Views", "TodayView.xaml.cs")
+        assert "Storyboard" not in xaml, "nothing on Today animates on its own (Part A, Calm)"
+        assert not re.search(r"Glow\.\w*BeginAnimation|GlowOpacity|Glow\.Opacity\s*=", code)
+
+    def test_the_ring_arc_uses_the_ring_gradient_with_round_caps(self):
+        xaml = self.read("Views", "TodayView.xaml")
+        arc = xaml.split('Visibility="{Binding SprintRingVisible', 1)[1].split("</Grid>", 1)[0]
+        assert 'Stroke="{DynamicResource RingGradient}"' in arc
+        assert 'StrokeStartLineCap="Round"' in arc and 'StrokeEndLineCap="Round"' in arc
+        assert "ProgressArc" in arc, "the arc is a Path drawn from the time left"
+
+    # ---- the setup panel
+
+    def test_the_setup_panel_is_the_sprint_options_and_closes_by_every_route(self):
+        window = self.read("MainWindow.xaml")
+        host = re.search(r"<views:SetupPanel\b[^>]*/>", window, re.S)
+        assert host and 'DataContext="{Binding Today}"' in host.group(0)
+        assert 'Visibility="{Binding SprintOptionsVisible, Converter={StaticResource BoolVis}}"' in host.group(0)
+        panel = self.read("Views", "SetupPanel.xaml")
+        assert panel.count('Command="{Binding CloseSprintOptionsCommand}"') == 2, "Close and Done"
+        assert 'MouseDown="OnOutsideMouseDown"' in panel, "a click outside closes it"
+        code = self.read("Views", "SetupPanel.xaml.cs")
+        assert "Key.Escape" in code, "Esc closes it"
+        vm = self.read("ViewModels", "TodayViewModel.cs")
+        assert "_sprintOptionsOpen = false;" in self.member(vm, "private void BeginRunning("), \
+            "a sprint starting closes the panel, so it isn't back when the sprint ends"
+        main_vm = self.read("ViewModels", "MainViewModel.cs")
+        assert "Today.CloseSprintOptions();" in self.member(main_vm, "public AppPage CurrentPage")
+
+    def test_the_setup_panel_holds_the_pickers_and_keeps_their_ids(self):
+        panel = self.read("Views", "SetupPanel.xaml")
+        for auto_id in ("SprintLength_15", "SprintLength_25", "SprintLength_45", "SprintLength_60",
+                        "SprintLength_90", "SprintLength_Custom", "CustomMinutesInput", "CustomMinutesError",
+                        "Cycle_Off", "Cycle_2", "Cycle_3", "Cycle_4", "CycleDescriptionText",
+                        "TodayBlocklistDropdown", "SetupPanelClose", "SetupPanelDone"):
+            assert f'AutomationProperties.AutomationId="{auto_id}"' in panel, auto_id
+        assert 'Value="{Binding Name, StringFormat=TodayProfile_{0}}"' in panel
+        assert 'Style="{StaticResource BtnIcon}"' in panel, "Close is an icon button"
+        assert 'Style="{StaticResource Dropdown}"' in panel, "the blocklist is a dropdown"
+        assert panel.count('Style="{StaticResource SegmentItem}"') == 10, "length and sprints in a row are segmented"
+
+    def test_nothing_on_the_panel_uses_text_faint(self):
+        """text-faint measures 4.41:1 on E3 in dark, below AA (DESIGN_SYSTEM.md section 2)."""
+        panel = self.read("Views", "SetupPanel.xaml")
+        assert "InkFaint" not in panel
+        assert 'Style="{StaticResource Caption}"' not in panel and 'Style="{StaticResource Eyebrow}"' not in panel
+        assert "AutomationProperties.HelpText" not in panel, "a field's hint is a text-faint placeholder"
+
+    def test_acrylic_follows_the_window_backdrop_and_falls_back_to_solid_e3(self):
+        window_code = self.read("MainWindow.xaml.cs")
+        assert window_code.count("Models.Backdrop.Mica") >= 2, "set at start and on every backdrop change"
+        backdrop = self.read("Services", "WindowBackdrop.cs")
+        assert "Changed?.Invoke(this, EventArgs.Empty);" in backdrop
+        panel = self.read("Views", "SetupPanel.xaml")
+        assert '<Border x:Name="PanelBase" Style="{StaticResource Flyout}"' in panel, \
+            "solid E3 is always underneath"
+        code = self.read("Views", "SetupPanel.xaml.cs")
+        snapshot = self.member(code, "private void TakeSnapshot()")
+        assert "!_acrylicAllowed" in snapshot
+        assert "BlurEffect" in code and "Freeze()" in code, "blurred once into a frozen bitmap, never live"
+
+    # ---- Today's states
+
+    def test_running_has_details_behind_a_disclosure_and_no_primary(self):
+        xaml = self.read("Views", "TodayView.xaml")
+        running = xaml.split('Visibility="{Binding RunningVisible', 1)[1].split("<!-- What is already open", 1)[0]
+        assert '<ToggleButton Style="{StaticResource Disclosure}" Content="Details"' in running
+        assert 'AutomationProperties.AutomationId="StopSprintButton"' in running
+        assert "BtnPrimary" not in running.split("<!-- End panel", 1)[0], "no Primary while a sprint runs"
+
+    def test_the_end_of_a_sprint_has_no_skip_break(self):
+        xaml = self.read("Views", "TodayView.xaml")
+        assert "Skip break" not in xaml
+        skip = re.search(r'<Button\b[^>]*AutomationProperties\.AutomationId="SkipBreakButton"[^>]*/>', xaml, re.S)
+        assert skip and 'Content="End break"' in skip.group(0)
+        assert 'Visibility="{Binding EndBreakVisible, Converter={StaticResource BoolVis}}"' in skip.group(0)
+        vm = self.read("ViewModels", "TodayViewModel.cs")
+        assert "SkipBreakCommand = new RelayCommand(SkipBreak, () => IsOnBreak);" in vm
+        assert "if (!IsOnBreak) return;" in self.member(vm, "private void SkipBreak()")
+
+    def test_the_lit_mark_is_the_brand_geometry_made_once(self):
+        brand = self.read("Styles", "BrandMark.xaml")
+        flat = brand.split('<DrawingImage x:Key="BrandMarkLit">', 1)[0]
+        lit = brand.split('<DrawingImage x:Key="BrandMarkLit">', 1)[1]
+        flat_faces = re.findall(r'Geometry="(M[\d.,]+ L[^"]+ Z)"', flat)
+        lit_faces = re.findall(r'Geometry="(M[\d.,]+ L[^"]+ Z)"', lit)
+        assert len(flat_faces) == 13 and len(lit_faces) == 13, "the tile and twelve faces; the box and twelve faces"
+        assert flat_faces[1:] == lit_faces[1:], "the lit mark is the same twelve polygons, copied"
+        svg = (self.ROOT.parent / "design" / "brand" / "basalt-mark-lit.svg").read_text(encoding="utf-8")
+        assert svg.count("<polygon") == 12
+        readme = (self.ROOT.parent / "design" / "brand" / "README.md").read_text(encoding="utf-8")
+        assert "basalt-mark-lit.svg" in readme and "## The lit mark" in readme
+        today = self.read("Views", "TodayView.xaml")
+        assert 'Source="{StaticResource BrandMarkLit}"' in today
+
+    def test_today_has_no_capital_labels_middle_dots_or_exclamations(self):
+        for name in ("TodayView.xaml", "SetupPanel.xaml"):
+            xaml = self.read("Views", name)
+            assert 'Style="{StaticResource Eyebrow}"' not in xaml, name
+            for text in re.findall(r'(?:Text|Content)="([^"{]+)"', xaml):
+                assert "·" not in text and "!" not in text, (name, text)
+                assert not (text.isupper() and len(text) > 2), (name, text)
+        main_vm = self.read("ViewModels", "MainViewModel.cs")
+        assert 'AppPage.Today => "",' in main_vm, "Today has no subtitle"
+
+    def test_template_cards_fill_in_and_start(self):
+        xaml = self.read("MainWindow.xaml")
+        assert re.search(r'<Button\b[^>]*AutomationProperties\.AutomationId="\{Binding Name, '
+                         r'StringFormat=TemplateStart_\{0\}\}"', xaml, re.S)
+        vm = self.read("ViewModels", "TodayViewModel.cs")
+        assert "StartTemplate(row.Template, skipOpenAppsPanel: false)" in vm, \
+            "Start goes through StartTemplate, so every gate Start has applies"
+
+
+class TestRemainingScreens434:
+    """
+    #434: History, Settings, first run and the trial-ended lock screen take
+    the redesign (Part A): sentence-case labels, no page subtitles, no middle
+    dots, real controls, the lit mark at the two big moments, and the
+    round-one audit's findings fixed. Tier 3 drives the same screens.
+    """
+
+    ROOT = Path(DESKTOP_DIR)
+
+    def read(self, *parts):
+        return self.ROOT.joinpath(*parts).read_text(encoding="utf-8")
+
+    @staticmethod
+    def uncommented(xaml):
+        return re.sub(r"<!--.*?-->", "", xaml, flags=re.S)
+
+    def lock_screen(self):
+        window = self.read("MainWindow.xaml")
+        return self.uncommented(window.split('AutomationProperties.AutomationId="TrialEndedPanel"', 1)[1]
+                                .split("<!-- ================================================= first run", 1)[0])
+
+    def first_run(self):
+        window = self.read("MainWindow.xaml")
+        return self.uncommented(window.split('AutomationProperties.AutomationId="FirstRunPanel"', 1)[1]
+                                .split("<!-- ============================================ activation link", 1)[0])
+
+    # ---- everywhere: sentence case, no middle dots, no subtitles
+
+    def test_no_capital_labels_or_middle_dots_on_history_settings_first_run_or_the_lock(self):
+        for name, xaml in (("HistoryView.xaml", self.read("Views", "HistoryView.xaml")),
+                           ("SettingsView.xaml", self.read("Views", "SettingsView.xaml")),
+                           ("first run", self.first_run()),
+                           ("lock screen", self.lock_screen())):
+            assert 'Style="{StaticResource Eyebrow}"' not in xaml, name
+            for text in re.findall(r'(?<![\w.])(?:Text|Content)="([^"{]+)"', xaml):
+                assert "·" not in text and "!" not in text, (name, text)
+                assert not (text.isupper() and len(text) > 2), (name, text)
+
+    def test_history_and_settings_have_no_page_subtitle(self):
+        vm = self.read("ViewModels", "MainViewModel.cs")
+        subtitle = vm.split("public string CurrentPageSubtitle => CurrentPage switch", 1)[1].split("};", 1)[0]
+        assert re.findall(r'=> "([^"]*)"', subtitle) == ["", "", "", ""], "no page has a subtitle"
+
+    def test_history_rows_use_commas_not_middle_dots(self):
+        vm = self.read("ViewModels", "HistoryViewModel.cs")
+        assert "·" not in vm.split("public class HistoryRow", 1)[1].split("public class MilestoneRow", 1)[0]
+
+    # ---- History: the list is the page
+
+    def test_the_sprint_list_follows_the_week_and_momentum(self):
+        xaml = self.read("Views", "HistoryView.xaml")
+        assert xaml.index("HistoryRowHeading") < xaml.index("MilestoneTitle"), \
+            "milestones come after the sprints"
+        for automation_id in ("HistoryMomentumValue", "HistoryMomentumChange", "WeekFocusHours",
+                              "WeekSprintsValue", "WeekDistractionsValue", "FocusDays"):
+            assert xaml.index(automation_id) < xaml.index("HistoryEmptyText"), automation_id
+
+    def test_the_heatmap_has_weekday_labels_and_a_legend(self):
+        xaml = self.read("Views", "HistoryView.xaml")
+        for column in range(7):
+            assert f'{{Binding HeatmapWeekdays[{column}]}}' in xaml, f"column {column} has no label"
+        assert xaml.index("HeatmapWeekday") < xaml.index('AutomationId="FocusHeatmap"'), \
+            "the labels head the columns"
+        for automation_id in ("HeatmapLegend", "HeatmapLegendLow", "HeatmapLegendHigh"):
+            assert f'AutomationProperties.AutomationId="{automation_id}"' in xaml
+        vm = self.read("ViewModels", "HistoryViewModel.cs")
+        assert "HistoryStats.WeekdayLabels(cells)" in vm, "the labels come from the cells shown"
+
+    def test_history_says_blocked_and_ended_early_never_caught(self):
+        for name in (("Views", "HistoryView.xaml"), ("ViewModels", "HistoryViewModel.cs")):
+            text = self.uncommented(self.read(*name))
+            text = "\n".join(line for line in text.splitlines() if not line.strip().startswith("//"))
+            copy = " ".join(re.findall(r'"([^"{}]*)"', text))
+            assert "caught" not in copy.lower(), name
+        assert "JournalExport.Outcome(session)" in self.read("ViewModels", "HistoryViewModel.cs")
+
+    def test_nothing_needed_blocking_is_never_beside_a_blocked_count(self):
+        """The audit: "Distractions caught 2" beside "Nothing has needed blocking yet"."""
+        vm = " ".join(self.read("ViewModels", "HistoryViewModel.cs").split())
+        note = vm.split("public string MostBlockedNoteText =>", 1)[1].split(";", 1)[0]
+        assert '_weekBlocks == 0 ? "Nothing has needed blocking yet." : ""' in note
+        assert "_weekBlocks = week.Distractions;" in vm
+
+    def test_how_momentum_works_is_a_disclosure(self):
+        xaml = self.read("Views", "HistoryView.xaml")
+        toggle = re.search(r'<ToggleButton\b[^>]*AutomationProperties\.AutomationId="MomentumExplainerButton"[^>]*/>',
+                           xaml, re.S)
+        assert toggle and 'Style="{StaticResource Disclosure}"' in toggle.group(0)
+        assert 'IsChecked="{Binding ExplainerVisible}"' in toggle.group(0)
+
+    # ---- Settings: real controls, and the license said once
+
+    def test_settings_choices_are_segmented_groups(self):
+        xaml = self.read("Views", "SettingsView.xaml")
+        for automation_id in ("GoalOffRadio", "GoalMinutesRadio", "GoalSprintsRadio",
+                              "ThemeSystemRadio", "ThemeDarkRadio", "ThemeLightRadio",
+                              "ExportCsvRadio", "ExportMarkdownRadio"):
+            radio = re.search(r'<RadioButton\b(?=[^>]*AutomationProperties\.AutomationId="'
+                              + automation_id + r'")[^>]*>', xaml, re.S)
+            assert radio and 'Style="{StaticResource SegmentItem}"' in radio.group(0), automation_id
+        assert xaml.count('Style="{StaticResource SegmentGroup}"') == 3
+
+    def test_the_license_card_states_the_trial_once_with_one_buy(self):
+        xaml = self.read("Views", "SettingsView.xaml")
+        assert "TrialDaysLeft" not in xaml, "the big days-left number repeated the status line"
+        # The label comes from Pricing.BuyLabel since #442, so the price is typed once.
+        assert xaml.count('Content="{x:Static models:Pricing.BuyLabel}"') == 1
+        assert 'Content="Buy Basalt' not in xaml
+        assert xaml.count('Style="{StaticResource BtnPrimary}"') == 1, "Buy is Settings' one Primary"
+        main_vm = self.read("ViewModels", "MainViewModel.cs")
+        assert "private bool PageHasItsOwnBuy => IsSettingsPage || ShowLockScreen;" in main_vm
+        setter = main_vm.split("public AppPage CurrentPage", 1)[1].split("switch (value)", 1)[0]
+        assert "Raise(nameof(BuyVisible));" in setter, "the rail's Buy follows the page"
+        refresh = main_vm.split("public void RefreshLockScreen()", 1)[1].split("}", 1)[0]
+        assert "Raise(nameof(BuyVisible));" in refresh, "and the lock screen"
+
+    def test_license_status_has_no_emoji(self):
+        vm = self.read("ViewModels", "SettingsViewModel.cs")
+        for text in re.findall(r'LicenseStatusText = \$?"([^"]*)"', vm):
+            assert not re.search(r"[☀-➿\U0001F300-\U0001FAFF]", text), text
+
+    def test_your_devices_is_a_disclosure(self):
+        xaml = self.read("Views", "SettingsView.xaml")
+        toggle = re.search(r'<ToggleButton\b[^>]*AutomationProperties\.AutomationId="DevicesToggleButton"[^>]*/>',
+                           xaml, re.S)
+        assert toggle and 'Style="{StaticResource Disclosure}"' in toggle.group(0)
+        assert 'Command="{Binding ToggleDevicesCommand}"' in toggle.group(0), "still loads on first open"
+
+    # ---- the lock screen: each thing once, and true
+
+    def test_the_lock_screen_says_each_thing_once(self):
+        lock = self.lock_screen()
+        main_vm = self.read("ViewModels", "MainViewModel.cs")
+        paragraph = main_vm.split("public string TrialEndedText =>", 1)[1].split(";", 1)[0]
+        records = main_vm.split("public string TrialEndedRecordsText =>", 1)[1].split(";", 1)[0]
+        settings_vm = self.read("ViewModels", "SettingsViewModel.cs")
+        ended = settings_vm.split('LicenseStatusText = "Free trial ended";', 1)[1].split("}", 1)[0]
+
+        shown = lock + paragraph + records
+        assert shown.count("Already bought it?") == 1
+        assert shown.count("{Pricing.Price}") == 1, "the price once, in the paragraph"
+        assert "Pricing." not in lock and not re.search(r"\$\d", lock), "and not again in the markup"
+        assert lock.count('Content="Buy Basalt') == 1
+        assert 'LicenseDetailText = "";' in ended, \
+            "the detail line under the key field stays empty until an activation answers"
+
+    def test_the_lock_screen_mentions_records_and_the_refund_truthfully(self):
+        main_vm = self.read("ViewModels", "MainViewModel.cs")
+        paragraph = main_vm.split("public string TrialEndedText =>", 1)[1].split(";", 1)[0]
+        records = main_vm.split("public string TrialEndedRecordsText =>", 1)[1].split(";", 1)[0]
+        legal = (self.ROOT.parent / "Website" / "legal.html").read_text(encoding="utf-8")
+        assert "refund" in paragraph and "14 days" in paragraph
+        assert "within 14 days of your\n  purchase" in legal or "within 14 days of your purchase" in " ".join(legal.split()), \
+            "the app's refund promise must match legal.html's"
+        assert "stay on this PC" in records
+        assert "stored locally" in legal, "legal.html says the records are stored locally"
+        assert 'AutomationProperties.AutomationId="TrialEndedRecordsText"' in self.lock_screen()
+
+    # ---- the lit mark at the big moments
+
+    def test_the_lit_mark_is_on_first_run_and_the_lock_screen(self):
+        assert 'Source="{StaticResource BrandMarkLit}"' in self.first_run()
+        assert 'Source="{StaticResource BrandMarkLit}"' in self.lock_screen()
+        assert 'Style="{StaticResource CardRaised}"' in self.first_run()
+        assert 'Style="{StaticResource CardRaised}"' in self.lock_screen()
+
+    def test_first_run_keeps_its_question_and_the_edge_warning(self):
+        assert 'Text="What pulls you away?"' in self.first_run()
+        assert "{Binding Entry.Note}" in self.first_run(), "the Edge warning still shows under Edge"
+        vm = self.read("ViewModels", "FirstRunViewModel.cs")
+        assert "· on this PC" not in vm
+        assert "FirstRunPolicy.SourceCaption(Entry.SourceLabel, Entry.ExePath is not null)" in vm
+
+
+class TestSetupPanelBlocklistStaysCurrent:
+    """
+    Found on a real Windows 11 laptop (#431 follow-up): after two apps were
+    added, the setup panel's Blocklist dropdown still said "Default, No apps
+    yet" while Today's summary said "2 apps". The row bound a blocklist's
+    Apps, a plain List that never reports a change, so WPF never converted it
+    again. It now also binds Today's ProfilesRevision, which goes up whenever
+    BlockedAppsViewModel reports a change through RefreshProfileCaption.
+    """
+
+    PANEL = Path(DESKTOP_DIR) / "Views" / "SetupPanel.xaml"
+    TODAY_VM = Path(DESKTOP_DIR) / "ViewModels" / "TodayViewModel.cs"
+    BLOCKED_VM = Path(DESKTOP_DIR) / "ViewModels" / "BlockedAppsViewModel.cs"
+
+    def test_the_dropdown_row_rereads_the_apps_on_each_revision(self):
+        panel = self.PANEL.read_text(encoding="utf-8")
+        dropdown = panel.split('AutomationProperties.AutomationId="TodayBlocklistDropdown"', 1)[1]
+        dropdown = dropdown.split("</ComboBox>", 1)[0]
+        assert "Converter={StaticResource AppNames}}" not in dropdown, \
+            "a single binding to Apps never refreshes"
+        assert '<MultiBinding Converter="{StaticResource AppNamesRefreshing}">' in dropdown
+        assert '<Binding Path="Apps"/>' in dropdown
+        assert '<Binding Path="DataContext.ProfilesRevision"' in dropdown
+
+    def test_every_profile_refresh_raises_the_revision(self):
+        vm = " ".join(self.TODAY_VM.read_text(encoding="utf-8").split())
+        refresh = vm.split("public void RefreshProfileCaption()", 1)[1].split("}", 1)[0]
+        assert "ProfilesRevision++;" in refresh
+        assert "Raise(nameof(ProfilesRevision));" in refresh
+
+    def test_changing_the_apps_reaches_today(self):
+        # The status refresh that runs after an app is added or removed is the
+        # one that tells Today; without it the revision never moves.
+        blocked = self.BLOCKED_VM.read_text(encoding="utf-8")
+        assert blocked.count("_main.Today.RefreshProfileCaption();") >= 2
+
+
+# ============ a field that drew its padding twice (overhaul, item 1)
+
+class TestFieldPaddingIsAppliedOnce:
+    """
+    WPF hands a TextBox's Padding to PART_ContentHost by itself. The Field
+    template also put that Padding on the Grid around it as a Margin, so typed
+    text sat inside it twice: every field was 16 px too tall, the placeholder
+    (a sibling that got it once) sat above the typed text, and a 40 px field,
+    such as Today's plan, the journal line and the custom sprint length, kept
+    6 px to draw its text in. Seen in the running app as an unreadable sliver.
+    """
+
+    @staticmethod
+    def field() -> str:
+        theme = (Path(DESKTOP_DIR) / "Styles" / "Theme.xaml").read_text(encoding="utf-8")
+        return theme.split('<Style x:Key="Field"', 1)[1].split("</Style>", 1)[0]
+
+    def test_the_content_host_is_not_wrapped_in_the_padding_again(self):
+        block = self.field()
+        host = block.index('x:Name="PART_ContentHost"')
+        # The element that directly holds the content host: the nearest <Grid
+        # opened before it.
+        parent = block[block.rindex("<Grid", 0, host):host].split(">", 1)[0]
+        assert "TemplateBinding Padding" not in parent, (
+            "the Grid holding PART_ContentHost applies Padding as well as WPF: " + parent)
+
+    def test_a_field_is_the_height_of_a_button_with_room_for_a_line_of_text(self):
+        block = self.field()
+        assert '<Setter Property="MinHeight" Value="40"/>' in block
+        padding = re.search(r'<Setter Property="Padding" Value="(\d+),(\d+)"/>', block)
+        assert padding, "the Field's padding setter is gone"
+        vertical = int(padding.group(2))
+        # 40 - 2 (border) - twice the vertical padding must leave a 13 px
+        # line its 17 px line height.
+        assert 40 - 2 - 2 * vertical >= 17, f"vertical padding {vertical} clips a line in a 40 px field"
+
+    def test_the_placeholder_sits_on_the_typed_text(self):
+        block = self.field()
+        hint = re.search(r'<TextBlock x:Name="hint"[^>]*>', block, re.S).group(0)
+        assert 'VerticalAlignment="Center"' in hint, "a top-aligned placeholder sits above centred text"
+        wrapper = block[:block.index('<TextBlock x:Name="hint"')].rstrip().rsplit("<", 1)[1]
+        assert wrapper.startswith("Border") and "TemplateBinding Padding" in wrapper, (
+            "the placeholder takes the field's padding once, as typed text does")
+
+    def test_no_field_is_forced_shorter_than_the_style(self):
+        root = Path(DESKTOP_DIR)
+        offenders = []
+        for path in [root / "MainWindow.xaml", *sorted((root / "Views").glob("*.xaml"))]:
+            for box in re.findall(r"<TextBox\b[^>]*>", path.read_text(encoding="utf-8"), re.S):
+                height = re.search(r'\bHeight="(\d+)"', box)
+                if "StaticResource Field" in box and height and int(height.group(1)) < 40:
+                    offenders.append(f"{path.name}: Height={height.group(1)}")
+        assert not offenders, "fields shorter than 40 px clip their text:\n" + "\n".join(offenders)
+
+
+
+class TestShownTimesGoThroughOneHelper:
+    """
+    Overhaul item 20: Today wrote "ends 10:10 AM" while Plans, the sleep
+    window and Settings wrote "18:00" and "d MMM, HH:mm". Every time or date
+    shown to a person now goes through Models/TimeText.cs. Log lines, file
+    names, ids and exported data keep fixed formats, and are listed here.
+    """
+
+    DESKTOP = Path(DESKTOP_DIR)
+
+    # Fixed on purpose: not text a person reads on screen.
+    FIXED = {
+        "Services/Log.cs",                  # log lines
+        "Services/SettingsService.cs",      # the kept unreadable file's name
+        "Models/SchedulePlanner.cs",        # a heads-up's id, and a log line
+        "Models/JournalExport.cs",          # the exported journal: data, sortable
+        "Models/SleepWindowEdit.cs",        # Format(), which only the log uses
+        "Models/TimeText.cs",               # the helper itself
+        "Models/LogFiles.cs",
+        "Models/TrialStart.cs",
+    }
+
+    def _sources(self):
+        for path in sorted(self.DESKTOP.rglob("*.cs")):
+            rel = path.relative_to(self.DESKTOP).as_posix()
+            if rel.startswith(("obj/", "bin/")) or rel in self.FIXED:
+                continue
+            yield rel, path.read_text(encoding="utf-8-sig")
+
+    def test_no_shown_time_is_formatted_by_hand(self):
+        patterns = [r'ToString\("(t|d|HH:mm|H:mm|hh:mm|h:mm tt|d MMM[^"]*)"', r":HH:mm", r":d MMM", r":h:mm",
+                    r"\{[^{}\"]*:[td]\}"]
+        for rel, text in self._sources():
+            code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("//"))
+            for pattern in patterns:
+                found = re.search(pattern, code)
+                assert not found, f"{rel} formats a time or date itself ({found.group(0)}); use TimeText"
+
+    def test_the_places_that_wrote_twenty_four_hour_times_use_the_helper(self):
+        read = lambda rel: (self.DESKTOP / rel).read_text(encoding="utf-8-sig")
+        sleep = read("ViewModels/SleepBlockingViewModel.cs")
+        refresh = sleep.split("public void RefreshStatus()")[1].split("\n    }")[0]
+        assert "TimeText.Time(_main.Settings.SleepBlockStartTime)" in refresh
+        assert "Format(" not in refresh, "the 24-hour form is for the log, not for Plans or the status line"
+        assert "TimeText.Time(" in read("Models/ScheduleText.cs")
+        assert "TimeText.DateAndTime(" in read("ViewModels/SettingsViewModel.cs"), "Last verified"
+        assert "TimeText.Time(local)" in read("Models/TodayCopy.cs")
+        today = read("ViewModels/TodayViewModel.cs")
+        assert "SleepBlockingViewModel.Format(" not in today, "Up next named the sleep window's end in 24-hour"
+
+    def test_the_sleep_editor_asks_in_the_pcs_format(self):
+        xaml = (self.DESKTOP / "Views" / "SleepBlockingView.xaml").read_text(encoding="utf-8-sig")
+        assert "24-hour time" not in xaml and "HH:mm" not in xaml
+        assert 'Text="{Binding TimeHintText}"' in xaml
+        edit = (self.DESKTOP / "Models" / "SleepWindowEdit.cs").read_text(encoding="utf-8-sig")
+        assert "Use HH:mm" not in edit
+        assert "TimeText.NotATime(" in edit and "TimeText.TryParseTime(" in edit
+
+
+class TestTheCopyPass:
+    """
+    Overhaul item 21: one name for one thing, no sentence the build cannot
+    back, no developer wording, American spelling. Static, so a reworded
+    string that brings one back fails here. Views and view models being
+    restructured elsewhere are left to that work and are not read.
+    """
+
+    ROOT = Path(DESKTOP_DIR)
+    REPO = Path(DESKTOP_DIR).parent
+    ELSEWHERE = {"Views/BlockedAppsView.xaml", "Views/ScheduleView.xaml", "Views/PlansView.xaml",
+                 "ViewModels/BlockedAppsViewModel.cs", "ViewModels/ScheduleViewModel.cs",
+                 "Styles/Theme.xaml", "MainWindow.xaml"}
+
+    def _literals(self):
+        """Every string literal and XAML Text/Content value in the app, comments left out."""
+        for path in sorted(list(self.ROOT.rglob("*.cs")) + list(self.ROOT.rglob("*.xaml"))):
+            rel = path.relative_to(self.ROOT).as_posix()
+            if rel.startswith(("obj/", "bin/")) or rel in self.ELSEWHERE:
+                continue
+            text = path.read_text(encoding="utf-8-sig")
+            if path.suffix == ".xaml":
+                text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+                found = re.findall(r'(?:Text|Content|ToolTip|AutomationProperties\.Name)="([^"{][^"]*)"', text)
+            else:
+                lines = [l for l in text.splitlines()
+                         if not l.lstrip().startswith(("//", "///")) and "Log." not in l]
+                found = re.findall(r'"((?:[^"\\]|\\.)*)"', "\n".join(lines))
+            for literal in found:
+                yield rel, literal
+
+    @pytest.mark.parametrize("stale, why", [
+        ("block list", "it is one word: blocklist"),
+        ("nightly shield", "the thing is the sleep window"),
+        ("nightly sleep shield", "the thing is the sleep window"),
+        ("Scheduled blocking", "the feature's title is Sleep blocking"),
+        ("on the shield", "apps are on the blocklist; the shield is Soft, Firm or Sealed"),
+        ("Still guarding", "only true while a sprint or the sleep window runs"),
+        ("One click starts", "a click on a template card fills Today in; Start starts"),
+        ("is freed for another device first", "offline the seat is not freed"),
+        ("process name", "developer wording"),
+        ("That subscription", "Basalt is bought once"),
+        ("Minimise", "American spelling in customer text"),
+        ("minimised", "American spelling in customer text"),
+        ("cancelled", "American spelling in customer text"),
+        ("Use HH:mm", "the example is written in the PC's own format"),
+    ])
+    def test_no_stale_wording_is_shown(self, stale, why):
+        hits = [f"{rel}: {literal}" for rel, literal in self._literals() if stale in literal]
+        assert not hits, f"{stale!r} is back ({why}):\n" + "\n".join(hits)
+
+    def test_the_trial_notice_asks_when_the_trial_ends(self):
+        main = (self.ROOT / "ViewModels" / "MainViewModel.cs").read_text(encoding="utf-8-sig")
+        notice = main.split("public void MaybeNotifyTrialEnding()")[1].split("\n    }")[0]
+        assert "ShellCopy.TrialEndingTitle(ends.ToLocalTime(), DateTime.Now)" in notice
+        assert '"Your free trial ends tomorrow"' not in notice, "it is also sent in the final hours"
+
+    def test_the_tray_balloon_asks_what_is_running(self):
+        window = (self.ROOT / "MainWindow.xaml.cs").read_text(encoding="utf-8-sig")
+        closing = window.split("protected override void OnClosing(")[1].split("\n    }")[0]
+        assert "ShellCopy.ClosedToTray(Vm.IsSprintRunning, AppBlockerService.IsWithinSleepWindow(Vm.Settings))" in closing
+
+    def test_delete_everything_says_what_happened_to_the_seat(self):
+        privacy = (self.ROOT / "Services" / "DataPrivacyService.cs").read_text(encoding="utf-8-sig")
+        delete = privacy.split("public static async Task DeleteEverythingAsync(")[1]
+        assert "seatReport?.Invoke(result);" in delete, "the caller must learn whether the seat was freed"
+        vm = (self.ROOT / "ViewModels" / "SettingsViewModel.cs").read_text(encoding="utf-8-sig")
+        handler = vm.split("private async Task DeleteEverythingAsync()")[1].split("\n    }")[0]
+        assert "ConfirmDeleteDialog.AskDeleteEverything(licensed)" in handler
+        told = handler.index("ConfirmDeleteDialog.Tell(ShellCopy.SeatAfterDelete(seat.SeatReleased))")
+        assert handler.index("await DataPrivacyService.DeleteEverythingAsync(") < told < handler.index("_main.RestartToFirstRun();"), \
+            "said after the delete and before the restart takes the page away"
+        xaml = (self.ROOT / "Views" / "ConfirmDeleteDialog.xaml").read_text(encoding="utf-8-sig")
+        assert "freed for another device" not in xaml
+        assert 'AutomationProperties.AutomationId="ConfirmDeleteSeatText"' in xaml
+
+    def test_the_momentum_in_the_sprint_complete_notice_is_a_whole_number(self):
+        vm = (self.ROOT / "ViewModels" / "TodayViewModel.cs").read_text(encoding="utf-8-sig")
+        notice = vm.split('NotificationKind.SprintComplete, "Sprint complete",')[1].split(";")[0]
+        assert "ShellCopy.SprintComplete(_current.PlannedMinutes, S.MomentumScore)" in notice
+        assert ":0.0}" not in notice
+
+    def test_the_site_and_the_email_say_only_what_is_so(self):
+        email = (self.REPO / "Server" / "email.js").read_text(encoding="utf-8")
+        assert "the only copy we send" not in email, "the Lost your key form sends it again"
+        checkout = (self.REPO / "Website" / "checkout.js").read_text(encoding="utf-8")
+        assert "This page expects" not in checkout and "<code>session_id</code>" not in checkout
+        index = (self.REPO / "Website" / "index.html").read_text(encoding="utf-8")
+        assert "process name" not in index
+
+
+class TestPlansButtonsComeFromNamedStyles:
+    """
+    Overhaul item 29: Plans' row and header buttons were hand-built
+    (Height="36" Padding="14,0", with 32 and 28 px strays) beside standard 40 px
+    ones on the same cards. They now use BtnCompact, the reference design's
+    small button at this app's scale, and no button on Plans sets its own
+    size.
+    """
+
+    VIEWS = Path(DESKTOP_DIR) / "Views"
+    THEME = (Path(DESKTOP_DIR) / "Styles" / "Theme.xaml").read_text(encoding="utf-8")
+    PLANS = ("BlockedAppsView.xaml", "ScheduleView.xaml", "PlansView.xaml", "SleepBlockingView.xaml")
+
+    @staticmethod
+    def button_tags(xaml: str) -> list[str]:
+        xaml = re.sub(r"<!--.*?-->", "", xaml, flags=re.S)
+        return re.findall(r"<(?:Button|ToggleButton)\b[^>]*>", xaml)
+
+    def test_the_compact_button_is_one_style_at_the_icon_buttons_height(self):
+        compact = self.THEME.split('<Style x:Key="BtnCompact"')[1].split("</Style>")[0]
+        assert 'BasedOn="{StaticResource BtnBase}"' in compact
+        assert '<Setter Property="Height" Value="36"/>' in compact
+        assert '<Setter Property="Padding" Value="14,0"/>' in compact
+        icon = self.THEME.split('<Style x:Key="BtnIcon"')[1].split("</Style>")[0]
+        assert '<Setter Property="Height" Value="36"/>' in icon, \
+            "New template and the More button beside it must stay the same height"
+
+    @pytest.mark.parametrize("view", PLANS)
+    def test_no_button_on_plans_sets_its_own_height_or_padding(self, view):
+        for tag in self.button_tags((self.VIEWS / view).read_text(encoding="utf-8")):
+            for attribute in (" Height=", " Padding=", " Width=", " MinHeight=", " FontSize="):
+                assert attribute not in tag.replace("\n", " "), f"{view}: {tag[:120]}"
+
+    @pytest.mark.parametrize("view,auto_id", [
+        ("BlockedAppsView.xaml", "NewProfileButton"),
+        ("BlockedAppsView.xaml", "{Binding Name, StringFormat=EditBlocklist_{0}}"),
+        ("ScheduleView.xaml", "EditSleepBlockingButton"),
+        ("ScheduleView.xaml", "NewTemplateButton"),
+        ("ScheduleView.xaml", "{Binding Name, StringFormat=EditTemplate_{0}}"),
+        ("ScheduleView.xaml", "{Binding Name, StringFormat=PlansTemplateStart_{0}}"),
+    ])
+    def test_row_and_header_buttons_use_the_compact_style(self, view, auto_id):
+        xaml = (self.VIEWS / view).read_text(encoding="utf-8")
+        tag = xaml.split(f'AutomationProperties.AutomationId="{auto_id}"')[0].rsplit("<Button", 1)[1]
+        assert 'Style="{StaticResource BtnCompact}"' in tag
+
+    def test_history_uses_the_same_compact_style(self):
+        xaml = (self.VIEWS / "HistoryView.xaml").read_text(encoding="utf-8")
+        assert 'Height="36" Padding="14,0"' not in xaml
+        assert xaml.count('Style="{StaticResource BtnCompact}"') == 3
+
+
+class TestEveryOverlayIsOnTheRedesignsSurfaces:
+    """
+    Overhaul item 29: first run and the trial-ended screen were raised cards in
+    sentence case, while the terms gate and the activation prompt kept the
+    plain card with a capital eyebrow, and the toast kept pre-redesign tokens
+    and a shadow of its own.
+    """
+
+    WINDOW = (Path(DESKTOP_DIR) / "MainWindow.xaml").read_text(encoding="utf-8-sig")
+
+    def block(self, start: str, end: str) -> str:
+        return self.WINDOW.split(start, 1)[1].split(end, 1)[0]
+
+    def overlays(self) -> dict[str, str]:
+        return {
+            "activation prompt": self.block("activation link (1.4) -->", "terms gate (legal 2.3) -->"),
+            "terms gate": self.block("terms gate (legal 2.3) -->", "<!-- toast -->"),
+        }
+
+    def test_the_gate_and_the_prompt_are_raised_cards_like_first_run(self):
+        first_run = self.block("first run (F18) -->", "activation link (1.4) -->")
+        assert 'Style="{StaticResource CardRaised}" Padding="32,24"' in first_run, "the pattern these follow"
+        for name, xaml in self.overlays().items():
+            assert 'Style="{StaticResource CardRaised}" Padding="32,24"' in xaml, name
+            assert 'Style="{StaticResource Card}"' not in xaml, name
+
+    def test_no_overlay_shouts_in_capitals(self):
+        for name, xaml in self.overlays().items():
+            assert 'Style="{StaticResource Eyebrow}"' not in xaml, name
+            for text in re.findall(r'\bText="([^"{]+)"', xaml):
+                assert text != text.upper(), (name, text)
+                assert "!" not in text, (name, text)
+
+    def test_the_terms_gate_still_has_no_default_button(self):
+        """Enter must never agree to the terms: it takes a deliberate click, or Tab and Space."""
+        gate = self.overlays()["terms gate"]
+        assert "IsDefault" not in gate
+        for auto_id in ("TermsGatePanel", "TermsDataLossText", "TermsAgreementText", "OpenTermsButton",
+                        "OpenPrivacyButton", "TermsVersionText", "AcceptTermsButton"):
+            assert f'AutomationProperties.AutomationId="{auto_id}"' in self.WINDOW, auto_id
+        for auto_id in ("ActivationLinkKey", "ConfirmActivationButton", "DismissActivationButton"):
+            assert f'AutomationProperties.AutomationId="{auto_id}"' in self.WINDOW, auto_id
+
+    def test_the_toast_is_the_e3_surface_with_no_colours_of_its_own(self):
+        toast = self.WINDOW.split("<!-- toast -->", 1)[1]
+        tag = toast.split("<Border", 1)[1].split(">", 1)[0]
+        assert 'Style="{StaticResource Flyout}"' in tag
+        assert "Background=" not in tag and "BorderBrush=" not in tag
+        assert "DropShadowEffect" not in toast, "the shadow is the style's ShadowE3"
+        assert 'AutomationProperties.AutomationId="ToastText"' in toast

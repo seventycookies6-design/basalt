@@ -13,6 +13,12 @@
     <Version>1.0.0</Version>
     <Product>Basalt</Product>
     <Company>Basalt</Company>
+    <!-- The file description. Windows reads it for the name beside a
+         notification, in Task Manager and in the file's Properties, and it
+         defaults to the assembly name, which is still FlowShield (the exe keeps
+         that name so installed copies keep updating). Without this, a
+         notification from Basalt said it came from "FlowShield". -->
+    <AssemblyTitle>Basalt</AssemblyTitle>
     <!-- Single-instance + tray behaviour relies on STA; default for WPF. -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 
@@ -34,29 +40,10 @@
     <EmbeddedResource Include="Data\app_suggestions.json" LogicalName="FlowShield.app_suggestions.json" />
     <Resource Include="Assets\FlowShield.ico" />
     <Resource Include="Assets\FlowShield.Running.ico" />
-    <!-- Ships beside the exe: the Lucide icons are ISC and the runtime and
-         Velopack are MIT, and all three require their notice to travel with
-         the binary (LEGAL_CHECKLIST 8.2). -->
+    <!-- Ships beside the exe: the runtime, ProtectedData and Velopack are MIT,
+         and each requires its notice to travel with the binary
+         (LEGAL_CHECKLIST 8.2). -->
     <Content Include="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!-- Inter (SIL Open Font License), embedded so the app never depends on a
-         web font service or what happens to be installed on the customer's
-         machine (DESIGN_SYSTEM.md §3). Only the weights the §3 scale actually
-         uses in-app — Bold is a site-hero-only weight, so it isn't embedded
-         here. -->
-    <Resource Include="Assets\Fonts\Inter-Regular.ttf" />
-    <Resource Include="Assets\Fonts\Inter-Medium.ttf" />
-    <Resource Include="Assets\Fonts\Inter-SemiBold.ttf" />
-    <!-- Inter Display, the tighter optical size §3 allows for the timer and
-         stat numbers (UI-SPEC.md A4): one static weight, SemiBold, since
-         nothing in the scale needs any other Display weight. -->
-    <Resource Include="Assets\Fonts\InterDisplay-SemiBold.ttf" />
-    <!-- Copied to the output, not just kept in the repo: the OFL asks for
-         its text to travel with the font, and embedded resources carry the
-         font but not the licence. THIRD-PARTY-NOTICES.txt points at it. -->
-    <Content Include="Assets\Fonts\OFL.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

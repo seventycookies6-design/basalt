@@ -615,4 +615,11 @@ class TestLostKeySiteForm:
         js = (Path(WEBSITE_DIR) / "checkout.js").read_text(encoding="utf-8")
         handler = js.split("lost-key-form")[1].split("addEventListener")[1]
         handler = handler.split("\n    var nav")[0]
-        assert "payload.message" in handler
+        # The wording now comes from lostKeyOutcome (overhaul item 11b), which
+        # shows the server's own sentence on a success and never branches on
+        # anything about the address.
+        assert "lostKeyOutcome(res.status, payload)" in handler
+        outcome = js.split("function lostKeyOutcome(status, payload)")[1].split("\n  }\n")[0]
+        assert "payload.message" in outcome
+        assert "email" not in outcome.split("payload.message")[0].replace("supportEmail", ""), \
+            "the success wording must not depend on the address"

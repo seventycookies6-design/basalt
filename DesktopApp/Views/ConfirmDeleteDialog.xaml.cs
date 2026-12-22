@@ -25,6 +25,36 @@ public partial class ConfirmDeleteDialog : Window
         AutomationProperties.SetName(ConfirmButton, confirmLabel);
     }
 
+    /// <summary>Delete everything's own dialog; on a licensed PC it adds what happens to the seat.</summary>
+    public static bool AskDeleteEverything(bool licensed)
+    {
+        var dialog = new ConfirmDeleteDialog();
+        if (licensed)
+        {
+            dialog.SeatText.Text = Models.ShellCopy.DeleteWillTryToFreeSeat;
+            dialog.SeatText.Visibility = Visibility.Visible;
+        }
+        return dialog.ShowDialog() == true;
+    }
+
+    /// <summary>
+    /// The same card with one sentence and OK: nothing to confirm, nothing
+    /// destructive. Used to say what happened to the seat after a delete.
+    /// </summary>
+    public static void Tell(string message)
+    {
+        var dialog = new ConfirmDeleteDialog(message, "OK");
+        dialog.CancelButton.Visibility = Visibility.Collapsed;
+        dialog.ConfirmButton.Style = (Style)dialog.FindResource("BtnPrimary");
+        dialog.ConfirmButton.IsDefault = true;
+        // Not IsCancel as well: with a Click handler that would set DialogResult twice.
+        dialog.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.Escape) { e.Handled = true; dialog.Close(); }
+        };
+        dialog.ShowDialog();
+    }
+
     /// <summary>Shows the question and returns true only when the destructive button was pressed.</summary>
     public static bool Ask(string question, string confirmLabel) =>
         new ConfirmDeleteDialog(question, confirmLabel).ShowDialog() == true;

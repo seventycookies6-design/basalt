@@ -17,33 +17,58 @@ public static class BreakCopy
     {
         if (onBreak)
             return inSleepWindow
-                ? $"The sprint's shield is down, but your nightly sleep shield is still up — blocked apps are still closed until it ends at {sleepEndsText}."
+                ? $"The sprint's shield is down, but your sleep window is still open — blocked apps are still closed until it ends at {sleepEndsText}."
                 : "The shield is down. Blocked apps are allowed until the break ends.";
 
         if (isLong)
             return inSleepWindow
-                ? $"{CycleState.LongBreakEvery} sprints in a row, so this break is {minutes} minutes. The sprint's shield comes down, but your nightly sleep shield stays up until {sleepEndsText}, so blocked apps are still closed."
+                ? $"{CycleState.LongBreakEvery} sprints in a row, so this break is {minutes} minutes. The sprint's shield comes down, but your sleep window stays open until {sleepEndsText}, so blocked apps are still closed."
                 : $"{CycleState.LongBreakEvery} sprints in a row, so this break is {minutes} minutes. The shield stays down while it runs.";
 
         return inSleepWindow
-            ? $"{minutes} minutes with the sprint's shield down, but your nightly sleep shield stays up until {sleepEndsText}, so blocked apps are still closed."
+            ? $"{minutes} minutes with the sprint's shield down, but your sleep window stays open until {sleepEndsText}, so blocked apps are still closed."
             : $"{minutes} minutes with the shield down. It changes nothing about your momentum.";
     }
 
+    /// <summary>The break card's title while a cycle waits to be started again.</summary>
+    public const string PausedTitle = "Cycle paused";
+
     /// <summary>
-    /// The state line under the ring while a break runs. At its line the ring
-    /// has about 177 px; since #304 the line wraps, centred, inside that. The
-    /// two resumed lines are too long for one line, so they break after the
-    /// dash themselves rather than wherever the width runs out ("the shield /
-    /// is down"). Tier 5 lays out each one in the real view.
+    /// The break card while a cycle is paused (overhaul item 7b): the break's
+    /// end was seen late, so the next sprint was not started. It says only
+    /// what is known (the break ended a while ago) and what pressing the
+    /// button does at this shield: at Soft nothing is closed, so nothing says
+    /// it will be.
+    /// </summary>
+    /// <param name="cycleLabel">"Sprint 2 of 3", as <see cref="CycleState.CycleLabel"/> writes it.</param>
+    /// <param name="closesOpenApps">The shield closes blocked apps (Firm and Sealed).</param>
+    public static string PausedText(string cycleLabel, bool closesOpenApps)
+    {
+        var text = $"The break ended a while ago, so {LowerFirst(cycleLabel)} was not started for you. Start it when you are ready.";
+        return closesOpenApps
+            ? text + " Blocked apps that are open will be asked to close."
+            : text;
+    }
+
+    /// <summary>The notification for the same moment.</summary>
+    public static string PausedNotice(string cycleLabel) =>
+        $"The break ended a while ago. {cycleLabel} starts when you say so.";
+
+    private static string LowerFirst(string text) =>
+        text.Length == 0 ? text : char.ToLowerInvariant(text[0]) + text[1..];
+
+    /// <summary>
+    /// The status line beside "Now" while a break runs (#431; it sat under
+    /// the ring until the redesign). It says which shield is up: inside the
+    /// nightly sleep window only the sprint's shield comes down (#304).
     /// </summary>
     /// <param name="resumed">The break was picked up again after Basalt restarted (F5).</param>
     public static string Caption(bool inSleepWindow, bool resumed) => (resumed, inSleepWindow) switch
     {
-        (false, false) => "Break — the shield is down",
-        (true, false) => "Break resumed —\nthe shield is down",
-        (false, true) => "Break — sleep shield still up",
-        (true, true) => "Break resumed —\nsleep shield still up",
+        (false, false) => "On a break. The shield is down.",
+        (true, false) => "Break resumed. The shield is down.",
+        (false, true) => "On a break. The sleep window is still open.",
+        (true, true) => "Break resumed. The sleep window is still open.",
     };
 
     /// <summary>
@@ -54,6 +79,6 @@ public static class BreakCopy
     /// <param name="inSleepWindow">The nightly sleep window is open when the sprint ends.</param>
     /// <param name="sleepEndsText">When the sleep window closes, as the Sleep Blocking page writes it.</param>
     public static string EndingSoon(bool inSleepWindow, string sleepEndsText) => inSleepWindow
-        ? $"Nearly there — the sprint's shield comes down when the time is up, but your nightly sleep shield stays up until {sleepEndsText}."
+        ? $"Nearly there — the sprint's shield comes down when the time is up, but your sleep window stays open until {sleepEndsText}."
         : "Nearly there — the shield comes down when the time is up.";
 }

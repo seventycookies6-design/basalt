@@ -189,18 +189,21 @@ class TestNoOneClickEscape:
 class TestCustomSprintLengthsWired:
     """The Custom option must exist in the view and be bound to the viewmodel."""
 
+    # #431: the length pickers live in the setup panel, ids and all.
+    PANEL = Path(DESKTOP_DIR) / "Views" / "SetupPanel.xaml"
+
     def test_the_view_has_a_custom_sprint_option(self):
-        view = (Path(DESKTOP_DIR) / "Views" / "TodayView.xaml").read_text(encoding="utf-8")
+        view = self.PANEL.read_text(encoding="utf-8")
         assert 'AutomationProperties.AutomationId="SprintLength_Custom"' in view
-        assert "Custom…" in view
+        assert 'Content="Custom"' in view
 
     def test_the_custom_input_is_bound(self):
-        view = (Path(DESKTOP_DIR) / "Views" / "TodayView.xaml").read_text(encoding="utf-8")
+        view = self.PANEL.read_text(encoding="utf-8")
         assert 'AutomationProperties.AutomationId="CustomMinutesInput"' in view
         assert "{Binding CustomMinutes" in view
 
     def test_the_existing_presets_are_still_present(self):
-        view = (Path(DESKTOP_DIR) / "Views" / "TodayView.xaml").read_text(encoding="utf-8")
+        view = self.PANEL.read_text(encoding="utf-8")
         for length in (15, 25, 45, 60, 90):
             assert f'SprintLength_{length}' in view, f"preset {length} min was removed"
 
@@ -210,7 +213,7 @@ class TestCustomSprintLengthsWired:
         Bound to SelectedMinutes, typing "15" on the way to "150" lit the
         15-minute preset and WPF's radio group unchecked Custom mid-keystroke.
         """
-        view = (Path(DESKTOP_DIR) / "Views" / "TodayView.xaml").read_text(encoding="utf-8")
+        view = self.PANEL.read_text(encoding="utf-8")
         assert "{Binding SelectedMinutes, Converter={StaticResource IntEq}" not in view
         assert view.count("{Binding PresetMinutes, Converter={StaticResource IntEq}") == 5
 
@@ -267,7 +270,10 @@ class TestSprintSummaryCard:
     def test_the_abandoned_wording_stays_neutral(self):
         viewmodel = (Path(DESKTOP_DIR) / "ViewModels" / "TodayViewModel.cs").read_text(encoding="utf-8")
         assert "It'll recover." in viewmodel
-        assert "No distractions caught" in viewmodel
+        # #431: the distraction line is a sentence from TodayCopy now.
+        copy = (Path(DESKTOP_DIR) / "Models" / "TodayCopy.cs").read_text(encoding="utf-8")
+        assert '"No blocked app was opened."' in copy
+        assert "TodayCopy.Distractions(" in viewmodel
 
 
 # ============================ sprint intention (F13)
@@ -332,10 +338,12 @@ class TestSprintIntentionGuard:
     def test_the_ring_and_the_card_each_show_the_intention(self):
         view = self.XAML.read_text(encoding="utf-8")
         assert 'AutomationProperties.AutomationId="SprintIntentionText"' in view
-        card = view[view.find("sprint summary"):]
-        card = card[:card.find("journal prompt")]
-        assert 'AutomationProperties.AutomationId="SummaryIntentionText"' in card
-        assert "SummaryIntentionVisible" in card
+        # #431: the card says the plan once, in "You planned: …. What moved?"
+        # (the same fact is not stated twice), so SummaryIntentionText went.
+        journal = view[view.find("journal prompt"):]
+        assert 'Text="{Binding JournalPromptTitle}"' in journal
+        vm = self.VM.read_text(encoding="utf-8")
+        assert '$"You planned: {LastSessionIntention}. What moved?"' in vm
 
     def test_a_long_intention_cannot_break_the_timer_ring(self):
         # A long line wrapped to five lines inside the ring and pushed the
@@ -393,14 +401,16 @@ class TestDistractionCountIsPerApp:
         """
         source = self.SERVICE.read_text(encoding="utf-8")
         body = source.split("private void Tick", 1)[1]
-        for call in ("KillAll(processes, shield);",):
+        # CloseNow is the kill plus the check that the app went (overhaul item 5).
+        for call in ("CloseNow(key, app, processes, shield,",):
             for fragment in body.split(call)[:-1]:
                 tail = fragment.rsplit("\n", 3)[-3:]
                 assert not any("if (firstSighting)" in line for line in tail), (
                     "a kill must never be guarded by the first-sighting check, "
                     "or a second process of an already-counted app would survive"
                 )
-        assert "KillAll(processes, shield);" in body
+        assert "CloseNow(key, app, processes, shield," in body
+        assert "KillAll(processes, shield, quiet: alreadyReported)" in body
 
     def test_reporting_is_what_the_first_sighting_check_guards(self):
         source = self.SERVICE.read_text(encoding="utf-8")
@@ -482,7 +492,9 @@ class TestResumingDoesNotCreditTimeFlowShieldWasClosed:
             "the heartbeat is the one place that records another watched stretch"
         )
         resume = vm.split("case SprintResume.Resume:", 1)[1].split("break;", 1)[0]
-        assert "saved.LastSeenUtc = now;" in resume
+        # Overhaul item 8: last seen is the resumed sprint clock's now, which is
+        # the PC's clock unless that was set back while Basalt was closed.
+        assert "saved.LastSeenUtc = resumedClock.Now(resumedAt);" in resume
         assert "NoteStillWatching" not in resume, (
             "resuming must not credit the sprint with the time Basalt was closed "
             "-- that is the whole bug"
@@ -575,7 +587,7 @@ class TestTimeUpAfterSleepUsesWatchedTime:
         branch = resume.split("case SprintResume.Resume:", 1)[1].split(
             "case SprintResume.RecordCompleted:", 1
         )[0]
-        advance = branch.find("saved.LastSeenUtc = now")
+        advance = branch.find("saved.LastSeenUtc = ")
         seed_region = branch[:advance] if advance >= 0 else ""
         assert advance >= 0 and "WatchedMinutes" in seed_region and "WatchedSoFar" in seed_region, (
             "the Resume branch must seed missing WatchedMinutes from WatchedSoFar "
@@ -772,7 +784,10 @@ class TestACompletedSprintDoesNotCountTheSleep300:
             args = [arg.strip() for arg in call.group(1).split(",")]
             if args[1:2] != ["_endsAtUtc"]:
                 problems.append(f"the planned end passed must be _endsAtUtc, not {args[1:2]}")
-            if args[3:5] != ["DateTime.UtcNow", "completed"]:
+            # Overhaul item 8: "now" is the sprint's own clock, which counts
+            # the sleep (so the cap still matters) and ignores a changed PC
+            # clock. The bare DateTime.UtcNow is rejected above and here.
+            if args[3:5] != ["SprintNow", "completed"]:
                 problems.append(f"now and completed must be passed as such, not {args[3:5]}")
         return problems
 
@@ -849,3 +864,453 @@ class TestMilestoneCardClearsOnTheNextSprint:
         begin = today.split("private void BeginRunning(")[1].split("\n    }\n")[0]
         assert "JournalPromptVisible = false;" in begin
         assert "MilestoneNoticeVisible = false;" in begin
+
+
+# ========== the open-apps question has a way back (overhaul item 7a)
+
+class TestTheOpenAppsQuestionHasAWayBack:
+    """
+    Pressing Start with a blocked app open put up a question with two answers,
+    "Close them now" and "Start anyway", and both started the sprint. Start,
+    Set up and the plan field were hidden behind it, so the only way out of a
+    press made by mistake was to start a sprint and then cancel it.
+    """
+
+    VM = Path(DESKTOP_DIR) / "ViewModels" / "TodayViewModel.cs"
+    XAML = Path(DESKTOP_DIR) / "Views" / "TodayView.xaml"
+    TARGET = "flowshield-test-target"
+
+    def _panel(self) -> str:
+        xaml = self.XAML.read_text(encoding="utf-8")
+        return xaml.split("What is already open, before the shield goes up", 1)[1] \
+                   .split("sprint summary (F12)", 1)[0]
+
+    def _button(self, automation_id: str) -> str:
+        panel = self._panel()
+        at = panel.index(f'AutomationProperties.AutomationId="{automation_id}"')
+        return panel[panel.rindex("<Button", 0, at):panel.index("/>", at)]
+
+    def test_the_question_has_a_third_answer_that_is_a_button(self):
+        button = self._button("NotNowButton")
+        assert 'Content="Not now"' in button
+        assert 'Command="{Binding NotNowCommand}"' in button
+        assert 'Style="{StaticResource BtnQuiet}"' in button, (
+            "quiet: one Primary per view, and that is Close them now"
+        )
+
+    def test_escape_presses_it(self):
+        assert 'IsCancel="True"' in self._button("NotNowButton")
+        for other in ("CloseThemNowButton", "StartAnywayButton"):
+            assert "IsCancel" not in self._button(other), (
+                "two cancel buttons in one window make Escape move focus instead of acting"
+            )
+
+    def test_the_two_ways_to_start_are_still_there(self):
+        for automation_id in ("CloseThemNowButton", "StartAnywayButton",
+                              "RunningAppsTitle", "RunningAppsExplanation", "RunningAppsList"):
+            assert f'AutomationProperties.AutomationId="{automation_id}"' in self._panel()
+
+    def test_not_now_starts_nothing_and_closes_nothing(self):
+        source = self.VM.read_text(encoding="utf-8")
+        body = source.split("private void LeaveRunningAppsQuestion()", 1)[1].split("\n    }\n", 1)[0]
+        code = "\n".join(line for line in body.splitlines() if not line.strip().startswith("//"))
+        assert "RunningAppsPanelVisible = false;" in code
+        for forbidden in ("StartSprint(", "BeginRunning(", "AskToClose", "StartEnforcing", ".Kill("):
+            assert forbidden not in code, f"Not now must not reach {forbidden}"
+        assert "_runningAppsAnswered = false;" in code, (
+            "the next press of Start has to ask again, not start as if it had been answered"
+        )
+        assert "_startingAnnouncedName = null;" in code, (
+            "a schedule's name must not announce a later sprint begun by hand"
+        )
+        assert "_notNowCommand ??= new RelayCommand(LeaveRunningAppsQuestion)" in source
+
+    def test_the_ready_state_comes_back_with_the_question_gone(self):
+        source = self.VM.read_text(encoding="utf-8")
+        line = next(l for l in source.splitlines() if "public bool ReadyVisible =>" in l)
+        assert "!RunningAppsPanelVisible" in line
+
+    def _decoy(self, tmp_path):
+        import os
+        import shutil
+        import subprocess
+        exe = tmp_path / f"{self.TARGET}.exe"
+        shutil.copy2(Path(os.environ["WINDIR"]) / "System32" / "PING.EXE", exe)
+        return subprocess.Popen(
+            [str(exe), "-n", "300", "127.0.0.1"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    def _ask(self, app, tmp_path):
+        process = self._decoy(tmp_path)
+        app.navigate_to_tab("Blocked Apps")
+        assert app.add_blocked_app(self.TARGET)
+        time.sleep(0.6)
+        app.navigate_to_tab("Today")
+        app.choose("Shield_Firm")
+        time.sleep(0.4)
+        app.start_sprint(confirm_open_apps=False)
+        assert app.exists("RunningAppsTitle", timeout=5)
+        return process
+
+    @pytest.mark.ui
+    def test_not_now_goes_back_to_ready_and_start_asks_again(self, fresh_app, tmp_path):
+        process = self._ask(fresh_app, tmp_path)
+        try:
+            fresh_app.click("NotNowButton")
+            assert fresh_app.exists("StartSprintButton", timeout=5), "Start must be back"
+            assert not fresh_app.exists("RunningAppsTitle", timeout=1)
+            assert not fresh_app.exists("StopSprintButton", timeout=1), "no sprint may have started"
+            assert not verify.read_settings().get("ActiveSprint"), "nothing was saved as running"
+            assert process.poll() is None, "Not now must not close the open app"
+
+            # Asked again on the next press, and the answer still starts it.
+            fresh_app.start_sprint(confirm_open_apps=False)
+            assert fresh_app.exists("RunningAppsTitle", timeout=5), (
+                "the second press started without asking"
+            )
+            fresh_app.click("StartAnywayButton")
+            assert fresh_app.exists("StopSprintButton", timeout=5)
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+    @pytest.mark.ui
+    def test_escape_is_not_now(self, fresh_app, tmp_path):
+        process = self._ask(fresh_app, tmp_path)
+        try:
+            fresh_app.window.set_focus()
+            fresh_app.window.type_keys("{ESC}")
+            assert fresh_app.exists("StartSprintButton", timeout=5), "Escape must go back to ready"
+            assert not fresh_app.exists("RunningAppsTitle", timeout=1)
+            assert not fresh_app.exists("StopSprintButton", timeout=1)
+            assert process.poll() is None
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+
+# ============ sprint time ignores PC clock changes (overhaul item 8)
+
+class TestThePcClockCannotMoveASprint:
+    """
+    Elapsed time was DateTime.UtcNow minus the start. Forty minutes into a
+    Sealed sprint, setting the clock back an hour made it negative, which read
+    as "inside the grace period": Cancel sprint, one click, no wait, no phrase,
+    no record. Setting it forward past halfway finished the sprint with full
+    momentum, the goal's minutes and a streak day.
+    """
+
+    VM = DESKTOP / "ViewModels" / "TodayViewModel.cs"
+    CLOCK = DESKTOP / "Models" / "SprintClock.cs"
+
+    @staticmethod
+    def _code(source: str) -> str:
+        return re.sub(r"(^|\s)//[^\n]*", r"\1", source)
+
+    def _member(self, marker: str) -> str:
+        source = self._code(self.VM.read_text(encoding="utf-8"))
+        start = source.index(marker)
+        opening = source.index("{", start)
+        depth = 0
+        for index in range(opening, len(source)):
+            depth += source[index] == "{"
+            depth -= source[index] == "}"
+            if depth == 0:
+                return source[opening + 1:index]
+        raise AssertionError(marker)
+
+    def test_setting_the_clock_back_does_not_reopen_cancel(self):
+        from core.model_probe import probe
+        read = probe({"cmd": "sprint-clock", "minutes": 60, "shield": "Sealed",
+                      "start": {"wall": 0, "mono": 100},
+                      "reads": [{"wall": 2400 - 3600, "mono": 2500}]})["reads"][0]
+        assert read["elapsed"] == 2400
+        assert read["flow"] == "Sealed"
+
+    def test_setting_the_clock_forward_does_not_finish_the_sprint(self):
+        from core.model_probe import probe
+        read = probe({"cmd": "sprint-clock", "minutes": 90, "shield": "Sealed",
+                      "start": {"wall": 0, "mono": 100},
+                      "reads": [{"wall": 2760 + 7200, "mono": 2860}]})["reads"][0]
+        assert read["over"] is False and read["remaining"] == 2640
+
+    def test_elapsed_comes_from_the_sprint_clock(self):
+        source = self._code(self.VM.read_text(encoding="utf-8"))
+        line = next(l for l in source.splitlines() if "private TimeSpan Elapsed =>" in l)
+        assert "_clock.Elapsed(MonotonicMs)" in line
+        assert "DateTime.UtcNow" not in line, "the PC's clock is what could be set back"
+
+    def test_the_count_is_one_that_runs_through_sleep(self):
+        source = self.VM.read_text(encoding="utf-8")
+        assert "private static long MonotonicMs => Environment.TickCount64;" in source
+        clock = self.CLOCK.read_text(encoding="utf-8")
+        assert "asleep or hibernating" in clock and "Stopwatch" in clock, (
+            "the choice of count, and why not Stopwatch, is written down"
+        )
+        code = self._code(clock)
+        for forbidden in ("DateTime.UtcNow", "DateTime.Now", "Environment.TickCount", "Stopwatch"):
+            assert forbidden not in code.split("public sealed class SprintClock", 1)[1], (
+                f"SprintClock must stay pure: it is handed both clocks, and reads neither ({forbidden})"
+            )
+
+    def test_the_tick_and_the_end_rules_use_the_sprints_own_now(self):
+        tick = self._member("private void OnTick()")
+        running = tick.split("if (!IsRunning)", 1)[1]
+        assert "var now = SprintNow;" in running
+        assert "DateTime.UtcNow" not in running, (
+            "time up, the heartbeat and the half-watched rule must not read the PC's clock"
+        )
+        assert "var remaining = _endsAtUtc - now;" in running
+
+        request = self._member("public bool RequestEnd()")
+        assert "DateTime.UtcNow" not in request
+        assert "_endUnlocksUtc = SprintNow + EndSprintPolicy.DelayFor(_endFlow, EndedEarlyRecently);" in request
+
+        panel = self._member("private void UpdateEndPanel()")
+        assert "DateTime.UtcNow" not in panel, (
+            "or the wait before End anyway is skipped by setting the clock forward"
+        )
+        assert "var wait = _endUnlocksUtc - SprintNow;" in panel
+
+    def test_the_clock_is_anchored_at_start_and_at_resume(self):
+        start = self._member("private void StartSprint()")
+        assert "SprintClock.Started(now, CycleState.SprintLength(SelectedMinutes), MonotonicMs)" in start
+        resume = self._member("public void ResumeInterruptedSprint(")
+        assert "SprintClock.Resumed(saved.StartedUtc" in resume
+        assert "TimeSpan.FromMinutes(saved.WatchedSoFar), now, resumedAt)" in " ".join(resume.split()), (
+            "the watched time is the floor that stops a set-back clock rewinding a resumed sprint"
+        )
+        begin = self._member("private void BeginRunning(")
+        assert "_clock = clock;" in begin and "_endsAtUtc = clock.EndsUtc;" in begin
+        assert "DateTime.UtcNow" not in begin
+
+    def test_the_shown_end_follows_the_pc_clock(self):
+        source = self._code(self.VM.read_text(encoding="utf-8"))
+        assert ("public DateTime EndsAtUtc => _clock?.DisplayEndUtc(MonotonicMs, DateTime.UtcNow) "
+                "?? _endsAtUtc;") in source
+        assert "RingEndsText = TodayCopy.Until(EndsAtUtc.ToLocalTime());" in source
+
+
+# ===== a Sealed exit that costs something, said up front (overhaul item 22)
+
+class TestSealedExitCostsSomething:
+    """
+    Sealed's exit was a 30-second wait and the phrase "end my sprint", printed
+    in the panel it was typed into: the same speed bump every time, and one
+    paste long. The sentence is now new each time and has to be typed, the
+    wait grows with early ends, and Today says so before Start.
+    """
+
+    VM = DESKTOP / "ViewModels" / "TodayViewModel.cs"
+    XAML = DESKTOP / "Views" / "TodayView.xaml"
+    CODE_BEHIND = DESKTOP / "Views" / "TodayView.xaml.cs"
+    POLICY = DESKTOP / "Models" / "EndSprintPolicy.cs"
+    DRIVER = Path(DESKTOP_DIR).parent / "automation" / "desktop" / "app_controller.py"
+
+    def _element(self, automation_id: str, tag: str) -> str:
+        xaml = self.XAML.read_text(encoding="utf-8")
+        at = xaml.index(f'AutomationProperties.AutomationId="{automation_id}"')
+        return xaml[xaml.rindex(f"<{tag}", 0, at):xaml.index("/>", at)]
+
+    # ---- (a) a new sentence, typed
+
+    def test_the_fixed_phrase_is_gone_from_the_app(self):
+        for path in (self.VM, self.XAML, self.POLICY):
+            source = path.read_text(encoding="utf-8")
+            code = "\n".join(l for l in source.splitlines() if not l.strip().startswith(("//", "<!--")))
+            assert "end my sprint" not in code, f"{path.name} still carries the fixed phrase"
+
+    def test_the_panel_generates_a_sentence_each_time_it_opens(self):
+        source = self.VM.read_text(encoding="utf-8")
+        request = source.split("public bool RequestEnd()", 1)[1].split("\n    }\n", 1)[0]
+        assert "SealedSentence.Generate(Random.Shared, EndPhrase)" in request, (
+            "generated where the panel opens, and told the last one so it cannot repeat"
+        )
+        panel = source.split("private void UpdateEndPanel()", 1)[1].split("\n    }\n", 1)[0]
+        assert panel.count("EndSprintPolicy.PhraseMatches(PhraseText, EndPhrase)") == 2, (
+            "the countdown line and the button's gate both compare against the sentence shown"
+        )
+
+    def test_the_sentence_is_text_that_cannot_be_selected(self):
+        shown = self._element("EndPhraseText", "TextBlock")
+        assert 'Text="{Binding EndPhrase}"' in shown, "a TextBlock: nothing in it can be selected or copied"
+        assert "PhraseRequired" in shown
+
+    def test_the_input_keeps_its_id_and_refuses_paste_every_way_in(self):
+        box = self._element("EndPhraseInput", "TextBox")
+        for refusal in ('DataObject.Pasting="OnEndPhrasePasting"',
+                        'CommandManager.PreviewCanExecute="OnEndPhraseCanExecute"',
+                        'PreviewKeyDown="OnEndPhraseKeyDown"',
+                        'PreviewDragEnter="OnEndPhraseDrag"', 'PreviewDragOver="OnEndPhraseDrag"',
+                        'PreviewDrop="OnEndPhraseDrag"',
+                        'AllowDrop="False"', 'ContextMenu="{x:Null}"'):
+            assert refusal in box, f"the sentence box is missing {refusal}"
+
+        code = self.CODE_BEHIND.read_text(encoding="utf-8")
+        pasting = code.split("private void OnEndPhrasePasting(", 1)[1].split("\n", 1)[0]
+        assert "e.CancelCommand()" in pasting
+        can = code.split("private void OnEndPhraseCanExecute(", 1)[1].split("\n    }\n", 1)[0]
+        assert "ApplicationCommands.Paste" in can and "e.CanExecute = false;" in can and "e.Handled = true;" in can
+        keys = code.split("private void OnEndPhraseKeyDown(", 1)[1].split("\n    }\n", 1)[0]
+        assert "Key.V" in keys and "ModifierKeys.Control" in keys, "Ctrl+V"
+        assert "Key.Insert" in keys and "ModifierKeys.Shift" in keys, "Shift+Insert"
+        assert "e.Handled = true;" in keys
+        drag = code.split("private void OnEndPhraseDrag(", 1)[1].split("\n    }\n", 1)[0]
+        assert "DragDropEffects.None" in drag and "e.Handled = true;" in drag
+
+    def test_the_real_sentence_and_matching(self):
+        from core.model_probe import probe
+        first, second = probe({"cmd": "sealed-sentence", "seed": 3, "count": 2})["sentences"]
+        assert first != second and len(first.split()) == 8
+        assert probe({"cmd": "phrase-matches", "typed": first.upper(), "phrase": first})["matches"] is True
+        assert probe({"cmd": "phrase-matches", "typed": first, "phrase": second})["matches"] is False, (
+            "the sentence from last time must not confirm this time"
+        )
+        assert probe({"cmd": "phrase-matches", "typed": "end my sprint", "phrase": first})["matches"] is False
+
+    # ---- (b) the wait grows
+
+    def test_the_real_wait_grows_and_is_capped(self):
+        from core.model_probe import probe
+        waits = [probe({"cmd": "sealed-wait", "ended_early": n})["seconds"] for n in range(6)]
+        assert waits == [30, 60, 120, 240, 300, 300]
+
+    def test_the_end_panel_uses_the_grown_wait(self):
+        source = self.VM.read_text(encoding="utf-8")
+        request = source.split("public bool RequestEnd()", 1)[1].split("\n    }\n", 1)[0]
+        assert "EndSprintPolicy.DelayFor(_endFlow, EndedEarlyRecently)" in request
+        assert ("private int EndedEarlyRecently => "
+                "EndSprintPolicy.EndedEarlyRecently(S.Sessions, DateTime.UtcNow);") in source
+
+    # ---- (c) said before Start
+
+    def test_today_states_the_cost_under_the_selector_when_sealed_is_picked(self):
+        line = self._element("SealedCostText", "TextBlock")
+        assert 'Text="{Binding SealedCostText}"' in line
+        assert "SealedCostVisible" in line
+        xaml = self.XAML.read_text(encoding="utf-8")
+        assert xaml.index('AutomationProperties.AutomationId="Shield_Sealed"') \
+            < xaml.index('AutomationProperties.AutomationId="SealedCostText"') \
+            < xaml.index('AutomationProperties.AutomationId="IntentionInput"'), "under the shield selector"
+
+        source = self.VM.read_text(encoding="utf-8")
+        assert "public bool SealedCostVisible => !IsRunning && SelectedShield == ShieldLevel.Sealed;" in source
+        cost = source.split("public string SealedCostText =>", 1)[1].split(";", 1)[0]
+        assert "EndSprintPolicy.SealedWait(EndedEarlyRecently)" in cost, (
+            "the line must state the wait the end panel will really use"
+        )
+
+    def test_the_line_follows_the_shield_and_the_history(self):
+        source = self.VM.read_text(encoding="utf-8")
+        setter = source.split("public ShieldLevel SelectedShield", 1)[1].split("\n    }\n", 1)[0]
+        assert "Raise(nameof(SealedCostVisible));" in setter and "Raise(nameof(SealedCostText));" in setter
+        stats = source.split("Raise(nameof(SealedRestartHintVisible));\n        // A sprint just ended early", 1)[1][:200]
+        assert "Raise(nameof(SealedCostText));" in stats, "an early end changes the wait the line states"
+
+    # ---- (d) the UI driver reads the sentence
+
+    def test_the_driver_reads_the_sentence_instead_of_knowing_it(self):
+        driver = self.DRIVER.read_text(encoding="utf-8")
+        assert 'def stop_sprint(self, *, phrase: str | None = None) -> None:' in driver
+        stop = driver.split("def stop_sprint(", 1)[1].split("\n    def ", 1)[0]
+        assert "self.end_phrase()" in stop
+        phrase = driver.split("def end_phrase(", 1)[1].split("\n    def ", 1)[0]
+        assert 'self.text_of("EndPhraseText"' in phrase
+        assert 'phrase: str = "end my sprint"' not in driver, (
+            "a fixed phrase in the driver would fail every Sealed end in the UI suite"
+        )
+
+    def test_short_timers_still_shorten_sealeds_wait(self):
+        from core.model_probe import probe
+        assert probe({"cmd": "sealed-wait", "ended_early": 5, "short": True})["seconds"] == 8
+        driver = self.DRIVER.read_text(encoding="utf-8")
+        stop = driver.split("def stop_sprint(", 1)[1].split("\n    def ", 1)[0]
+        assert "time.time() + 15" in stop, "the driver's wait for End anyway outlasts the short 8 s"
+
+    @pytest.mark.ui
+    def test_sealed_shows_a_new_sentence_each_time_and_refuses_paste(self, fresh_app):
+        import subprocess
+
+        fresh_app.navigate_to_tab("Today")
+        fresh_app.select_shield("Sealed")
+        time.sleep(0.4)
+        cost = fresh_app.text_of("SealedCostText")
+        assert "typed sentence" in cost and "-second wait" in cost, cost
+
+        fresh_app.start_sprint()
+        fresh_app.wait_out_grace_period()
+
+        fresh_app.click("StopSprintButton")
+        first = fresh_app.end_phrase()
+        assert len(first.split()) == 8, first
+        fresh_app.click("KeepGoingButton")
+        time.sleep(0.5)
+
+        fresh_app.click("StopSprintButton")
+        second = fresh_app.end_phrase()
+        assert second != first, "the sentence must be new each time the panel opens"
+
+        # Paste it instead of typing it: nothing may land in the box.
+        subprocess.run(["clip"], input=second, text=True, check=True)
+        box = fresh_app.element("EndPhraseInput", control_type="Edit")
+        box.click_input()
+        box.type_keys("^v", pause=0.05)
+        time.sleep(0.4)
+        assert fresh_app.text_of("EndPhraseInput") == "", "Ctrl+V pasted the sentence"
+        box.type_keys("+{INSERT}", pause=0.05)
+        time.sleep(0.4)
+        assert fresh_app.text_of("EndPhraseInput") == "", "Shift+Insert pasted the sentence"
+
+        # Typed, it confirms once the wait is over.
+        box.type_keys(second, with_spaces=True, pause=0.01)
+        fresh_app.wait_until_control_enabled("EndAnywayButton", timeout=25)
+        fresh_app.click("EndAnywayButton")
+        time.sleep(1.0)
+        assert "early" in fresh_app.session_state().lower()
+
+
+# ===== "Not now" gives the break back (overhaul review of item 7a)
+
+class TestNotNowKeepsTheBreak:
+    """
+    "Start next sprint" on the break card ended the break, and took its offer
+    away, before the open-apps question was asked. With only two ways to
+    answer, both of which start, that order did not matter. Once the question
+    had "Not now", saying it left Today with the break already gone: a running
+    break cut short, or an earned one no longer on offer, for a sprint that
+    never started.
+    """
+
+    VM = Path(DESKTOP_DIR) / "ViewModels" / "TodayViewModel.cs"
+
+    @staticmethod
+    def _code(body: str) -> str:
+        return "\n".join(l for l in body.splitlines() if not l.strip().startswith("//"))
+
+    def test_start_next_sprint_does_not_end_the_break_itself(self):
+        source = self.VM.read_text(encoding="utf-8")
+        body = source.split("private void StartNextSprint()", 1)[1].split("\n    }\n", 1)[0]
+        code = self._code(body)
+        assert "StartSprint();" in code
+        assert "EndBreak(" not in code, "the break must outlive a question answered Not now"
+        assert "BreakOfferVisible = false" not in code, "so must the offer of one"
+
+    def test_the_break_ends_only_after_the_question_is_answered(self):
+        source = self.VM.read_text(encoding="utf-8")
+        body = source.split("private void StartSprint()", 1)[1].split("\n    }\n", 1)[0]
+        code = self._code(body)
+        asked = code.index("RunningAppsPanelVisible = true;")
+        ended = code.index("EndBreak(notify: false);")
+        assert asked < ended, "StartSprint ends the break before it has asked"
+        # The question returns without starting; nothing between it and the
+        # return may end the break.
+        waiting = code[asked:code.index("return;", asked)]
+        assert "EndBreak(" not in waiting
+
+    def test_not_now_does_not_end_a_break_either(self):
+        source = self.VM.read_text(encoding="utf-8")
+        body = source.split("private void LeaveRunningAppsQuestion()", 1)[1].split("\n    }\n", 1)[0]
+        code = self._code(body)
+        for forbidden in ("EndBreak(", "BreakOfferVisible = false", "_cycle ="):
+            assert forbidden not in code, f"Not now must not reach {forbidden}"

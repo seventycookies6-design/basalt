@@ -719,11 +719,115 @@ class TestFriendlyErrorDialog:
         assert "FriendlyErrorDialog" in app, \
             "App.xaml.cs must show the friendly dialog on an unhandled exception"
         assert 'Text="Something went wrong."' in dialog
-        assert "seventycookies6-design.github.io/flowshield/support.html" in code_behind, \
+        # Overhaul item 12: the link is built from the website address in
+        # force, not its own constant, so a host move carries it along.
+        assert "AppAddresses.SupportPage(website)" in code_behind, \
             "the friendly dialog must link to the support page"
+        addresses = (Path(DESKTOP_DIR) / "Models" / "AppAddresses.cs").read_text(encoding="utf-8")
+        assert '/support.html' in addresses.split("public static string SupportPage(")[1].split(";")[0]
+        assert "https://" not in code_behind, "no address of its own in the dialog"
 
     def test_the_dialog_does_not_promise_what_it_cannot_verify(self):
         dialog = (Path(DESKTOP_DIR) / "Views" / "FriendlyErrorDialog.xaml").read_text(
             encoding="utf-8").lower()
         for claim in ("still guarding", "are safe", "is safe", "protected"):
             assert claim not in dialog, f"the error dialog claims '{claim}' but cannot verify it"
+
+
+class TestLogsHelpSupport:
+    """
+    Overhaul item 31. The logger wrote an error's type and message only, kept
+    the file name it chose at its first write for as long as the copy ran, and
+    never removed a file. Copy details in the error dialog carried no trace
+    either. tier1's TestLogFilesRollAndExpire runs the rules; this pins that
+    the logger and the dialog use them.
+    """
+
+    LOG = Path(DESKTOP_DIR) / "Services" / "Log.cs"
+    DIALOG = Path(DESKTOP_DIR) / "Views" / "FriendlyErrorDialog.xaml.cs"
+
+    def test_an_error_is_logged_with_its_trace(self):
+        log = self.LOG.read_text(encoding="utf-8")
+        error = log.split("public static void Error(string message, Exception ex)")[1].split(";")[0]
+        assert "LogFiles.Describe(ex)" in error
+        assert "ex.Message" not in error, "the message alone cannot be traced to a line"
+        models = (Path(DESKTOP_DIR) / "Models" / "LogFiles.cs").read_text(encoding="utf-8")
+        assert "public static string Describe(Exception ex) => ex.ToString();" in models
+
+    def test_the_file_name_is_worked_out_for_every_line(self):
+        log = self.LOG.read_text(encoding="utf-8")
+        write = log.split("private static void Write(string level, string message)")[1].split("\n    }")[0]
+        assert "LogFiles.NameFor(now)" in write, "a copy running past midnight must move to the new day's file"
+        assert "_path" not in log, "the path must not be cached again"
+        assert "public static string Path => System.IO.Path.Combine(Folder, LogFiles.NameFor(DateTime.Now));" in log
+
+    def test_old_files_are_pruned_once_and_failure_is_swallowed(self):
+        log = self.LOG.read_text(encoding="utf-8")
+        write = log.split("private static void Write(string level, string message)")[1].split("\n    }")[0]
+        assert "if (!_pruned)" in write and "Prune(folder, now);" in write
+        prune = log.split("private static void Prune(string folder, DateTime now)")[1]
+        assert "LogFiles.Expired(names, now)" in prune, "only names the rule recognises may be deleted"
+        assert prune.count("catch") >= 2, "a locked file or an unreadable folder must not stop logging"
+
+    def test_a_fatal_error_is_logged_with_its_trace_too(self):
+        app = (Path(DESKTOP_DIR) / "App.xaml.cs").read_text(encoding="utf-8")
+        assert 'Log.Error("fatal", fatal);' in app
+
+    def test_copy_details_carries_the_trace_and_the_version(self):
+        dialog = self.DIALOG.read_text(encoding="utf-8")
+        assert "_diagnostic = Diagnostic(exception);" in dialog
+        diagnostic = dialog.split("private static string Diagnostic(Exception exception)")[1].split("\n    }")[0]
+        assert "LogFiles.Describe(exception)" in diagnostic
+        assert "Log.Path" in diagnostic and "GetName().Version" in diagnostic
+
+
+class TestAStartStraightToTheTrayStillWorks:
+    """
+    Overhaul item 17. After Start with Windows (--tray) the window is never
+    shown, so it had no handle: the global hotkey, registered against the
+    handle in OnSourceInitialized, did nothing until the window was first
+    opened. And the error dialog set its Owner to that never-shown window,
+    which WPF refuses by throwing, inside the unhandled-exception handler.
+    """
+
+    WINDOW = Path(DESKTOP_DIR) / "MainWindow.xaml.cs"
+    DIALOG = Path(DESKTOP_DIR) / "Views" / "FriendlyErrorDialog.xaml.cs"
+
+    def test_a_tray_start_creates_the_handle_without_showing_the_window(self):
+        window = self.WINDOW.read_text(encoding="utf-8")
+        start = window.split("public bool StartInTray()", 1)[1].split("\n    }")[0]
+        assert "EnsureHandleWhileHidden();" in start
+        assert "Show();" not in start, "the window must stay hidden on a tray start"
+        ensure = window.split("private void EnsureHandleWhileHidden()")[1].split("\n    }")[0]
+        assert "new WindowInteropHelper(this).EnsureHandle();" in ensure
+        assert "catch (Exception ex)" in ensure, "no handle costs the hotkey, never the tray start"
+
+    def test_the_hotkey_is_registered_when_the_handle_arrives(self):
+        window = self.WINDOW.read_text(encoding="utf-8")
+        initialized = window.split("protected override void OnSourceInitialized(EventArgs e)")[1].split("\n    }")[0]
+        assert "SetUpGlobalHotkey();" in initialized, \
+            "EnsureHandle raises SourceInitialized, which is where the hotkey is registered"
+
+    def test_the_error_dialog_never_takes_an_owner_that_is_not_on_screen(self):
+        dialog = self.DIALOG.read_text(encoding="utf-8")
+        assert "Owner = Application.Current?.MainWindow;" not in dialog
+        constructor = dialog.split("public FriendlyErrorDialog(Exception exception)")[1].split("\n    }")[0]
+        assert "ShownOwner(Application.Current?.MainWindow) is { } owner" in constructor
+        fallback = constructor.split("else")[1]
+        assert "WindowStartupLocation = WindowStartupLocation.CenterScreen;" in fallback
+        assert "ShowInTaskbar = true;" in fallback, "an ownerless dialog must be findable"
+        shown = dialog.split("private static Window? ShownOwner(Window? candidate)")[1].split(";")[0]
+        assert "IsLoaded: true" in shown and "IsVisible: true" in shown
+        assert "WindowState.Minimized" in shown
+
+    def test_showing_the_dialog_cannot_throw_out_of_the_handler(self):
+        dialog = self.DIALOG.read_text(encoding="utf-8")
+        show = dialog.split("public static void ShowFor(Exception exception)")[1].split("\n    }")[0]
+        assert "new FriendlyErrorDialog(exception).ShowDialog();" in show
+        assert "catch (Exception ex)" in show and "finally" in show
+        assert "if (_open) return;" in show, "an error on a timer must not stack dialogs"
+        app = (Path(DESKTOP_DIR) / "App.xaml.cs").read_text(encoding="utf-8")
+        handler = app.split("private static void OnDispatcherUnhandledException(")[1].split("\n    }")[0]
+        assert "Views.FriendlyErrorDialog.ShowFor(e.Exception);" in handler
+        assert "e.Handled = true;" in handler
+

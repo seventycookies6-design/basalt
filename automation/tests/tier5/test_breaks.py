@@ -193,3 +193,161 @@ class TestBreakCommandsRefreshCanExecute:
         for signature, expected_calls, customer_message in methods:
             body = source.split(signature, 1)[1].split("\n    }", 1)[0]
             assert body.count("CommandManager.InvalidateRequerySuggested();") == expected_calls, customer_message
+
+
+# ===================== cycles keep their promise (overhaul item 7b)
+
+class TestACycleDoesNotStallOnOpenApps:
+    """
+    3 x 25, Discord opened in the break: when the break ran out StartSprint
+    put up the open-apps question and returned. Nothing was enforced until
+    someone answered it, in a window that may be in the tray, although "Back
+    to it" had already been announced.
+    """
+
+    TODAY_VM = Path(DESKTOP_DIR) / "ViewModels" / "TodayViewModel.cs"
+
+    def _start(self) -> str:
+        source = self.TODAY_VM.read_text(encoding="utf-8")
+        return source.split("private void StartSprint()", 1)[1].split("\n    }\n", 1)[0]
+
+    def test_mid_cycle_the_question_counts_as_answered(self):
+        start = self._start()
+        skip = "if (!_cycle.AsksAboutOpenApps) _runningAppsAnswered = true;"
+        assert skip in start
+        assert start.index(skip) < start.index("if (!_runningAppsAnswered)"), (
+            "decided before the question, or the cycle still stops to ask"
+        )
+
+    def test_the_real_rule_does_not_ask_mid_cycle(self):
+        from core.model_probe import probe
+        assert probe({"cmd": "cycle-open-apps", "planned": 3, "done": 1})["asks"] is False
+        assert probe({"cmd": "cycle-open-apps", "planned": 0, "done": 0})["asks"] is True
+
+    def test_enforcement_is_what_deals_with_the_open_app(self):
+        """
+        Not a second closing path: the sprint starts, and the blocker warns and
+        closes the app as it does one opened mid-sprint.
+        """
+        source = self.TODAY_VM.read_text(encoding="utf-8")
+        begin = source.split("private void BeginRunning(", 1)[1].split("\n    }\n", 1)[0]
+        assert "_main.Blocker.BeginEnforcing(_current.Shield);" in begin
+        start = self._start()
+        for forbidden in (".Kill(", "CloseMainWindow", "AskToClose"):
+            assert forbidden not in start
+
+    def test_a_question_left_up_goes_when_the_sprint_starts(self):
+        start = self._start()
+        latch = start.index("_runningAppsAnswered = false;")
+        assert "RunningAppsPanelVisible = false;" in start[latch:latch + 200]
+
+
+class TestASleptThroughBreakNeverStartsASprint:
+    """
+    Lid closed during a cycle's break, opened the next morning: the first tick
+    ended the break and started sprint 2, Sealed included, with nobody there.
+    The restart path already refused this; the wake path did not.
+    """
+
+    TODAY_VM = Path(DESKTOP_DIR) / "ViewModels" / "TodayViewModel.cs"
+    XAML = Path(DESKTOP_DIR) / "Views" / "TodayView.xaml"
+
+    def _tick(self) -> str:
+        source = self.TODAY_VM.read_text(encoding="utf-8")
+        return source.split("private void OnBreakTick()", 1)[1].split("\n    }\n", 1)[0]
+
+    def test_the_tick_asks_the_rule_before_it_starts_anything(self):
+        tick = self._tick()
+        ask = "if (_cycle.WhenBreakRunsOut(-remaining) == BreakRunOut.PauseCycle)"
+        assert ask in tick
+        assert tick.index(ask) < tick.index("ContinueCycleOrIdle();"), (
+            "the late check has to come before the path that starts the next sprint"
+        )
+        paused = tick[tick.index(ask):tick.index("ContinueCycleOrIdle();")]
+        assert "PauseCycle();" in paused and "return;" in paused
+        assert "EndBreak(notify: false);" in paused, (
+            "'Back to it' must not be announced for a sprint that is not starting"
+        )
+
+    def test_the_real_rule_pauses_a_late_cycle(self):
+        from core.model_probe import probe
+        late = probe({"cmd": "cycle-break-run-out", "planned": 3, "done": 1, "late_seconds": 9 * 3600})
+        assert late["decision"] == "PauseCycle"
+        on_time = probe({"cmd": "cycle-break-run-out", "planned": 3, "done": 1, "late_seconds": 1})
+        assert on_time["decision"] == "StartNextSprint"
+
+    def test_pausing_starts_no_sprint_and_no_enforcement(self):
+        source = self.TODAY_VM.read_text(encoding="utf-8")
+        pause = source.split("private void PauseCycle()", 1)[1].split("\n    }\n", 1)[0]
+        for forbidden in ("StartSprint(", "BeginRunning(", "BeginEnforcing", "StartBreak("):
+            assert forbidden not in pause, f"pausing must not reach {forbidden}"
+        assert "CyclePaused = true;" in pause
+        assert "BreakOfferVisible = true;" in pause, "the break card is where the next sprint is offered"
+        assert "CommandManager.InvalidateRequerySuggested();" in pause, (
+            "set from a timer tick: without the requery Start next sprint stays disabled"
+        )
+
+    def test_the_paused_card_offers_the_sprint_and_a_way_out(self):
+        xaml = self.XAML.read_text(encoding="utf-8")
+        card = xaml.split('x:Name="BreakButtons"', 1)[1].split("</WrapPanel>", 1)[0]
+        assert 'AutomationProperties.AutomationId="StartNextSprintButton"' in card
+        at = card.index('AutomationProperties.AutomationId="EndCycleButton"')
+        button = card[card.rindex("<Button", 0, at):card.index("/>", at)]
+        assert 'Command="{Binding EndCycleCommand}"' in button
+        assert "Visibility=\"{Binding CyclePaused, Converter={StaticResource BoolVis}}\"" in button
+        assert 'Style="{StaticResource BtnPrimary}"' not in card, "no permanently primary button beside Start"
+        view = self.XAML.with_suffix(".xaml.cs").read_text(encoding="utf-8")
+        assert 'vm.JournalPromptVisible ? "BtnPrimary" : "BtnGhost"' in view, (
+            "the break is primary only during the journal prompt"
+        )
+
+    def test_no_new_break_is_offered_while_paused(self):
+        source = self.TODAY_VM.read_text(encoding="utf-8")
+        assert "public bool StartBreakVisible => BreakOfferVisible && !IsOnBreak && !CyclePaused;" in source
+        start_break = source.split("private void StartBreak()", 1)[1].split("\n    }\n", 1)[0]
+        assert "!StartBreakVisible" in start_break, "refused in the view model, not only hidden"
+
+    def test_the_pause_goes_with_the_card(self):
+        source = self.TODAY_VM.read_text(encoding="utf-8")
+        setter = source.split("public bool BreakOfferVisible", 1)[1].split("\n    }\n", 1)[0]
+        assert "if (!value) CyclePaused = false;" in setter
+
+    def test_ending_the_cycle_records_nothing(self):
+        source = self.TODAY_VM.read_text(encoding="utf-8")
+        end = source.split("public RelayCommand EndCycleCommand", 1)[1].split("}, () => CyclePaused);", 1)[0]
+        assert "_cycle = CycleState.Nothing;" in end
+        for forbidden in ("ApplyMomentum", "S.Sessions", "MomentumScore", "CurrentStreak", "StartSprint("):
+            assert forbidden not in end, f"ending a paused cycle must not touch {forbidden}"
+
+
+class TestANoteBeingTypedSurvivesTheNextSprint:
+    """
+    Sprint 1 of 3 ends, the break starts by itself, the note is half typed
+    when the break runs out: BeginRunning hid the card and the text was gone.
+    """
+
+    TODAY_VM = Path(DESKTOP_DIR) / "ViewModels" / "TodayViewModel.cs"
+
+    def test_the_note_is_kept_before_the_card_is_hidden_and_before_the_save(self):
+        source = self.TODAY_VM.read_text(encoding="utf-8")
+        start = source.split("private void StartSprint()", 1)[1].split("\n    }\n", 1)[0]
+        keep = start.index("KeepTypedNote();")
+        assert keep < start.index("_main.SaveSettings();"), "kept in the same save as the new sprint"
+        assert keep < start.index("BeginRunning("), "BeginRunning is what hides the card"
+        assert start.index("if (!_runningAppsAnswered)") < keep, (
+            "only once the sprint is really starting: a question still waiting keeps the card"
+        )
+
+    def test_it_goes_to_the_sprint_save_note_writes_to(self):
+        source = self.TODAY_VM.read_text(encoding="utf-8")
+        keep = source.split("private void KeepTypedNote()", 1)[1].split("\n    }\n", 1)[0]
+        assert "JournalNote.KeptWhenTheCardCloses(JournalPromptVisible, JournalText)" in keep
+        assert "S.Sessions.LastOrDefault()" in keep and "last.Journal = note;" in keep
+        save = source.split("private void SaveJournal()", 1)[1].split("\n    }\n", 1)[0]
+        assert "S.Sessions.LastOrDefault()" in save
+
+    def test_the_real_rule_keeps_text_and_drops_blanks(self):
+        from core.model_probe import probe
+        assert probe({"cmd": "journal-kept", "visible": True, "typed": " wrote the intro "})["note"] == "wrote the intro"
+        assert probe({"cmd": "journal-kept", "visible": True, "typed": "  "})["note"] is None
+        assert probe({"cmd": "journal-kept", "visible": False, "typed": "stale"})["note"] is None

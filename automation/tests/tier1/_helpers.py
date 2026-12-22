@@ -191,9 +191,14 @@ def momentum_after_ending(score: float, shield: str) -> float:
     return round(max(0.0, score * 0.85 - 2), 1)
 
 
-def phrase_matches(typed: str) -> bool:
-    """Mirror of EndSprintPolicy.PhraseMatches."""
-    return " ".join((typed or "").split()).lower() == "end my sprint"
+def phrase_matches(typed: str, phrase: str = "the quiet river rests gently beside the garden") -> bool:
+    """
+    Mirror of EndSprintPolicy.PhraseMatches. Since overhaul item 22 the phrase
+    is the sentence the end panel shows, not the fixed "end my sprint"; no
+    sentence, no match.
+    """
+    wanted = " ".join((phrase or "").split()).lower()
+    return bool(wanted) and " ".join((typed or "").split()).lower() == wanted
 
 
 def notification_allowed(kind: str, *, master=True, kind_on=True, sprint_running=False) -> bool:
@@ -326,7 +331,7 @@ class Goal:
     """
 
     def __init__(self, kind=GOAL_NONE, target=0, sessions=None, skips=None,
-                 streak=0, settled=None, met_day=None):
+                 streak=0, settled=None, met_day=None, running_from=None):
         self.kind = kind
         self.target = target
         self.sessions = sessions or []
@@ -334,6 +339,8 @@ class Goal:
         self.streak = streak
         self.settled = settled
         self.met_day = met_day
+        # The day the sprint in progress started on, or None (AppSettings.ActiveSprint).
+        self.running_from = running_from
 
     # ---- rules
 
@@ -386,6 +393,16 @@ class Goal:
         self.streak += 1
         return True
 
+    def close_day(self, day):
+        """Mirror of DailyGoal.CloseDay: a day that is over gets its one verdict."""
+        if self.met_day == day:
+            return
+        verdict = self.judge(day)
+        if verdict == "counted":
+            self.streak += 1
+        elif verdict == "missed":
+            self.streak = 0
+
     def settle(self, today):
         if self.settled is None:
             self.settled = today
@@ -396,18 +413,14 @@ class Goal:
                 self.count_day_if_newly_counted(today)
             return
 
-        day = self.settled + timedelta(days=1)
-        while day <= today:
-            verdict = self.judge(day)
-            if day == today:
-                self.count_day_if_newly_counted(today)
-                break
-            if verdict == "counted":
-                self.streak += 1
-            elif verdict == "missed":
-                self.streak = 0
+        # From the settled day itself: it was only ever looked at while open.
+        day = self.settled
+        while day < today and self.running_from != day:
+            self.close_day(day)
             day += timedelta(days=1)
-        self.settled = today
+        self.settled = day
+        if day == today:
+            self.count_day_if_newly_counted(today)
 
     def note_progress(self, today) -> bool:
         """Mirror of DailyGoal.NoteProgress."""
@@ -468,6 +481,7 @@ class SoftOverlayPolicy:
 
     def __init__(self):
         self.quiet_until: dict[str, float] = {}
+        self.allowed_until: dict[str, float] = {}
         self.sighting: str | None = None
         self.showing = False
         self.tries = 0
@@ -476,6 +490,12 @@ class SoftOverlayPolicy:
     def should_show(self, app: str, now: float) -> bool:
         is_new = self.sighting is None or self.sighting.lower() != app.lower()
         self.sighting = app
+        # Overhaul item 14: an allowance that has run out is a fresh sighting
+        # where the app stands, read once.
+        until = self.allowed_until.get(app.lower())
+        if until is not None and now >= until:
+            del self.allowed_until[app.lower()]
+            is_new = True
         if not is_new:
             return False
         if self.is_quiet(app, now):
@@ -492,6 +512,7 @@ class SoftOverlayPolicy:
 
     def allow_five_minutes(self, app: str, now: float) -> None:
         self._quieten(app, now, self.ALLOW_WINDOW)
+        self.allowed_until[app.lower()] = now + self.ALLOW_WINDOW
 
     def back_to_work(self, app: str, now: float) -> None:
         self.turned_back += 1
@@ -515,6 +536,7 @@ class SoftOverlayPolicy:
 
     def reset(self) -> None:
         self.quiet_until.clear()
+        self.allowed_until.clear()
         self.sighting = None
         self.showing = False
         self.tries = 0
@@ -706,32 +728,30 @@ def break_panel_text(in_window: bool, on_break: bool, is_long: bool, minutes, en
     """
     if on_break:
         if in_window:
-            return ("The sprint's shield is down, but your nightly sleep shield is still up — "
+            return ("The sprint's shield is down, but your sleep window is still open — "
                     f"blocked apps are still closed until it ends at {ends}.")
         return "The shield is down. Blocked apps are allowed until the break ends."
     if is_long:
         if in_window:
             return (f"{long_every} sprints in a row, so this break is {minutes} minutes. "
-                    "The sprint's shield comes down, but your nightly sleep shield stays up "
+                    "The sprint's shield comes down, but your sleep window stays open "
                     f"until {ends}, so blocked apps are still closed.")
         return (f"{long_every} sprints in a row, so this break is {minutes} minutes. "
                 "The shield stays down while it runs.")
     if in_window:
-        return (f"{minutes} minutes with the sprint's shield down, but your nightly sleep "
-                f"shield stays up until {ends}, so blocked apps are still closed.")
+        return (f"{minutes} minutes with the sprint's shield down, but your sleep window "
+                f"stays open until {ends}, so blocked apps are still closed.")
     return f"{minutes} minutes with the shield down. It changes nothing about your momentum."
 
 
 def break_caption(in_window: bool, resumed: bool) -> str:
     """
-    Mirror of BreakCopy.Caption: the state line under the ring while a break
-    runs. Since #304 it may take two lines inside the ring (tier 5 lays each
-    one out), so the resumed pair is parallel again, and each breaks after
-    its dash rather than wherever the width runs out.
+    Mirror of BreakCopy.Caption: the status line beside "Now" while a break
+    runs (#431; it sat under the ring before). One line each, as sentences.
     """
     if in_window:
-        return "Break resumed —\nsleep shield still up" if resumed else "Break — sleep shield still up"
-    return "Break resumed —\nthe shield is down" if resumed else "Break — the shield is down"
+        return "Break resumed. The sleep window is still open." if resumed else "On a break. The sleep window is still open."
+    return "Break resumed. The shield is down." if resumed else "On a break. The shield is down."
 
 
 #: Inside or outside the window × running or offered × long or short.

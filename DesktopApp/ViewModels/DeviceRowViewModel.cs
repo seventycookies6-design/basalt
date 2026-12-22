@@ -15,8 +15,10 @@ public class DeviceRowViewModel : ViewModelBase
         Name = device.IsCurrent ? $"{device.Name} (this PC)" : device.Name;
         DeviceToken = device.DeviceToken;
         IsCurrent = device.IsCurrent;
+        // The PC's own date and time format (current culture), not a fixed
+        // 24-hour pattern.
         LastSeenText = device.LastSeenUtc is { } utc
-            ? $"Last seen {utc.ToLocalTime():d MMM, HH:mm}"
+            ? $"Last seen {TimeText.DateAndTime(utc.ToLocalTime())}"
             : "Last seen unknown";
     }
 

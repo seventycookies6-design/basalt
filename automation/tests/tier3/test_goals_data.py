@@ -325,8 +325,16 @@ class TestHistoryPage:
         assert fresh_app.exists("FocusHeatmap"), "the heatmap never rendered"
         assert "–" in fresh_app.text_of("HeatmapRange"), "the range names both ends"
         assert "best day" in fresh_app.text_of("HeatmapPeak")
-        assert fresh_app.text_of("HeatmapLegendLow") == "Less"
-        assert fresh_app.text_of("HeatmapLegendHigh") == "More"
+        # Overhaul item 26: the legend gives minutes. "More" stands in at the
+        # dark end only while no day in the grid has a whole minute of focus.
+        assert fresh_app.text_of("HeatmapLegendLow") == "0 min"
+        high = fresh_app.text_of("HeatmapLegendHigh")
+        assert high == "More" or high.endswith(" min"), high
+        # #434: the columns have weekday labels. Item 26: the grid is whole
+        # weeks, so the first column is always Monday.
+        today = datetime.now()
+        monday = today - timedelta(days=today.weekday() + 28)
+        assert fresh_app.text_of("HeatmapWeekday") == monday.strftime("%a")
 
     def test_the_export_is_reachable_from_history(self, fresh_app):
         """F17's card stays on Settings; History is the way to it (F16)."""

@@ -13,7 +13,13 @@ using System.Threading;
 
 namespace FlowShield.ModelProbe;
 
-internal static class Commands
+/// <remarks>
+/// Partial on purpose: a new area adds a file <c>Commands.&lt;Area&gt;.cs</c> with a
+/// method <c>private static JsonNode? &lt;Area&gt;AreaCommands(string cmd, JsonObject request)</c>
+/// that returns null for commands it does not know. <see cref="Run"/> finds
+/// those by name, so two changes made at once never edit this file's switch.
+/// </remarks>
+internal static partial class Commands
 {
     /// <summary>Probe times are seconds after this instant, so tests stay readable.</summary>
     private static readonly DateTime Epoch = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -24,6 +30,8 @@ internal static class Commands
         return cmd switch
         {
             "ping" => new JsonObject { ["ok"] = true },
+            "settings-store" => SettingsStore(request),
+            "settings-recovery-copy" => SettingsRecoveryText(request),
             "adaptive-columns" => AdaptiveColumnsLayout(request),
             "ring-size" => RingSize(request),
             "update-policy" => UpdateRules(request),
@@ -68,20 +76,58 @@ internal static class Commands
             "settings-unique-template-name" => SettingsUniqueTemplateName(request),
             "history-week" => HistoryWeek(request),
             "milestones" => MilestonesStep(request),
+            "streak-steps" => RecordCommands.StreakSteps(request),
             "apps-on-shield" => new JsonObject
             {
                 ["label"] = BlocklistCopy.AppsOnShield((int)request["n"]!),
+            },
+            "app-count" => new JsonObject
+            {
+                ["label"] = BlocklistCopy.AppCount((int)request["n"]!),
             },
             "turned-back-text" => new JsonObject
             {
                 ["text"] = HistoryStats.TurnedBackText((int)request["n"]!),
             },
+            // #434: History's weekday labels and momentum this week, and the
+            // welcome's source caption.
+            "heatmap-weekdays" => new JsonObject
+            {
+                ["labels"] = new JsonArray(HistoryStats.WeekdayLabels(HistoryStats.Heatmap(
+                        new List<FocusSession>(),
+                        DateTime.Parse((string)request["today"]!, CultureInfo.InvariantCulture)))
+                    .Select(l => (JsonNode?)JsonValue.Create(l)).ToArray()),
+            },
+            "momentum-week" => new JsonObject
+            {
+                ["change"] = HistoryStats.MomentumChangeThisWeek(
+                    new AppSettings { Sessions = request["sessions"].Deserialize<List<FocusSession>>()! },
+                    DateTime.Parse((string)request["now"]!, CultureInfo.InvariantCulture)),
+            },
+            "momentum-week-text" => new JsonObject
+            {
+                ["text"] = HistoryStats.MomentumWeekText((int)request["change"]!),
+            },
+            "first-run-caption" => new JsonObject
+            {
+                ["text"] = FirstRunPolicy.SourceCaption((string)request["source"]!, (bool)request["on_this_pc"]!),
+            },
             "stopped-apps" => StoppedAppsList(request),
             "sprint-options-summary" => new JsonObject
             {
-                ["text"] = SprintOptionsCopy.Summary((int)request["minutes"]!,
-                    Enum.Parse<ShieldLevel>((string)request["shield"]!), (int)request["cycle"]!),
+                ["text"] = SprintOptionsCopy.Summary((int)request["minutes"]!, (int)request["cycle"]!),
             },
+            "ring-status" => new JsonObject
+            {
+                ["text"] = RingCaption.Status((string)request["lead"]!, (bool)request["in_sleep_window"]!),
+            },
+            "ring-engaged" => new JsonObject
+            {
+                ["engaged"] = RingCaption.Engaged(Enum.Parse<ShieldLevel>((string)request["shield"]!), (int)request["apps"]!),
+                ["resumed"] = RingCaption.Resumed(Enum.Parse<ShieldLevel>((string)request["shield"]!), (int)request["apps"]!),
+            },
+            "today-copy" => TodayCopyProbe(request),
+            "today-up-next" => TodayUpNext(request),
             "start-arg" => StartArg(request),
             "start-arg-for" => new JsonObject { ["arg"] = StartSprintArg.For((string?)request["id"]) },
             "jump-title" => new JsonObject { ["title"] = JumpListText.Title((string)request["name"]!) },
@@ -113,8 +159,35 @@ internal static class Commands
             {
                 ["process"] = PackagedApp.ProcessName((string?)request["exe"]),
             },
-            _ => throw new ArgumentException($"unknown command '{cmd}'"),
+            "backdrop-decide" => BackdropDecide(request),
+            "backdrop-api" => new JsonObject
+            {
+                ["api"] = BackdropPolicy.ApiFor((int)request["build"]!).ToString(),
+                ["requests"] = BackdropPolicy.RequestsMica((int)request["build"]!, (bool?)request["highContrast"] ?? false),
+            },
+            _ => RunAreaCommand(cmd, request)
+                 ?? throw new ArgumentException($"unknown command '{cmd}'"),
         };
+    }
+
+    /// <summary>BackdropPolicy over a list of condition sets (#430).</summary>
+    private static JsonNode BackdropDecide(JsonObject request)
+    {
+        var answers = request["cases"]!.AsArray().Select(node =>
+        {
+            var c = node!.AsObject();
+            var conditions = new BackdropConditions(
+                OsBuild: (int?)c["build"] ?? 26100,
+                TransparencyEnabled: (bool?)c["transparency"] ?? true,
+                BatterySaver: (bool?)c["batterySaver"] ?? false,
+                WindowActive: (bool?)c["active"] ?? true,
+                HighContrast: (bool?)c["highContrast"] ?? false,
+                HardwareRendering: (bool?)c["hardware"] ?? true,
+                BackdropApplied: (bool?)c["applied"] ?? true);
+            var (backdrop, reason) = BackdropPolicy.Explain(conditions);
+            return (JsonNode)new JsonObject { ["backdrop"] = backdrop.ToString(), ["reason"] = reason };
+        }).ToArray();
+        return new JsonObject { ["answers"] = new JsonArray(answers) };
     }
 
 
@@ -267,14 +340,25 @@ internal static class Commands
         var n = (int)request["try"]!;
         var app = (string?)request["app"] ?? "Discord";
         var ends = DateTime.Parse((string?)request["ends"] ?? "2026-09-28T17:45:00", CultureInfo.InvariantCulture);
+        var plan = SoftOverlayCopy.Plan((string?)request["intention"]);
+        var sentence = SoftOverlayCopy.Sentence(app, ends);
         return new JsonObject
         {
-            ["sentence"] = SoftOverlayCopy.Sentence(app, ends, n),
+            ["sentence"] = sentence,
             ["try_line"] = SoftOverlayCopy.TryLine(n),
-            ["intention"] = SoftOverlayCopy.Intention((string?)request["intention"]),
+            ["shows_try_line"] = SoftOverlayCopy.ShowsTryLine(n),
+            ["plan"] = plan,
+            ["headline"] = SoftOverlayCopy.Headline(plan, sentence),
+            ["eyebrow"] = SoftOverlayCopy.Eyebrow(plan.Length > 0, isWebsite: false),
+            ["eyebrow_no_plan"] = SoftOverlayCopy.Eyebrow(false, isWebsite: false),
+            ["website_eyebrow"] = SoftOverlayCopy.Eyebrow(plan.Length > 0, isWebsite: true),
             ["allow_label"] = SoftOverlayCopy.AllowLabel(TimeSpan.FromSeconds((double?)request["allow_left"] ?? 0)),
+            ["lock_wait"] = SoftOverlayCopy.LockWait(TimeSpan.FromSeconds((double?)request["lock_left"] ?? 0.9), reducedMotion: false),
+            ["lock_wait_reduced"] = SoftOverlayCopy.LockWait(TimeSpan.FromSeconds((double?)request["lock_left"] ?? 0.9), reducedMotion: true),
+            ["unlocked"] = SoftOverlayCopy.Unlocked,
+            ["input_lock_ms"] = SoftOverlayPolicy.InputLock.TotalMilliseconds,
+            ["clock"] = SoftOverlayCopy.Clock(TimeSpan.FromSeconds((double?)request["remaining"] ?? 890)),
             ["close_note"] = SoftOverlayCopy.CloseNote,
-            ["website_eyebrow"] = SoftOverlayCopy.WebsiteEyebrow,
             ["website_note"] = SoftOverlayCopy.WebsiteNote,
         };
     }
@@ -701,5 +785,243 @@ internal static class Commands
             stopped.Record((string?)step!["app"], (bool)step["closed"]!);
         if (request["clear"] is { } clear && (bool)clear) stopped.Clear();
         return new JsonObject { ["any"] = stopped.Any, ["title"] = stopped.Title, ["text"] = stopped.Text };
+    }
+
+    private static JsonNode TodayCopyProbe(JsonObject request)
+    {
+        // Times follow the customer's culture; the probe pins one so the wording is checkable.
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+        var at = DateTime.Parse((string?)request["at"] ?? "2026-11-12T22:49:00", CultureInfo.InvariantCulture);
+        var start = DateTime.Parse((string?)request["start"] ?? "2026-11-12T22:04:00", CultureInfo.InvariantCulture);
+        return new JsonObject
+        {
+            ["time"] = TodayCopy.Time(at),
+            ["ends_at"] = TodayCopy.EndsAt(at),
+            ["panel_ends_at"] = TodayCopy.PanelEndsAt(at),
+            ["until"] = TodayCopy.Until(at),
+            ["blocklist"] = TodayCopy.BlocklistLine((string?)request["name"] ?? "Default", (int?)request["apps"] ?? 3),
+            ["today_facts"] = TodayCopy.TodayFacts((int?)request["sprints"] ?? 0, (int?)request["minutes"] ?? 0),
+            ["streak"] = TodayCopy.Streak((int?)request["streak"] ?? 0),
+            ["streak_day"] = TodayCopy.StreakDay((int?)request["streak"] ?? 0),
+            ["momentum_change"] = TodayCopy.MomentumChange((int?)request["delta"] ?? 0, (int?)request["from"] ?? 0),
+            ["minutes_focused"] = TodayCopy.MinutesFocused((int?)request["minutes"] ?? 0),
+            ["result_facts"] = TodayCopy.ResultFacts(Enum.Parse<ShieldLevel>((string?)request["shield"] ?? "Firm"), start, at),
+            ["distractions"] = TodayCopy.Distractions((int?)request["closed"] ?? 0, (int?)request["nudges"] ?? 0,
+                (int?)request["blocks"] ?? 0),
+            ["blocked_so_far"] = TodayCopy.BlockedSoFar((int?)request["blocks"] ?? 0),
+            ["app_names"] = TodayCopy.AppNames((request["names"]?.AsArray() ?? new JsonArray()).Select(n => (string)n!)),
+        };
+    }
+
+    private static JsonNode TodayUpNext(JsonObject request)
+    {
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+        var now = DateTime.Parse((string)request["now"]!, CultureInfo.InvariantCulture);
+        TodayCopy.ScheduledStart? schedule = request["schedule"] is JsonObject s
+            ? new TodayCopy.ScheduledStart(DateTime.Parse((string)s["start"]!, CultureInfo.InvariantCulture),
+                (string)s["name"]!, (int)s["minutes"]!, Enum.Parse<ShieldLevel>((string)s["shield"]!))
+            : null;
+        var line = TodayCopy.UpNext(now, schedule, (bool?)request["sleep"] ?? false,
+            TimeSpan.Parse((string?)request["sleep_start"] ?? "22:30", CultureInfo.InvariantCulture),
+            TimeSpan.Parse((string?)request["sleep_end"] ?? "06:30", CultureInfo.InvariantCulture));
+        return line is { } l ? new JsonObject { ["when"] = l.When, ["what"] = l.What } : new JsonObject { ["none"] = true };
+    }
+
+    // ---- the settings store (overhaul item 4) ----
+
+    /// <summary>
+    /// Runs a list of steps against a real SettingsService in a temp folder
+    /// and reports what each one saw. MomentumScore is the marker: a test
+    /// saves 1, 2, 3 and asks which one came back.
+    /// </summary>
+    private static JsonNode SettingsStore(JsonObject request)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "basalt-probe-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var seen = new JsonArray();
+        try
+        {
+            var service = new SettingsService(dir);
+            var settings = new AppSettings();
+            foreach (var node in request["steps"]!.AsArray())
+            {
+                var step = node!.AsObject();
+                var what = (string)step["do"]!;
+                var result = new JsonObject { ["do"] = what };
+                switch (what)
+                {
+                    case "save":
+                        settings.MomentumScore = (double)step["momentum"]!;
+                        if (step.ContainsKey("key"))
+                        {
+                            settings.LicenseKey = (string)step["key"]!;
+                            settings.IsPro = (string?)step["status"] == "active";
+                            settings.LicenseStatus = (string?)step["status"] ?? "";
+                        }
+                        service.Save(settings);
+                        break;
+                    case "reopen":
+                        // A new process: a new service over the same folder.
+                        service = new SettingsService(dir);
+                        settings = service.Load();
+                        result["outcome"] = service.LastLoad.Outcome.ToString();
+                        result["momentum"] = settings.MomentumScore;
+                        result["key"] = settings.LicenseKey;
+                        result["isPro"] = settings.IsPro;
+                        result["kept"] = service.LastLoad.KeptUnreadableFile is { } kept && File.Exists(kept);
+                        result["restoredWritten"] = service.LastLoad.RestoredCopyWrittenUtc is not null;
+                        result["needsNotice"] = service.LastLoad.NeedsNotice;
+                        break;
+                    case "damage":
+                    {
+                        var target = (string?)step["file"] switch
+                        {
+                            "bak" => service.LastSavePath,
+                            _ => service.SettingsPath,
+                        };
+                        Damage(target, (string)step["how"]!);
+                        break;
+                    }
+                    case "damage-backups":
+                        foreach (var file in Directory.GetFiles(service.BackupDirectory))
+                            Damage(file, (string)step["how"]!);
+                        break;
+                    case "delete":
+                        File.Delete(service.SettingsPath);
+                        break;
+                    case "age-backups":
+                    {
+                        // Pretend every daily backup was made `days` earlier, so
+                        // the next save makes a new one for "today".
+                        var days = (int)step["days"]!;
+                        foreach (var file in Directory.GetFiles(service.BackupDirectory, "settings-*.json")
+                                     .OrderBy(f => f, StringComparer.Ordinal).ToList())
+                        {
+                            var stamp = Path.GetFileNameWithoutExtension(file)["settings-".Length..];
+                            var date = DateTime.ParseExact(stamp, "yyyy-MM-dd", CultureInfo.InvariantCulture).AddDays(-days);
+                            File.Move(file, Path.Combine(service.BackupDirectory, $"settings-{date:yyyy-MM-dd}.json"), overwrite: true);
+                        }
+                        // The service only looks once per day; a new one looks again.
+                        service = new SettingsService(dir);
+                        settings = service.Load();
+                        break;
+                    }
+                    case "reset":
+                        service.Reset();
+                        break;
+                    case "purge":
+                        result["gone"] = service.PurgeEverything();
+                        break;
+                    case "purge-while-open":
+                    {
+                        // Another program (antivirus, sync) has the file open.
+                        using var held = new FileStream(service.SettingsPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                        result["gone"] = service.PurgeEverything();
+                        break;
+                    }
+                    case "restore":
+                    {
+                        var backups = service.ListBackups();
+                        var pick = (string)step["which"]! == "last-save"
+                            ? backups.FirstOrDefault(b => b.IsLastSave)
+                            : backups.Where(b => !b.IsLastSave).OrderBy(b => b.WrittenUtc).FirstOrDefault();
+                        result["found"] = pick is not null;
+                        if (pick is not null)
+                        {
+                            result["ok"] = service.TryRestore(pick.Path, out var error);
+                            result["error"] = error;
+                        }
+                        break;
+                    }
+                    case "restore-path":
+                        result["ok"] = service.TryRestore(Path.Combine(dir, (string)step["name"]!), out var why);
+                        result["error"] = why;
+                        break;
+                    default:
+                        throw new ArgumentException($"unknown settings-store step '{what}'");
+                }
+
+                result["files"] = new JsonArray(Directory.GetFiles(dir).Select(Path.GetFileName)
+                    .OrderBy(n => n, StringComparer.Ordinal).Select(n => (JsonNode?)JsonValue.Create(n)).ToArray());
+                result["dailyBackups"] = Directory.Exists(service.BackupDirectory)
+                    ? Directory.GetFiles(service.BackupDirectory).Length
+                    : 0;
+                result["listed"] = service.ListBackups().Count;
+                seen.Add(result);
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* a temp folder; best effort */ }
+        }
+        return new JsonObject { ["steps"] = seen };
+    }
+
+    private static void Damage(string path, string how)
+    {
+        switch (how)
+        {
+            case "garbage": File.WriteAllText(path, "this is not a settings file"); break;
+            case "empty": File.WriteAllBytes(path, Array.Empty<byte>()); break;
+            case "truncate":
+            {
+                var bytes = File.ReadAllBytes(path);
+                File.WriteAllBytes(path, bytes[..(bytes.Length / 2)]);
+                break;
+            }
+            case "no-data":
+                File.WriteAllText(path, "{\"Version\":1,\"Protected\":true,\"Entropy\":\"FlowShield.v1\",\"WrittenUtc\":\"\",\"Data\":\"\"}");
+                break;
+            case "foreign":
+                // Valid envelope, bytes DPAPI cannot decrypt: another user's file.
+                File.WriteAllText(path, "{\"Version\":1,\"Protected\":true,\"Entropy\":\"FlowShield.v1\",\"WrittenUtc\":\"\",\"Data\":\""
+                    + Convert.ToBase64String(new byte[64]) + "\"}");
+                break;
+            default: throw new ArgumentException($"unknown damage '{how}'");
+        }
+    }
+
+    private static JsonNode SettingsRecoveryText(JsonObject request)
+    {
+        var now = DateTime.Parse((string)request["now"]!, CultureInfo.InvariantCulture);
+        var written = request["writtenLocal"] is { } w
+            ? DateTime.SpecifyKind(DateTime.Parse((string)w!, CultureInfo.InvariantCulture), DateTimeKind.Local).ToUniversalTime()
+            : (DateTime?)null;
+        var report = new SettingsLoadReport(
+            Enum.Parse<SettingsLoadOutcome>((string)request["outcome"]!),
+            written,
+            (bool?)request["kept"] == true ? "settings.json.corrupt-1" : null);
+        var culture = CultureInfo.GetCultureInfo((string?)request["culture"] ?? "en-US");
+        var backup = new SettingsBackup("x", written ?? now.ToUniversalTime(), (bool?)request["lastSave"] == true);
+        return new JsonObject
+        {
+            ["needsNotice"] = report.NeedsNotice,
+            ["title"] = SettingsRecoveryCopy.Title(report),
+            ["body"] = SettingsRecoveryCopy.Body(report, now, culture),
+            ["label"] = SettingsRecoveryCopy.BackupLabel(backup, now, culture),
+            ["question"] = SettingsRecoveryCopy.RestoreQuestion(backup, now, culture),
+        };
+    }
+
+    /// <summary>Asks each <c>*AreaCommands</c> method in the partial class, in name order, until one answers.</summary>
+    private static JsonNode? RunAreaCommand(string cmd, JsonObject request)
+    {
+        var handlers = typeof(Commands)
+            .GetMethods(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)
+            .Where(m => m.Name.EndsWith("AreaCommands", StringComparison.Ordinal))
+            .OrderBy(m => m.Name, StringComparer.Ordinal);
+        foreach (var handler in handlers)
+        {
+            try
+            {
+                if (handler.Invoke(null, new object[] { cmd, request }) is JsonNode answer) return answer;
+            }
+            catch (System.Reflection.TargetInvocationException ex) when (ex.InnerException is not null)
+            {
+                // Surface the command's own failure, not reflection's wrapper.
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+            }
+        }
+        return null;
     }
 }

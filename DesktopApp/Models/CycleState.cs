@@ -110,6 +110,39 @@ public readonly record struct CycleState(
     public static bool OffersBreak(bool completed) => completed;
 
     /// <summary>
+    /// Whether Start asks about blocked apps that are already open (F7).
+    ///
+    /// The question is for someone who has just pressed Start. A cycle's next
+    /// sprint was promised when the cycle began and starts with nobody
+    /// pressing anything, so asking there stalled the cycle: the question sat
+    /// in a window that may be in the tray, nothing was enforced, and "Back
+    /// to it" had already been announced (overhaul item 7b). Mid-cycle the
+    /// sprint starts, and an open blocked app is warned and closed exactly as
+    /// one opened mid-sprint is. "Mid-cycle" needs a sprint already run: the
+    /// first sprint of a cycle is started by a person, and is asked about.
+    /// </summary>
+    public bool AsksAboutOpenApps => !(StartsNextSprint && SprintsDone > 0);
+
+    /// <summary>
+    /// How late a cycle's next sprint may still start by itself. A break's
+    /// last tick lands within a second or two of its end; later than this,
+    /// the PC was asleep (or its clock moved) and nobody may be at the desk.
+    /// </summary>
+    public static readonly TimeSpan LateStartLimit = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// What follows a break whose time is up, seen <paramref name="lateBy"/>
+    /// after its end (overhaul item 7b). A break the PC slept through used to
+    /// start the next sprint on the first tick after waking, hours late and at
+    /// Sealed too. A sprint never starts late by itself: the cycle pauses and
+    /// the break card offers the sprint instead.
+    /// </summary>
+    public BreakRunOut WhenBreakRunsOut(TimeSpan lateBy) =>
+        !StartsNextSprint ? BreakRunOut.GoIdle
+        : lateBy > LateStartLimit ? BreakRunOut.PauseCycle
+        : BreakRunOut.StartNextSprint;
+
+    /// <summary>
     /// The break earned by <paramref name="completedInARow"/> completed sprints:
     /// the long one on every fourth, the short one otherwise.
     /// </summary>
@@ -150,6 +183,19 @@ public readonly record struct CycleState(
 
     /// <summary>The cycle is over; the next Start begins a fresh one.</summary>
     public CycleState OnCycleFinished() => this with { Phase = CyclePhase.Idle, SprintsPlanned = 0, SprintsDone = 0 };
+}
+
+/// <summary>What follows a break whose time is up.</summary>
+public enum BreakRunOut
+{
+    /// <summary>A single sprint's break: Today goes quiet.</summary>
+    GoIdle,
+
+    /// <summary>A cycle with sprints left, seen on time: the next one starts by itself.</summary>
+    StartNextSprint,
+
+    /// <summary>A cycle with sprints left, seen late: wait for someone to start it.</summary>
+    PauseCycle,
 }
 
 /// <summary>What to do with a saved break when Basalt starts again.</summary>

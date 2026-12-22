@@ -15,6 +15,9 @@
   <ItemGroup>
     <Compile Include="..\..\..\DesktopApp\Models\**\*.cs" LinkBase="Models" />
     <Compile Include="..\..\..\DesktopApp\Services\UpdateCoordinator.cs" Link="UpdateCoordinator.cs" />
+    <!-- The settings store itself (overhaul item 4): reading, backups and
+         recovery are file rules worth running for real, in a temp folder. -->
+    <Compile Include="..\..\..\DesktopApp\Services\SettingsService.cs" Link="SettingsService.cs" />
     <Compile Include="..\..\..\DesktopApp\Infrastructure\AdaptiveColumns.cs" Link="AdaptiveColumns.cs" />
     <Compile Include="..\..\..\DesktopApp\Infrastructure\TimerRingSize.cs" Link="TimerRingSize.cs" />
   </ItemGroup>
