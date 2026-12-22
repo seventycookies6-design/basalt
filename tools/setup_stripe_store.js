@@ -304,6 +304,13 @@ async function ensureWebhook(stripe, webhookUrl) {
   return endpoint.secret || null;
 }
 
+/** The server the site uses now. Without it a buyer's key can't be shown. */
+function currentServerUrl() {
+  const current = fs.existsSync(CONFIG_PATH) ? fs.readFileSync(CONFIG_PATH, 'utf8') : '';
+  const found = current.match(/licenseServerUrl:\s*("[^"]*")/);
+  return found ? JSON.parse(found[1]) : '';
+}
+
 function writeSiteConfig({ paymentLink, licenseServerUrl, supportEmail }) {
   const contents = `/*
  * FlowShield site configuration.
@@ -402,7 +409,7 @@ async function main() {
 
   writeSiteConfig({
     paymentLink: link.url,
-    licenseServerUrl: '', // public build has no backend
+    licenseServerUrl: currentServerUrl(),
     supportEmail: process.env.FLOWSHIELD_SUPPORT_EMAIL || 'basaltbrand@gmail.com',
   });
 

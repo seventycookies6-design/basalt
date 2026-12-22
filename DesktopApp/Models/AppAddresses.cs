@@ -18,7 +18,7 @@ public static class AppAddresses
     public const string LicenseServer = "https://flowshield-license-server.onrender.com";
 
     /// <summary>This build's website: the store page, Terms, privacy and help live under it.</summary>
-    public const string Website = "https://REPLACE-ME.pages.dev";
+    public const string Website = "https://basalt-9qg.pages.dev";
 
     /// <summary>
     /// Addresses earlier builds shipped as the license server default. A
