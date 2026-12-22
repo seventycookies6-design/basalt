@@ -14,8 +14,7 @@ if str(ROOT) not in sys.path:
 
 from tools.fix_mojibake import _RUN, _decode_run  # noqa: E402
 
-# VM bench results land in reports/vm/ on purpose ("Testing on a clean machine"
-# in CLAUDE.md), so every report there is allowed, including future ones.
+# VM bench results land in reports/vm/ on purpose (see VM_TESTING.md), so every report there is allowed, including future ones.
 _ALLOWED_FORBIDDEN_PREFIXES = ("reports/vm/",)
 
 # Lines that quote mojibake on purpose, to explain it. Each is pinned by file

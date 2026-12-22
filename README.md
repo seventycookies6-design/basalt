@@ -171,7 +171,9 @@ up, so publishing stays a deliberate, one-person step.
 against each other with a free model (OpenRouter, falling back to NVIDIA), and
 proposes fixes as a pull request labelled `docs-steward`. It may only edit the
 docs listed as `editable` in `tools/doc_steward/config.json`; everything else is
-report-only. See "Doc steward" in `CLAUDE.md` for how it runs and is reviewed.
+report-only. It runs only when someone starts it
+(Actions → Doc steward → Run workflow); the notes at the top of
+`.github/workflows/doc-steward.yml` say how to review what it opens.
 
 ```bash
 python tools/doc_steward/steward.py --full --dry-run
