@@ -1,6 +1,5 @@
 use std::time::Duration;
 
-use basalt_core::blocker::BlockedApp;
 use basalt_core::end::{self, EndFlow};
 use basalt_core::settings::{MAX_MINUTES, MIN_MINUTES, PRESETS, Session, Theme};
 use basalt_core::shield::Shield;
@@ -10,13 +9,16 @@ use egui::{
     Sense, Stroke, Ui, vec2,
 };
 
-use crate::catalog;
+use crate::catalog::{self, Listed};
 use crate::engine::{Engine, Live, Shared, mono_ms};
+use crate::notify::{Desktop, Notifier};
 use crate::theme::{self, Palette};
 
 const WIDTH: f32 = 560.0;
+const HELD_BACK: &str = "Notifications are paused, so Basalt can't warn you before closing an app. \
+                         It leaves blocked apps open while they're paused.";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Page {
     Today,
     Blocklist,
@@ -27,7 +29,7 @@ enum Page {
 pub struct App {
     engine: Shared,
     page: Page,
-    installed: Vec<BlockedApp>,
+    installed: Vec<Listed>,
     minutes: u32,
     shield: Shield,
     intention: String,
@@ -74,16 +76,24 @@ impl eframe::App for App {
 
         // Closing the window mid-sprint would drop the shield, so it is
         // minimised instead. Ending the sprint is how to stop.
-        if e.live().is_some() && ui.input(|i| i.viewport().close_requested()) {
+        let closing = ui.input(|i| i.viewport().close_requested());
+        if closing && e.summary().is_some() {
+            e.close_summary(&self.journal); // keep a note that was typed
+        }
+        if closing && e.live().is_some() {
             ui.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ui.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            std::thread::spawn(|| {
+                let text = "Basalt is still running. To stop, open it and end the sprint.";
+                Desktop::default().show("sprint", "Sprint running", text, false);
+            });
         }
         if e.live().is_some() {
             ui.request_repaint_after(Duration::from_millis(250));
         }
 
         if !e.settings().terms_ok() {
-            page(ui, &p, |ui| terms(ui, &p, &mut e));
+            page(ui, &p, "terms", |ui| terms(ui, &p, &mut e));
             return;
         }
         egui::Panel::top("pages")
@@ -92,6 +102,7 @@ impl eframe::App for App {
                     .fill(p.bg)
                     .inner_margin(Margin::symmetric(16, 10)),
             )
+            .show_separator_line(false)
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     for (target, name) in [
@@ -107,7 +118,7 @@ impl eframe::App for App {
                     }
                 });
             });
-        page(ui, &p, |ui| {
+        page(ui, &p, self.page, |ui| {
             if let Some(problem) = e.problem().map(str::to_owned) {
                 card(ui, &p, |ui| {
                     ui.colored_label(p.warn, problem);
@@ -189,6 +200,9 @@ impl App {
         }
 
         ui.add_space(4.0);
+        if e.paused() && self.shield.closes_apps() {
+            ui.colored_label(p.warn, HELD_BACK);
+        }
         let blocked = e.settings().blocked_apps.len();
         if blocked == 0 {
             ui.horizontal_wrapped(|ui| {
@@ -238,6 +252,9 @@ impl App {
                 ),
             );
         });
+        if e.paused() && live.sprint.shield.closes_apps() {
+            ui.colored_label(p.warn, HELD_BACK);
+        }
         for (name, left) in &live.warnings {
             card(ui, p, |ui| {
                 ui.colored_label(
@@ -265,9 +282,20 @@ impl App {
                     .labelled_by(label.id);
                 }
                 let waiting = view.left > chrono::Duration::zero();
-                if waiting {
-                    ui.colored_label(p.muted, end::wait_text(view.left));
-                }
+                // Always one line here, so the buttons don't move under a click.
+                let sealed = view.flow == EndFlow::Sealed;
+                let status = if waiting {
+                    end::wait_text(view.left)
+                } else if sealed && !end::phrase_matches(&self.typed, &view.sentence) {
+                    if self.typed.is_empty() {
+                        "Type the sentence to end it.".to_owned()
+                    } else {
+                        "That doesn't match the sentence yet.".to_owned()
+                    }
+                } else {
+                    "You can end it now.".to_owned()
+                };
+                ui.colored_label(p.muted, status);
                 ui.horizontal_wrapped(|ui| {
                     if primary(ui, p, "Keep going", true).clicked() {
                         e.close_end_panel();
@@ -305,7 +333,7 @@ impl App {
         ui.heading(match (session.completed, session.interrupted) {
             (true, _) => "Sprint complete",
             (_, true) => "Sprint interrupted",
-            _ => "Ended early. It'll recover.",
+            _ => "Ended early",
         });
         ui.label(facts(session));
         if session.interrupted {
@@ -314,7 +342,7 @@ impl App {
                 "Basalt wasn't running for most of it. Momentum is unchanged.",
             );
         }
-        ui.label(format!("Momentum {:.0}", e.settings().momentum));
+        ui.label(format!("Momentum is now {:.0}.", e.settings().momentum));
         ui.add_space(8.0);
         let label = ui.label("What moved?");
         ui.add(
@@ -356,15 +384,14 @@ impl App {
             );
         }
         for app in &blocked {
-            ui.horizontal(|ui| {
-                ui.label(&app.name);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let remove = ui.add_enabled(!locked, Button::new("Remove"));
-                    if named(remove, &format!("Remove {}", app.name)).clicked() {
-                        e.set_blocked(app, false);
-                    }
-                });
-            });
+            let unsure = self
+                .installed
+                .iter()
+                .any(|l| l.unsure && l.app.same_app(app));
+            let detail = if unsure { UNSURE } else { "" };
+            if row(ui, p, &app.name, detail, "Remove", !locked) {
+                e.set_blocked(app, false);
+            }
         }
 
         section(ui, p, "Installed apps");
@@ -387,32 +414,35 @@ impl App {
         });
         let wanted = self.search.trim().to_lowercase();
         let mut shown = 0;
-        for app in &self.installed {
-            if blocked.iter().any(|b| b.same_app(app)) || !app.name.to_lowercase().contains(&wanted)
-            {
+        let mut already = false;
+        for Listed { app, unsure } in &self.installed {
+            if !app.name.to_lowercase().contains(&wanted) {
+                continue;
+            }
+            if blocked.iter().any(|b| b.same_app(app)) {
+                already = true;
                 continue;
             }
             shown += 1;
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(&app.name);
-                    let shared = catalog::shares_with(app, &self.installed);
-                    if !shared.is_empty() {
-                        ui.set_max_width((ui.available_width() - 90.0).max(80.0));
-                        let line = format!("Blocking this also blocks {}.", shared.join(", "));
-                        ui.label(RichText::new(line).small().color(p.faint));
-                    }
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let block = ui.add_enabled(!locked, Button::new("Block"));
-                    if named(block, &format!("Block {}", app.name)).clicked() {
-                        e.set_blocked(app, true);
-                    }
-                });
-            });
+            let shared = catalog::shares_with(app, &self.installed);
+            let detail = if *unsure {
+                UNSURE.to_owned()
+            } else if !shared.is_empty() {
+                format!("Blocking this also blocks {}.", shared.join(", "))
+            } else {
+                String::new()
+            };
+            if row(ui, p, &app.name, &detail, "Block", !locked) {
+                e.set_blocked(app, true);
+            }
         }
         if shown == 0 {
-            ui.colored_label(p.muted, "No apps to show.");
+            let line = if already {
+                "Already on your blocklist."
+            } else {
+                "No apps to show."
+            };
+            ui.colored_label(p.muted, line);
         }
     }
 
@@ -487,8 +517,8 @@ fn terms(ui: &mut Ui, p: &Palette, e: &mut Engine) {
          Any unsaved work in them can be lost.",
     );
     ui.label(
-        "You get a warning 10 seconds before. If Basalt can't show the warning, it leaves the app \
-         open. It never closes your desktop, system processes, shells, terminals or common \
+        "You get a warning 10 seconds before. If Basalt can tell that the warning wasn't shown, it \
+         leaves the app open. It never closes your desktop, system processes, shells, terminals or common \
          developer tools.",
     );
     ui.label("This is an early preview for Linux, provided as is.");
@@ -578,20 +608,76 @@ fn apps(count: usize) -> String {
 
 // ---- pieces ----
 
-fn page(ui: &mut Ui, p: &Palette, add: impl FnOnce(&mut Ui)) {
+fn page(ui: &mut Ui, p: &Palette, id: impl egui::AsIdSalt, add: impl FnOnce(&mut Ui)) {
     egui::CentralPanel::default()
         .frame(egui::Frame::new().fill(p.bg))
         .show(ui, |ui| {
-            ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                let side = ((ui.available_width() - WIDTH) / 2.0).max(16.0) as i8;
-                egui::Frame::new()
-                    .inner_margin(Margin::symmetric(side, 16))
-                    .show(ui, |ui| {
+            // Named, so that each page keeps its own place.
+            ScrollArea::vertical()
+                .id_salt(id)
+                .auto_shrink(false)
+                .show(ui, |ui| {
+                    let mut column = ui.available_rect_before_wrap().shrink2(vec2(16.0, 16.0));
+                    let side = ((column.width() - WIDTH) / 2.0).max(0.0);
+                    column.min.x += side;
+                    column.max.x -= side;
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(column), |ui| {
                         ui.set_width(ui.available_width());
                         add(ui);
+                        ui.add_space(16.0);
+                        follow_focus(ui);
                     });
-            });
+                });
+            focus_ring(ui, p);
         });
+}
+
+/// Keeps the control that Tab just reached in view.
+fn follow_focus(ui: &Ui) {
+    let now = ui.memory(|m| m.focused());
+    let key = egui::Id::unique("last focus");
+    let last = ui.data(|d| d.get_temp::<Option<egui::Id>>(key).flatten());
+    if now != last {
+        ui.data_mut(|d| d.insert_temp(key, now));
+        if let Some(r) = now.and_then(|id| ui.ctx().read_response(id)) {
+            ui.scroll_to_rect(r.rect.expand(12.0), None);
+        }
+    }
+}
+
+/// egui marks focus with the hover look, which is too faint to find.
+fn focus_ring(ui: &Ui, p: &Palette) {
+    let focused = ui
+        .memory(|m| m.focused())
+        .and_then(|id| ui.ctx().read_response(id));
+    if let Some(r) = focused {
+        let ring = Stroke::new(2.0, p.primary);
+        ui.painter()
+            .rect_stroke(r.rect.expand(3.0), 10, ring, egui::StrokeKind::Middle);
+    }
+}
+
+const UNSURE: &str = "Basalt may not recognise this one. If it's open and Today doesn't list it as \
+                      open, blocking it won't work.";
+
+/// An app's name, a line about it, and its button, which always stays in view.
+fn row(ui: &mut Ui, p: &Palette, name: &str, detail: &str, action: &str, enabled: bool) -> bool {
+    ui.horizontal(|ui| {
+        let width = (ui.available_width() - 90.0).max(80.0);
+        ui.vertical(|ui| {
+            ui.set_width(width);
+            ui.label(name);
+            if !detail.is_empty() {
+                ui.label(RichText::new(detail).small().color(p.faint));
+            }
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let button = ui.add_enabled(enabled, Button::new(action));
+            named(button, &format!("{action} {name}")).clicked()
+        })
+        .inner
+    })
+    .inner
 }
 
 fn card(ui: &mut Ui, p: &Palette, add: impl FnOnce(&mut Ui)) {
@@ -616,8 +702,8 @@ fn choice(ui: &mut Ui, p: &Palette, selected: bool, text: &str) -> egui::Respons
         if selected { 2.0 } else { 1.0 },
         if selected { p.primary } else { p.border },
     ));
-    let response = ui.add(button);
-    focus_ring(ui, p, response)
+
+    ui.add(button)
 }
 
 fn shield_row(ui: &mut Ui, p: &Palette, selected: bool, shield: Shield) -> egui::Response {
@@ -641,40 +727,28 @@ fn shield_row(ui: &mut Ui, p: &Palette, selected: bool, shield: Shield) -> egui:
             if selected { p.primary } else { p.border },
         ))
         .min_size(vec2(ui.available_width(), 0.0));
-    let response = ui.add(button);
-    focus_ring(ui, p, response)
+
+    ui.add(button)
 }
 
 fn primary(ui: &mut Ui, p: &Palette, text: &str, enabled: bool) -> egui::Response {
-    let response = ui
-        .scope(|ui| {
-            let w = &mut ui.visuals_mut().widgets;
-            for (state, fill) in [
-                (&mut w.inactive, p.primary),
-                (&mut w.hovered, p.primary_hover),
-                (&mut w.active, p.primary_hover),
-            ] {
-                state.weak_bg_fill = fill;
-                state.bg_stroke = Stroke::NONE;
-                state.fg_stroke = Stroke::new(1.0, p.primary_ink);
-            }
-            ui.add_enabled(
-                enabled,
-                Button::new((Atom::grow(), text, Atom::grow())).min_size(vec2(120.0, 38.0)),
-            )
-        })
-        .inner;
-    focus_ring(ui, p, response)
-}
-
-/// egui marks focus with the hover look, which is too faint to find.
-fn focus_ring(ui: &Ui, p: &Palette, r: egui::Response) -> egui::Response {
-    if r.has_focus() {
-        let stroke = Stroke::new(2.0, p.primary);
-        ui.painter()
-            .rect_stroke(r.rect.expand(3.0), 10, stroke, egui::StrokeKind::Middle);
-    }
-    r
+    ui.scope(|ui| {
+        let w = &mut ui.visuals_mut().widgets;
+        for (state, fill) in [
+            (&mut w.inactive, p.primary),
+            (&mut w.hovered, p.primary_hover),
+            (&mut w.active, p.primary_hover),
+        ] {
+            state.weak_bg_fill = fill;
+            state.bg_stroke = Stroke::NONE;
+            state.fg_stroke = Stroke::new(1.0, p.primary_ink);
+        }
+        ui.add_enabled(
+            enabled,
+            Button::new((Atom::grow(), text, Atom::grow())).min_size(vec2(120.0, 38.0)),
+        )
+    })
+    .inner
 }
 
 /// Rows of identical buttons need their app's name to make sense when read out.

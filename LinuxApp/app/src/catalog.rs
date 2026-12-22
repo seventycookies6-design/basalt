@@ -6,9 +6,20 @@ use std::path::{Path, PathBuf};
 
 use basalt_core::blocker::{BlockedApp, is_interpreter, is_protected};
 
+pub struct Listed {
+    pub app: BlockedApp,
+    /// Its launcher is a shell script and the program it starts wasn't found,
+    /// so blocking it may do nothing.
+    pub unsure: bool,
+}
+
+/// Launchers whose program has the launcher's own name, though the script
+/// doesn't show it.
+const SAME_NAME: &[&str] = &["steam"];
+
 /// Apps that can be blocked, by name. Anything Basalt never closes is left out,
 /// as is any launcher whose program can't be worked out.
-pub fn installed() -> Vec<BlockedApp> {
+pub fn installed() -> Vec<Listed> {
     let mut seen = HashSet::new();
     let mut apps = BTreeMap::new();
     for dir in application_dirs() {
@@ -20,9 +31,10 @@ pub fn installed() -> Vec<BlockedApp> {
             if !seen.insert(id) {
                 continue;
             }
-            let Some(app) = fs::read_to_string(&file).ok().and_then(|t| parse(&t)) else {
+            let Some(listed) = fs::read_to_string(&file).ok().and_then(|t| parse(&t)) else {
                 continue;
             };
+            let app = &listed.app;
             if !app.protected() {
                 apps.entry((
                     app.name.to_lowercase(),
@@ -30,7 +42,7 @@ pub fn installed() -> Vec<BlockedApp> {
                     app.flatpak.clone(),
                     app.snap.clone(),
                 ))
-                .or_insert(app);
+                .or_insert(listed);
             }
         }
     }
@@ -38,8 +50,9 @@ pub fn installed() -> Vec<BlockedApp> {
 }
 
 /// Other launchers that start the same program. Blocking one blocks them all.
-pub fn shares_with<'a>(app: &BlockedApp, all: &'a [BlockedApp]) -> Vec<&'a str> {
+pub fn shares_with<'a>(app: &BlockedApp, all: &'a [Listed]) -> Vec<&'a str> {
     all.iter()
+        .map(|l| &l.app)
         .filter(|o| o.name != app.name && o.programs.iter().any(|p| app.programs.contains(p)))
         .map(|o| o.name.as_str())
         .collect()
@@ -79,7 +92,7 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>, depth: u8) {
     }
 }
 
-fn parse(text: &str) -> Option<BlockedApp> {
+fn parse(text: &str) -> Option<Listed> {
     let mut entry = BTreeMap::new();
     for line in text
         .lines()
@@ -101,6 +114,13 @@ fn parse(text: &str) -> Option<BlockedApp> {
     {
         return None;
     }
+    if entry
+        .get("Categories")
+        .is_some_and(|c| c.split(';').any(|c| c == "TerminalEmulator"))
+    {
+        return None;
+    }
+    let sure = |app| Some(Listed { app, unsure: false });
     let name = (*entry.get("Name")?).to_owned();
     let mut words = words(entry.get("Exec")?).into_iter().peekable();
     while words
@@ -121,7 +141,7 @@ fn parse(text: &str) -> Option<BlockedApp> {
         return None;
     }
     if let Some(id) = entry.get("X-SnapInstanceName") {
-        return Some(BlockedApp {
+        return sure(BlockedApp {
             name,
             snap: Some((*id).to_owned()),
             ..Default::default()
@@ -129,7 +149,7 @@ fn parse(text: &str) -> Option<BlockedApp> {
     }
     if let Some(rest) = command.strip_prefix("/snap/bin/") {
         let snap = rest.split('.').next()?.to_owned();
-        return Some(BlockedApp {
+        return sure(BlockedApp {
             name,
             snap: Some(snap),
             ..Default::default()
@@ -144,18 +164,19 @@ fn parse(text: &str) -> Option<BlockedApp> {
             .skip_while(|a| *a != "run")
             .skip(1)
             .find(|a| !a.starts_with('-'))?;
-        return Some(BlockedApp {
+        return sure(BlockedApp {
             name,
             flatpak: Some(id.clone()),
             ..Default::default()
         });
     }
-    let programs = programs(&find(&command)?);
-    (!programs.is_empty()).then_some(BlockedApp {
+    let (programs, unsure) = programs(&find(&command)?);
+    let app = BlockedApp {
         name,
         programs,
         ..Default::default()
-    })
+    };
+    (!app.programs.is_empty()).then_some(Listed { app, unsure })
 }
 
 /// Splits an `Exec` line, dropping its `%u`-style placeholders.
@@ -192,20 +213,43 @@ fn find(command: &str) -> Option<PathBuf> {
 }
 
 /// The file names the app's processes can have: the command, what it links to,
-/// and for a launcher script, the program files it names.
-fn programs(command: &Path) -> Vec<String> {
+/// and for a launcher script, the program files it leads to. The second value
+/// says that a shell script led nowhere.
+fn programs(command: &Path) -> (Vec<String>, bool) {
     let real = fs::canonicalize(command).unwrap_or_else(|_| command.to_owned());
     let mut names = vec![name_of(command), name_of(&real)];
     // `foo -> /usr/bin/python3` says nothing about foo.
     if names[0] != names[1] && (is_interpreter(&names[1]) || names[1] == "env") {
-        return Vec::new();
+        return (Vec::new(), false);
     }
-    if let Some(script) = script(&real) {
-        names.extend(started_by(&script, &real));
-    }
+    let mut started = Vec::new();
+    follow(&real, 3, &mut started);
+    // A Python program's process is known by its script. A shell script's
+    // usually isn't there any more once the program has started.
+    let shell = script(&real).is_some_and(|s| {
+        let first = s.lines().next().unwrap_or_default();
+        first.ends_with("sh") || first.contains("sh ")
+    });
+    let unsure = shell && started.is_empty() && !SAME_NAME.contains(&names[0].as_str());
+    names.extend(started);
     let mut unique = HashSet::new();
     names.retain(|n| !n.is_empty() && unique.insert(n.clone()));
-    names
+    (names, unsure)
+}
+
+/// Follows launcher scripts, which can start one another, to program files.
+fn follow(path: &Path, depth: u8, found: &mut Vec<String>) {
+    let Some(text) = script(path) else { return };
+    for file in named_files(&text, path) {
+        if is_program(&file) {
+            let name = name_of(&file);
+            if !is_protected(&name) {
+                found.push(name);
+            }
+        } else if depth > 1 && file != path {
+            follow(&file, depth - 1, found);
+        }
+    }
 }
 
 fn script(path: &Path) -> Option<String> {
@@ -219,9 +263,9 @@ fn script(path: &Path) -> Option<String> {
         .then(|| String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// Program files a launcher script names, by full path or beside itself.
-/// Shared folders such as /usr/bin are left out: a script names tools there.
-fn started_by(script: &str, path: &Path) -> Vec<String> {
+/// Files a launcher script hands over to with `exec`, by full path or beside
+/// itself. Other files it mentions may belong to another app. Shared folders such as /usr/bin are left out: a script names tools there.
+fn named_files(script: &str, path: &Path) -> Vec<PathBuf> {
     let shared = |dir: &Path| {
         [
             "/bin",
@@ -240,6 +284,7 @@ fn started_by(script: &str, path: &Path) -> Vec<String> {
     script
         .lines()
         .filter(|l| !l.trim_start().starts_with('#'))
+        .filter(|l| l.split_whitespace().any(|w| w == "exec"))
         .flat_map(|l| l.split(|c: char| c.is_whitespace() || "\"'();=`".contains(c)))
         .filter(|t| t.contains('/'))
         .filter_map(|token| {
@@ -252,9 +297,8 @@ fn started_by(script: &str, path: &Path) -> Vec<String> {
             }
             Some(beside?.join(token.file_name()?))
         })
-        .filter(|p| is_program(p))
-        .map(|p| name_of(&fs::canonicalize(&p).unwrap_or(p)))
-        .filter(|n| !is_protected(n))
+        .filter_map(|p| fs::canonicalize(p).ok())
+        .filter(|p| p.is_file())
         .collect()
 }
 
@@ -284,6 +328,7 @@ mod tests {
         parse(&format!(
             "# c\n[Desktop Entry]\nType=Application\nName=App\nExec={exec}\n[Desktop Action x]\nExec=no\n"
         ))
+        .map(|l| l.app)
     }
 
     #[test]
@@ -307,27 +352,42 @@ mod tests {
     #[test]
     fn hidden_and_missing_programs_are_left_out() {
         assert_eq!(entry("/no/such/program"), None);
-        assert_eq!(
-            parse("[Desktop Entry]\nType=Application\nName=A\nExec=/bin/ls\nNoDisplay=true"),
-            None
+        assert!(
+            parse("[Desktop Entry]\nType=Application\nName=A\nExec=/bin/ls\nNoDisplay=true")
+                .is_none()
         );
+        assert!(parse("[Desktop Entry]\nType=Application\nName=A\nExec=/bin/ls\nCategories=System;TerminalEmulator;").is_none());
         assert_eq!(entry("env A=1 \"/bin/ls\" %f").unwrap().programs, ["ls"]);
     }
 
     #[test]
-    fn a_launcher_script_gives_the_program_it_starts() {
+    fn launcher_scripts_are_followed_to_the_program() {
         let dir = std::env::temp_dir().join(format!("basalt-catalog-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::copy("/bin/ls", dir.join("chrome")).unwrap();
+        fs::copy("/bin/ls", dir.join("other")).unwrap();
         fs::write(
             dir.join("google-chrome"),
-            "#!/bin/bash\n# \"$HERE/helper\"\nHERE=x\n/usr/bin/readlink y\nexec -a \"$0\" \"$HERE/chrome\" \"$@\"\n",
+            "#!/bin/bash\n# \"$HERE/helper\"\nHERE=x\n[ -x \"$HERE/other\" ] && echo\nexec -a \"$0\" \"$HERE/chrome\" \"$@\"\n",
         )
         .unwrap();
+        let known = ["google-chrome".to_owned(), "chrome".to_owned()];
         assert_eq!(
             programs(&dir.join("google-chrome")),
-            ["google-chrome", "chrome"]
+            (known.to_vec(), false)
         );
+
+        let outer = format!("#!/bin/sh\nexec {}/google-chrome \"$@\"\n", dir.display());
+        fs::write(dir.join("browser"), outer).unwrap();
+        assert_eq!(programs(&dir.join("browser")).0, ["browser", "chrome"]);
+
+        // Nothing found: said, not hidden.
+        fs::write(
+            dir.join("game"),
+            "#!/usr/bin/env bash\nexec \"$SOMEWHERE\"\n",
+        )
+        .unwrap();
+        assert_eq!(programs(&dir.join("game")), (vec!["game".to_owned()], true));
         fs::remove_dir_all(&dir).unwrap();
     }
 }

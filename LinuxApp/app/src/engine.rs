@@ -61,6 +61,8 @@ pub struct Engine {
     /// The sprint that just finished, until its summary is closed.
     summary: Option<Session>,
     problem: Option<String>,
+    /// Do not disturb is on, so a warning would not be seen.
+    paused: bool,
 }
 
 impl Engine {
@@ -89,6 +91,7 @@ impl Engine {
             activity: VecDeque::new(),
             summary: None,
             problem,
+            paused: false,
         };
         engine.pick_up_sprint();
         engine
@@ -104,7 +107,7 @@ impl Engine {
         r.resume(clock.now(mono));
         if clock.is_over(mono) {
             let outcome = r.outcome_at_end();
-            sprint::finish(&mut self.settings, clock.now(mono), outcome);
+            self.summary = sprint::finish(&mut self.settings, clock.now(mono), outcome);
         } else {
             self.clock = Some(clock);
         }
@@ -135,6 +138,10 @@ impl Engine {
 
     pub fn open_now(&self) -> &[String] {
         &self.open_now
+    }
+
+    pub fn paused(&self) -> bool {
+        self.paused
     }
 
     pub fn activity(&self) -> impl Iterator<Item = &String> {
@@ -350,6 +357,12 @@ impl Engine {
         let Some(shield) = self.settings.active_sprint.as_ref().map(|s| s.shield) else {
             return Vec::new();
         };
+        // Nobody would see a warning, so nothing is on its way to closing. When
+        // notifications come back, open apps are warned from the start.
+        if self.paused && shield.closes_apps() {
+            self.watch = Watch::default();
+            return Vec::new();
+        }
         self.watch
             .sweep(mono_ms() / 1000, shield, &apps, running)
             .into_iter()
@@ -400,7 +413,12 @@ impl Shared {
         if let Some(title) = self.lock().tick() {
             notifier.show("sprint", title, "Open Basalt to see how it went.", false);
         }
-        let events = self.lock().sweep(running);
+        let paused = notifier.paused();
+        let events = {
+            let mut e = self.lock();
+            e.paused = paused;
+            e.sweep(running)
+        };
         for (app, event) in events {
             let name = &app.name;
             let key = format!("{app:?}");
@@ -457,11 +475,18 @@ mod tests {
     use super::*;
     use basalt_core::settings::Settings;
 
-    struct Fake(bool, Vec<String>);
+    struct Fake {
+        works: bool,
+        paused: bool,
+        shown: Vec<String>,
+    }
     impl Notifier for Fake {
         fn show(&mut self, _: &str, _: &str, body: &str, _: bool) -> bool {
-            self.1.push(body.to_owned());
-            self.0
+            self.shown.push(body.to_owned());
+            self.works
+        }
+        fn paused(&mut self) -> bool {
+            self.paused
         }
     }
 
@@ -518,24 +543,48 @@ mod tests {
     }
 
     #[test]
-    fn without_a_visible_warning_nothing_is_closed() {
-        let e = engine("unseen", 10, Shield::Firm);
-        let mut child = std::process::Command::new("sleep")
-            .arg("60")
-            .spawn()
-            .unwrap();
-        let steam = Process {
-            pid: child.id() as i32,
+    fn a_warning_that_cannot_be_shown_closes_nothing() {
+        let e = engine("broken", 10, Shield::Firm);
+        let steam = [Process {
+            pid: 50,
             program: "steam".into(),
             ..Default::default()
+        }];
+        let mut n = Fake {
+            works: false,
+            paused: false,
+            shown: vec![],
         };
-        e.step(&mut Fake(false, vec![]), std::slice::from_ref(&steam));
+        e.step(&mut n, &steam);
         assert!(e.lock().live().unwrap().warnings.is_empty());
-        let mut fake = Fake(true, vec![]);
-        e.step(&mut fake, &[steam]);
-        assert!(fake.1.is_empty());
-        child.kill().unwrap();
-        child.wait().unwrap();
+        n = Fake {
+            works: true,
+            paused: false,
+            shown: vec![],
+        };
+        e.step(&mut n, &steam);
+        assert!(n.shown.is_empty());
+    }
+
+    #[test]
+    fn do_not_disturb_stops_a_countdown_and_it_starts_again_after() {
+        let e = engine("quiet", 10, Shield::Firm);
+        let steam = [Process {
+            pid: 50,
+            program: "steam".into(),
+            ..Default::default()
+        }];
+        let mut n = Fake {
+            works: true,
+            paused: false,
+            shown: vec![],
+        };
+        let warnings = |e: &Shared| e.lock().live().unwrap().warnings.len();
+        for (paused, counting, shown) in [(false, 1, 1), (true, 0, 1), (false, 1, 2)] {
+            n.paused = paused;
+            e.step(&mut n, &steam);
+            assert_eq!((warnings(&e), n.shown.len()), (counting, shown));
+        }
     }
 
     #[test]

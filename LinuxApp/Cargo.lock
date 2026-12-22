@@ -383,6 +383,7 @@ dependencies = [
  "notify-rust",
  "rustix 1.1.7",
  "serde_json",
+ "zbus 6.8.0",
 ]
 
 [[package]]

@@ -4,7 +4,7 @@
 //! left alone: missing a distraction costs little, closing the wrong thing
 //! costs someone their work.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -316,11 +316,49 @@ pub fn roots(open: &[Process]) -> Vec<Process> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Stage {
+enum Step {
     Noticed,
     Warned { at: i64 },
     Asked { at: i64 },
     LeftOpen,
+}
+
+/// How far one running copy of an app has got.
+#[derive(Clone, Debug)]
+struct Stage {
+    step: Step,
+    /// The copy's processes, by pid and start time. A copy opened later is not
+    /// among them, so it gets a warning and ten seconds of its own.
+    known: HashSet<(i32, u64)>,
+}
+
+impl Stage {
+    fn new(step: Step, open: &[Process]) -> Self {
+        Self {
+            step,
+            known: open.iter().map(|p| (p.pid, p.start_time)).collect(),
+        }
+    }
+
+    /// The processes of this copy still open, with any it has started since.
+    fn still_open(&mut self, open: &[Process]) -> Vec<Process> {
+        loop {
+            let ours: Vec<_> = open
+                .iter()
+                .filter(|p| self.known.contains(&(p.pid, p.start_time)))
+                .collect();
+            let started: Vec<_> = open
+                .iter()
+                .filter(|p| !self.known.contains(&(p.pid, p.start_time)))
+                .filter(|p| ours.iter().any(|o| o.pid == p.parent))
+                .map(|p| (p.pid, p.start_time))
+                .collect();
+            if started.is_empty() {
+                return ours.into_iter().cloned().collect();
+            }
+            self.known.extend(started);
+        }
+    }
 }
 
 /// What a sweep decided. Each names an app by its place in the blocklist.
@@ -349,8 +387,8 @@ impl Watch {
         let mut list: Vec<_> = self
             .stages
             .iter()
-            .filter_map(|(app, stage)| match stage {
-                Stage::Warned { at } => Some((app.name.clone(), (at + GRACE_SECONDS - now).max(0))),
+            .filter_map(|(app, stage)| match stage.step {
+                Step::Warned { at } => Some((app.name.clone(), (at + GRACE_SECONDS - now).max(0))),
                 _ => None,
             })
             .collect();
@@ -360,7 +398,9 @@ impl Watch {
 
     /// The warning for this app could not be shown, so it must not be closed.
     pub fn leave_open(&mut self, app: &BlockedApp) {
-        self.stages.insert(app.clone(), Stage::LeftOpen);
+        if let Some(stage) = self.stages.get_mut(app) {
+            stage.step = Step::LeftOpen;
+        }
     }
 
     pub fn sweep(
@@ -377,36 +417,42 @@ impl Watch {
                 .filter(|p| target(p, apps).is_some_and(|t| t.same_app(app)))
                 .cloned()
                 .collect();
-            let stage = self.stages.get(app).copied();
-
-            if open.is_empty() {
+            let mut stage = self.stages.remove(app);
+            let ours = stage
+                .as_mut()
+                .map(|s| s.still_open(&open))
+                .unwrap_or_default();
+            if ours.is_empty() {
                 // Only an app Basalt asked to close was closed by Basalt.
-                if let Some(Stage::Asked { .. }) = stage {
+                if stage.is_some_and(|s| matches!(s.step, Step::Asked { .. })) {
                     events.push(Event::Closed(i));
                 }
-                self.stages.remove(app);
+                stage = None;
+            }
+            if open.is_empty() {
                 continue;
             }
-            let next = match stage {
-                None if !shield.closes_apps() => {
-                    events.push(Event::Notice(i));
-                    Stage::Noticed
+            let mut stage = stage.unwrap_or_else(|| {
+                let (event, step) = if shield.closes_apps() {
+                    (Event::Warning(i), Step::Warned { at: now })
+                } else {
+                    (Event::Notice(i), Step::Noticed)
+                };
+                events.push(event);
+                Stage::new(step, &open)
+            });
+            match stage.step {
+                Step::Warned { at } if now - at >= GRACE_SECONDS => {
+                    events.push(Event::Close(i, roots(&ours)));
+                    stage.step = Step::Asked { at: now };
                 }
-                None => {
-                    events.push(Event::Warning(i));
-                    Stage::Warned { at: now }
-                }
-                Some(Stage::Warned { at }) if now - at >= GRACE_SECONDS => {
-                    events.push(Event::Close(i, roots(&open)));
-                    Stage::Asked { at: now }
-                }
-                Some(Stage::Asked { at }) if now - at >= CLOSE_SECONDS => {
+                Step::Asked { at } if now - at >= CLOSE_SECONDS => {
                     events.push(Event::StillOpen(i));
-                    Stage::LeftOpen
+                    stage.step = Step::LeftOpen;
                 }
-                Some(stage) => stage,
-            };
-            self.stages.insert(app.clone(), next);
+                _ => {}
+            }
+            self.stages.insert(app.clone(), stage);
         }
         // An app taken off the list mid-warning is not closed.
         self.stages.retain(|app, _| apps.contains(app));
@@ -577,5 +623,47 @@ mod tests {
             ..process(10, "steam")
         };
         assert_eq!(roots(&[process(9, "steam"), child]), [process(9, "steam")]);
+    }
+
+    #[test]
+    fn a_copy_opened_as_the_first_one_closes_gets_its_own_warning() {
+        let (mut w, apps) = (Watch::default(), [app("Steam", "steam")]);
+        let (first, second) = ([process(9, "steam")], [process(20, "steam")]);
+        w.sweep(0, Shield::Firm, &apps, &first);
+        w.sweep(10, Shield::Firm, &apps, &first);
+        assert_eq!(
+            w.sweep(12, Shield::Firm, &apps, &second),
+            [Event::Closed(0), Event::Warning(0)]
+        );
+        assert!(w.sweep(21, Shield::Firm, &apps, &second).is_empty());
+        assert_eq!(
+            w.sweep(22, Shield::Firm, &apps, &second),
+            [Event::Close(0, second.to_vec())]
+        );
+    }
+
+    #[test]
+    fn a_copy_opened_during_a_warning_is_not_closed_on_its_countdown() {
+        let (mut w, apps) = (Watch::default(), [app("Steam", "steam")]);
+        let (first, second) = (process(9, "steam"), process(20, "steam"));
+        // A helper the first copy starts belongs to it.
+        let helper = Process {
+            parent: 9,
+            ..process(10, "steam")
+        };
+        w.sweep(0, Shield::Firm, &apps, std::slice::from_ref(&first));
+        let all = [first.clone(), helper.clone(), second.clone()];
+        assert_eq!(
+            w.sweep(10, Shield::Firm, &apps, &all),
+            [Event::Close(0, vec![first])]
+        );
+        assert!(
+            w.sweep(11, Shield::Firm, &apps, &[helper, second.clone()])
+                .is_empty()
+        );
+        assert_eq!(
+            w.sweep(12, Shield::Firm, &apps, &[second]),
+            [Event::Closed(0), Event::Warning(0)]
+        );
     }
 }

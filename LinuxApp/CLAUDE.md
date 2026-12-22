@@ -21,8 +21,8 @@ Always pass `--data-dir`: without it you use a person's real history in
 - **Asks, never forces.** Windows kills an app that ignores the close request.
   Here most apps end on SIGTERM without offering to save, so the 10-second
   warning comes first and SIGKILL is never sent. An app that stays is reported.
-- **No warning, no close.** If the notification can't be shown, the app is left
-  open.
+- **No warning, no close.** If the notification fails, or the desktop says do not
+  disturb is on, apps are left open. COSMIC and GNOME may not say, so check there.
 - **Uncertain means left alone.** Flatpak and Snap apps match by id only. Web
   apps and Steam games aren't listed, because their launcher starts the whole
   browser or Steam. Java and Wine programs can't be told apart, so they are
