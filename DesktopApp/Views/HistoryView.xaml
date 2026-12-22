@@ -84,14 +84,34 @@
                                            FontWeight="SemiBold" VerticalAlignment="Center"
                                            Typography.NumeralAlignment="Tabular"
                                            AutomationProperties.AutomationId="WeekSprintsValue"/>
-                                <TextBlock Text="sprints completed" Style="{StaticResource Body}"
-                                           Margin="6,0,20,0" VerticalAlignment="Center"/>
+                                <TextBlock Margin="6,0,20,0" VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Body}">
+                                            <Setter Property="Text" Value="sprints completed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding WeekSprintsText}" Value="1">
+                                                    <Setter Property="Text" Value="sprint completed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
                                 <TextBlock Text="{Binding WeekDistractionsText}" Style="{StaticResource Label}"
                                            FontWeight="SemiBold" VerticalAlignment="Center"
                                            Typography.NumeralAlignment="Tabular"
                                            AutomationProperties.AutomationId="WeekDistractionsValue"/>
-                                <TextBlock Text="times the shield blocked an app" Style="{StaticResource Body}"
-                                           Margin="6,0,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Margin="6,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Body}">
+                                            <Setter Property="Text" Value="times the shield blocked an app"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding WeekDistractionsText}" Value="1">
+                                                    <Setter Property="Text" Value="time the shield blocked an app"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
                             </WrapPanel>
                             <TextBlock Text="Sprints you ended early still count their minutes."
                                        Style="{StaticResource Caption}" Margin="0,8,0,0"/>
