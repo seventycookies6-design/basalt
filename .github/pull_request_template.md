@@ -21,7 +21,7 @@ Closes #
 
 ## Merging
 
-Keenan or Miles merges this — either one, including the author — after reviewing the diff, running the fast tests and posting that review as a comment (see "Who merges" in `CLAUDE.md` / `AGENTS.md`). Agents merge only when one of them directly asks in their own conversation.
+Whoever merges this, person or agent, reads the diff, runs the tests that cover it and posts that review as a comment first (see "Who merges" in `CLAUDE.md` / `AGENTS.md`). Agents merge once it tests clean.
 
 ## Screenshots
 
