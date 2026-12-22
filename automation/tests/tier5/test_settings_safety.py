@@ -375,7 +375,9 @@ class TestABadReadIsNeverSilent:
     def test_the_file_is_flushed_and_a_bad_file_never_displaces_a_good_copy(self):
         service = self.read("Services", "SettingsService.cs")
         save = service.split("public void Save(AppSettings settings)")[1].split("\n    }")[0]
-        assert "Flush(flushToDisk: true)" in save
+        assert "WriteEnvelope(temp, plain);" in save
+        write = service.split("private static void WriteEnvelope(")[1].split("\n    }")[0]
+        assert "Flush(flushToDisk: true)" in write
         assert "File.Replace(temp, SettingsPath, _diskFileKnownGood ? LastSavePath : null);" in save
         assert "if (_frozenUntilRestart) return;" in save, "a restore must not be overwritten by stale memory"
 
@@ -397,6 +399,7 @@ class TestABadReadIsNeverSilent:
     def test_delete_everything_takes_backups_bad_files_and_the_startup_entry(self):
         privacy = self.read("Services", "DataPrivacyService.cs")
         delete = privacy.split("public static async Task DeleteEverythingAsync(")[1]
-        assert "settingsService.PurgeEverything();" in delete
+        assert "if (!settingsService.PurgeEverything())\n            throw" in delete.replace("\r\n", "\n"), \
+            "data that would not go must not be reported as deleted"
         assert "StartupEntry.Set(false);" in delete
         assert "settingsService.Reset();" not in delete, "Reset alone leaves the quarantined copies behind"

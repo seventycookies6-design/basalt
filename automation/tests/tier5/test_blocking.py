@@ -536,7 +536,7 @@ class TestBlockerSweepStopsWhenEnforcementEnds:
 
     def test_the_recheck_reads_enforcement_under_the_gate(self):
         source = self.SOURCE.read_text(encoding="utf-8")
-        helper = source.split("private bool StillEnforcing()", 1)[1].split("private void Tick()", 1)[0]
+        helper = source.split("public bool StillEnforcing()", 1)[1].split("private void Tick()", 1)[0]
         assert "lock (_gate)" in helper and "IsEnforcing" in helper
         assert "IsWithinSleepWindow" in helper, "the sleep window enforces without a sprint"
 

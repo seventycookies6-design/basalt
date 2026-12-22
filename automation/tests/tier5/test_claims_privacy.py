@@ -1159,7 +1159,10 @@ class TestTheSecondIdentifierAndTheSeatTokenAreDisclosed:
         assert "of a windows installation id, your computer's name and your windows user name" in policy
         assert "second device identifier" in policy
         assert "security identifier (sid)" in policy
-        assert "only the hashes are sent" in policy
+        assert "the installation id and the sid are sent only inside those hashes" in policy
+        assert "only the hashes are sent" not in policy, \
+            "the PC name and Windows user name are hashed and also sent as the device's name"
+        assert "computer's name and windows user name, sent as they are" in policy
         assert "the identifier is a one-way hash of a windows installation id, specific to basalt" not in policy, \
             "that sentence left out the names and the second identifier"
 
