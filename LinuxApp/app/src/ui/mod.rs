@@ -134,8 +134,17 @@ impl eframe::App for App {
             ui.data_mut(|d| d.insert_temp(egui::Id::unique("title"), title.clone()));
             ui.send_viewport_cmd(ViewportCommand::Title(title));
         }
-        if live.is_some() || e.on_break().is_some() || e.shown_toast().is_some() {
-            ui.request_repaint_after(Duration::from_millis(200));
+        // Drawn again as the clock's next second starts, and no more often: a
+        // computer without a graphics card pays for every frame.
+        let counting = live
+            .as_ref()
+            .map(|l| l.remaining)
+            .or_else(|| e.on_break().map(|b| b.remaining));
+        if let Some(left) = counting {
+            let ms = left.num_milliseconds().rem_euclid(1000) as u64;
+            ui.request_repaint_after(Duration::from_millis(ms + 10));
+        } else if e.shown_toast().is_some() {
+            ui.request_repaint_after(Duration::from_millis(500));
         }
 
         let p = Palette::of(ui);

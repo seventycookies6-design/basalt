@@ -31,6 +31,8 @@ while ($t.Elapsed.TotalSeconds -lt 34) {
 foreach ($n in $p.Keys) { if (-not $gone[$n]) { $log += "$n still open at the end" } }
 $log += "basalt running: $(-not $b.HasExited)"
 $log += "memory: $([int]((Get-Process -Id $b.Id).WorkingSet64/1MB)) MB, processor time: $((Get-Process -Id $b.Id).TotalProcessorTime.TotalSeconds) s"
+function Cpu($what) { $a = (Get-Process -Id $b.Id).TotalProcessorTime.TotalSeconds; Start-Sleep 8; $z = (Get-Process -Id $b.Id).TotalProcessorTime.TotalSeconds; "$what uses $([math]::Round(($z-$a)/8*100)) percent of one core" }
+$log += Cpu 'a sprint on screen'
 Copy-Item "$env:TEMP\try\settings.json" shots\after.json
 # A second copy must refuse to open. Its message is a window, so close it after.
 $two = Start-Process "$pwd\LinuxApp\target\release\basalt.exe" -ArgumentList '--data-dir', "$env:TEMP\try" -PassThru
@@ -40,10 +42,12 @@ Stop-Process -Id $b.Id; Start-Sleep 1
 Remove-Item "$env:TEMP\try\*"
 [IO.File]::WriteAllText("$env:TEMP\try\settings.json", "{`"schema`":1,`"terms_accepted`":`"linux-preview-1`",`"welcomed`":true,`"theme`":`"light`"}")
 $b = Start-Process "$pwd\LinuxApp\target\release\basalt.exe" -ArgumentList '--data-dir', "$env:TEMP\try" -PassThru
-Start-Sleep 5; Shot 'today-light'
+Start-Sleep 5; Shot 'today-light'; $log += Cpu 'idle on screen'
 $sh = New-Object -ComObject WScript.Shell; [void]$sh.AppActivate($b.Id)
 [System.Windows.Forms.SendKeys]::SendWait('^2'); Start-Sleep 2; Shot 'page-2'
+[System.Windows.Forms.SendKeys]::SendWait('^4'); Start-Sleep 2; Shot 'page-4'
+$sh2 = New-Object -ComObject Shell.Application; $sh2.MinimizeAll(); Start-Sleep 2; $log += Cpu 'minimised'
 Stop-Process -Id $b.Id
 if (Test-Path "$env:APPDATA\Basalt Preview") { $log += 'PROBLEM: wrote outside its test folder' }
 if (Test-Path "$env:APPDATA\FlowShield") { $log += 'PROBLEM: touched the installed app folder' }
-$log | Tee-Object shots\log.txt
+$log | Out-File -Encoding utf8 shots\log.txt

@@ -399,11 +399,11 @@ unsafe fn draw(icon: HICON, size: u32) -> Option<ColorImage> {
             let length = (size * size * 4) as usize;
             let mut pixels = std::slice::from_raw_parts(bits.cast::<u8>(), length).to_vec();
             // Windows keeps blue first.
-            for p in pixels.chunks_exact_mut(4) {
+            for p in pixels.as_chunks_mut::<4>().0 {
                 p.swap(0, 2);
             }
             // An old icon without transparency comes out fully clear.
-            if drawn && pixels.chunks_exact(4).any(|p| p[3] != 0) {
+            if drawn && pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 0) {
                 let side = size as usize;
                 image = Some(ColorImage::from_rgba_premultiplied([side, side], &pixels));
             }
