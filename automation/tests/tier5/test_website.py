@@ -120,7 +120,7 @@ class TestDownloadGuidePanel:
     """
 
     INSTALLER_URL = (
-        "https://github.com/seventycookies6-design/flowshield/releases/latest/"
+        "https://github.com/seventycookies6-design/basalt/releases/latest/"
         "download/FlowShield-win-Setup.exe"
     )
 

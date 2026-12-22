@@ -17,7 +17,7 @@ What is done, in progress and left lives in two places, and only two:
 | Where | What it holds |
 | --- | --- |
 | `LAUNCH_FEATURE_CHECKLIST.md` | Every launch feature (F1–F27), ticked with the pull request that shipped it, plus "Who builds what" |
-| Issues [#37](https://github.com/seventycookies6-design/flowshield/issues/37) (Keenan) and [#38](https://github.com/seventycookies6-design/flowshield/issues/38) (Miles) | The live order of work for each person |
+| Issues [#37](https://github.com/seventycookies6-design/basalt/issues/37) (Keenan) and [#38](https://github.com/seventycookies6-design/basalt/issues/38) (Miles) | The live order of work for each person |
 
 Roadmap items below (1.1, 2.5, 3.4 …) are referenced from the launch checklist
 where a feature implements one, so a number here can always be traced forward.

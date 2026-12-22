@@ -137,7 +137,7 @@ if ($Publish) {
         --title "Basalt $Version" --notes $notes
     if ($LASTEXITCODE -ne 0) { Fail 'gh release create failed' }
 
-    Write-Host "`n  Published: https://github.com/seventycookies6-design/flowshield/releases/tag/v$Version" -ForegroundColor Green
+    Write-Host "`n  Published: https://github.com/seventycookies6-design/basalt/releases/tag/v$Version" -ForegroundColor Green
 }
 
 Write-Host ''

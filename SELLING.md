@@ -10,7 +10,7 @@ accurate rather than encouraging.
 | | |
 | --- | --- |
 | Installer | `FlowShield-win-Setup.exe`, 69.5 MB, self-contained — no .NET install needed |
-| Download | <https://github.com/seventycookies6-design/flowshield/releases/latest> |
+| Download | <https://github.com/seventycookies6-design/basalt/releases/latest> |
 | Auto-update | In-app, from GitHub Releases; deferred while a sprint is running |
 | Site | <https://seventycookies6-design.github.io/flowshield/> |
 | Licence server | <https://flowshield-license-server.onrender.com> |
