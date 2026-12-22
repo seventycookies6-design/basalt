@@ -878,6 +878,19 @@ class TestDelayedPayment:
         assert out["row"]["status"] == "active", out
         assert _emails(tmp_path) == 1
 
+    def test_it_still_activates_when_that_webhook_never_comes(self, tmp_path):
+        out = _fake_stripe(tmp_path, """
+            const session = buy(t.world, { unpaid: true });
+            await t.webhook('checkout.session.completed', session);
+            const before = await t.post('/validate', { licenseKey: KEY });
+            session.payment_status = 'paid';
+            t.world.payments.pi_1.status = 'succeeded';
+            const after = await t.post('/validate', { licenseKey: KEY });
+            return { before, after };
+        """)
+        assert out["before"]["isPro"] is False, out
+        assert out["after"]["isPro"] is True, out
+
     def test_a_failed_payment_activates_nothing(self, tmp_path):
         out = _fake_stripe(tmp_path, """
             const session = buy(t.world, { unpaid: true });

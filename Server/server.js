@@ -542,15 +542,18 @@ async function syncFromSession(sessionId) {
   }
   if (!row.stripe_session_id) db.attachSession(licenseKey, sessionId);
 
-  if (!isSessionPaid(session)) {
-    return { row: db.findByKey(licenseKey), session, pending: true };
-  }
-
   const subscription =
     session.subscription && typeof session.subscription === 'object' ? session.subscription : null;
   const payment =
     session.payment_intent && typeof session.payment_intent === 'object' ? session.payment_intent : null;
   const email = session.customer_details?.email || session.customer_email || row.email;
+
+  if (!isSessionPaid(session)) {
+    // Remember a delayed payment, so /validate can ask Stripe about it if the
+    // webhook that says the money arrived never does.
+    if (session.status === 'complete' && payment) syncPurchase(licenseKey, { payment }, { email });
+    return { row: db.findByKey(licenseKey), session, pending: true };
+  }
 
   // Stamp the key onto Stripe so it can be recovered if this database is ever
   // lost. Payment Link purchases arrive without one.
