@@ -111,6 +111,14 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        if let Some(f) = std::env::var_os("BASALT_FRAMES") {
+            #[cfg(windows)]
+            let adapter = _frame.wgpu_render_state().map(|r| r.adapter.get_info());
+            #[cfg(not(windows))]
+            let adapter = Some(());
+            let text = format!("{} {adapter:?}", ui.ctx().cumulative_frame_nr());
+            let _ = std::fs::write(f, text);
+        }
         let shared = self.engine.clone();
         let mut e = shared.lock();
         let e = &mut *e;
