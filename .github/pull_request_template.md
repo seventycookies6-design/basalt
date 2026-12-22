@@ -8,9 +8,9 @@ Closes #
 
 - [ ] Rebased on the latest `main`
 - [ ] `dotnet build -c Release` — 0 warnings
-- [ ] Fast tests: `python -m pytest automation/tests -m "not ui and not stripe" -q` — passed / skipped / failed:
+- [ ] Tests that cover the change — which, and the result (CI runs the full fast suite):
 - [ ] UI tests run locally, if the app's behaviour or screens changed — result:
-- [ ] New or changed behaviour has a test (regressions in tier 5, failing without the fix)
+- [ ] Tests kept, and why each earns its place, or "none" with how the change was proved
 
 ## Heads-up for the other person
 
@@ -21,7 +21,7 @@ Closes #
 
 ## Merging
 
-Whoever merges this, person or agent, reads the diff, runs the tests that cover it and posts that review as a comment first (see "Who merges" in `CLAUDE.md` / `AGENTS.md`). Agents merge once it tests clean.
+Whoever merges this, person or agent, reads the diff, runs the tests that cover it and posts that review as a comment first (see "Who merges" in `AGENTS.md`). Agents merge once it tests clean.
 
 ## Screenshots
 

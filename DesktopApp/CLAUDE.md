@@ -1,6 +1,6 @@
 # Desktop app — rules for WPF and the blocker
 
-Read [the root CLAUDE.md](../CLAUDE.md) in full first; its repo-wide rules and
+Read [the root AGENTS.md](../AGENTS.md) in full first; its repo-wide rules and
 commands still apply. Paths and commands below are relative to the repo root.
 
 ## Safety and automation

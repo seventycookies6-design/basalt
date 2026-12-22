@@ -1,5 +1,5 @@
 # Keenan and Miles have equal say on code; either can review and merge any
-# pull request (see "Who merges" in CLAUDE.md). Keenan is asked to look only at
+# pull request (see "Who merges" in AGENTS.md). Keenan is asked to look only at
 # changes that touch what runs on his accounts or in his name: the licence
 # server he deploys on Render, the Stripe setup, and the legal page. This is a
 # heads-up, not a required review.

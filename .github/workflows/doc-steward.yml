@@ -7,6 +7,12 @@
 # agent, at their request) reviews and merges it. Problems it can't fix go to
 # one issue.
 #
+# It runs only when someone starts it from the Actions tab.
+#
+# Reviewing what it opens: GitHub doesn't run CI on pull requests Actions opened,
+# so on the branch run `python tools/doc_steward/steward.py --guard origin/main`,
+# check each edit against the evidence it cites, and run the fast tests.
+#
 # Secrets (set by a human, never committed): OPENROUTER_API_KEY, NVIDIA_API_KEY.
 # Repo setting needed: Actions > General > "Allow GitHub Actions to create and
 # approve pull requests". The steward itself never approves or merges anything.
@@ -14,10 +20,6 @@
 name: Doc steward
 
 on:
-  push:
-    branches: [main]
-  schedule:
-    - cron: "17 6 * * 1"   # Mondays 06:17 UTC: full sweep
   workflow_dispatch:
     inputs:
       mode:
@@ -41,8 +43,6 @@ permissions:
 
 jobs:
   steward:
-    # Don't re-check the steward's own merged fixes.
-    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[doc-steward]')
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -55,37 +55,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      # One open steward pull request at a time.
-      #
-      # A push-triggered run opened a new pull request after every merge to
-      # main, whether or not the last one had been looked at. Eight piled up,
-      # mostly editing the same handful of files, and reviewing any one of them
-      # meant rebasing it past the others. Draining that queue is pointless
-      # while the thing that fills it keeps running.
-      #
-      # Only the automatic per-merge run is skipped. The Monday sweep and a
-      # manual run still go ahead: a human asking for one has seen the queue.
-      - name: Skip if a steward pull request is already open
-        id: queue
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          open=$(gh pr list --label docs-steward --state open --json number --jq 'length')
-          echo "open=$open" >> "$GITHUB_OUTPUT"
-          if [ "$open" -gt 0 ]; then
-            echo "::notice::$open doc-steward pull request(s) already open; skipping this run."
-          fi
-
       - name: Decide scope
         id: scope
-        if: steps.queue.outputs.open == '0' || github.event_name != 'push'
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            before="${{ github.event.before }}"
-            if [ -z "$before" ] || [ "$before" = "0000000000000000000000000000000000000000" ]; then before="HEAD~1"; fi
-            echo "args=--since $before" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.mode }}" = "since" ]; then
+          if [ "${{ inputs.mode }}" = "since" ]; then
             echo "args=--since HEAD~1" >> "$GITHUB_OUTPUT"
           else
             echo "args=--full" >> "$GITHUB_OUTPUT"
@@ -94,9 +67,6 @@ jobs:
 
       - name: Run the steward
         id: run
-        # Skipped here leaves steps.run.outputs.code empty, so the guard, the
-        # pull request and the issue steps below fall out on their own.
-        if: steps.queue.outputs.open == '0' || github.event_name != 'push'
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
@@ -107,11 +77,9 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           if [ -f "$RUNNER_TEMP/doc-steward/summary.md" ]; then cat "$RUNNER_TEMP/doc-steward/summary.md" >> "$GITHUB_STEP_SUMMARY"; fi
           if [ "$code" = "2" ]; then
-            # No provider answered (keys missing, quota spent, outage). Warn on
-            # merges so main doesn't go red; fail the scheduled and manual runs.
-            echo "::warning::Doc steward could not reach a model provider; see the log."
-            if [ "${{ github.event_name }}" != "push" ]; then exit 1; fi
-            exit 0
+            # No provider answered: keys missing, quota spent, or an outage.
+            echo "::error::Doc steward could not reach a model provider; see the log."
+            exit 1
           fi
           if [ "$code" != "0" ] && [ "$code" != "10" ]; then exit "$code"; fi
 

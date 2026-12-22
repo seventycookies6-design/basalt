@@ -1,6 +1,6 @@
 # Apple apps — native SwiftUI (Mac now, iPhone later)
 
-Read [the root CLAUDE.md](../CLAUDE.md) first. Basalt is the product name;
+Read [the root AGENTS.md](../AGENTS.md) first. Basalt is the product name;
 FlowShield remains the repository and `flowshield://` link name. Customer copy
 uses American **license**. The Mac app is a beta (#426, tracking #425): it is not
 offered to customers until it can be signed and notarised, which needs the paid

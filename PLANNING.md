@@ -5,8 +5,8 @@ disagreeing with each other. Now two do. This explains which is which, so
 nobody has to guess where a tick belongs.
 
 Written for Miles and his agents as much as for anyone here; nothing about how
-work flows has changed, only where its state is recorded. `CLAUDE.md` (and
-`AGENTS.md`, which points at it) still owns the rules.
+work flows has changed, only where its state is recorded. `AGENTS.md`
+(which `CLAUDE.md` loads) still owns the rules.
 
 ## The two live places
 
@@ -49,7 +49,7 @@ one sub-issue per piece of work. They have no F-numbers in the checklist.
 | A feature that partly shipped | Leave the box unticked and say what landed and what is waiting, as F14 does |
 | A bug, or work that isn't a launch feature | Its own issue. Link it from #37 or #38 if it is next up |
 | A decision only Keenan can make | `LEGAL_CHECKLIST.md` if it is legal, otherwise an issue labelled for him. Never guess it |
-| Something you learned the hard way | `CLAUDE.md` — "Testing gotchas" for test traps, "Rules that always apply" for anything that could lose work |
+| Something you learned the hard way | "Testing gotchas" in the matching folder's `CLAUDE.md` for a trap, `AGENTS.md` for anything that could lose work or money |
 | A status snapshot, a review, a grade | Its own dated file, and add it to `report_only` **and** `historical` in `tools/doc_steward/config.json` |
 
 ## Labels and the Launch milestone
@@ -116,15 +116,9 @@ without `-BetaIsOver` for exactly that reason.
 
 ## The doc steward
 
-It used to open a pull request after **every** merge to `main`, whether or not
-the last one had been looked at. Eight piled up, all editing the same few files,
-and each one needed rebasing past the others to review.
-
-It now skips the per-merge run while a steward pull request is already open. The
-Monday sweep and a manual run still go ahead, on the reasoning that a person
-asking for one has seen the queue. So: **if the steward has gone quiet, check
-whether one of its pull requests is waiting** — that is the mechanism working,
-not the steward breaking.
+It runs only when someone starts it from the Actions tab. It used to run after
+every merge and every Monday, and the queue of small doc pull requests cost more
+to review than the drift it caught.
 
 ## The short version
 
