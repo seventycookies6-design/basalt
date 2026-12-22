@@ -25,5 +25,5 @@ window.FLOWSHIELD_CONFIG = {
   licenseServerUrl: "https://flowshield-license-server.onrender.com",
 
   /* Shown on the success page so buyers know where their key comes from. */
-  supportEmail: "",
+  supportEmail: "basaltbrand@gmail.com",
 };
