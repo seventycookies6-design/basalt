@@ -142,9 +142,10 @@ function requireStripe(res) {
  * routine deploy. Stripe holds the real state, so rebuild the row from it.
  *
  * Two routes in: the licence key stamped into payment (or, for the old monthly
- * plan, subscription) metadata, and the customer's email address.
+ * plan, subscription) metadata, and the customer's email address. A purchase
+ * discounted to zero has no payment, so its key is stamped on the Customer.
  *
- * Returns { payment | subscription, licenseKey, customer? } or null.
+ * Returns { payment | subscription | session, licenseKey, customer? } or null.
  */
 async function recoverFromStripe({ key, email }) {
   if (!stripe) return null;
@@ -163,6 +164,12 @@ async function recoverFromStripe({ key, email }) {
 
       const found = await stripe.subscriptions.search({ query, limit: 1 });
       if (found.data.length) return { subscription: found.data[0], licenseKey: key };
+
+      const holders = await stripe.customers.search({ query, limit: 5 });
+      for (const customer of holders.data) {
+        const session = await freeSessionOf(customer);
+        if (session) return { session, customer, licenseKey: key };
+      }
     } catch (err) {
       // Search is eventually consistent and unavailable on brand-new accounts.
       log(`recover by key failed: ${err.message}`);
@@ -200,14 +207,17 @@ async function recoverFromStripe({ key, email }) {
           limit: 10,
         });
         for (const subscription of subs.data) candidates.push({ subscription, customer });
+
+        const session = await freeSessionOf(customer);
+        if (session) candidates.push({ session, customer });
       }
 
       if (candidates.length === 0) return null;
 
+      // A free purchase's key is on its customer, not on the session.
       const keyOf = (c) =>
-        licensekey.normalize((c.payment || c.subscription).metadata?.license_key || '');
-      const isLive = (c) =>
-        c.payment ? paymentStatusOf(c.payment) === 'active' : db.PRO_STATUSES.has(c.subscription.status);
+        licensekey.normalize((c.payment || c.subscription || c.customer).metadata?.license_key || '');
+      const isLive = (c) => db.PRO_STATUSES.has(purchaseStatus(c));
 
       // Prefer the purchase that actually carries the presented key.
       const exact = key ? candidates.find((c) => keyOf(c) === key) : null;
@@ -217,6 +227,7 @@ async function recoverFromStripe({ key, email }) {
       return {
         payment: chosen.payment,
         subscription: chosen.subscription,
+        session: chosen.session,
         licenseKey: keyOf(chosen) || null,
         customer: chosen.customer,
       };
@@ -233,8 +244,8 @@ async function recoverFromStripe({ key, email }) {
  * if the purchase never carried one.
  */
 async function rehydrate(found, fallbackEmail, preferredKey = '') {
-  const { payment, subscription } = found;
-  const target = payment || subscription;
+  const { payment, subscription, session } = found;
+  const target = payment || subscription || session;
   let { licenseKey } = found;
 
   // If the purchase carries no key but the caller presented a well-formed one,
@@ -269,19 +280,11 @@ async function rehydrate(found, fallbackEmail, preferredKey = '') {
     }
   }
 
-  if (!db.findByKey(licenseKey)) db.createPending(licenseKey, email, null);
+  if (!db.findByKey(licenseKey)) db.createPending(licenseKey, email, session?.id || null);
 
-  const status = payment ? paymentStatusOf(payment) : subscription.status;
-  const row = db.activate(licenseKey, {
-    status,
-    email,
-    customerId: typeof target.customer === 'object' ? target.customer?.id : target.customer,
-    subscriptionId: subscription ? subscription.id : null,
-    paymentIntentId: payment ? payment.id : null,
-    currentPeriodEnd: subscription ? periodEndOf(subscription) : null,
-  });
+  const row = syncPurchase(licenseKey, found, { email, customerId: found.customer?.id });
 
-  log(`rehydrated ${licenseKey} from Stripe (${status})`);
+  log(`rehydrated ${licenseKey} from Stripe (${row.status})`);
   return row;
 }
 
@@ -329,6 +332,97 @@ function paymentStatusOf(payment) {
  */
 function isSessionPaid(session) {
   return session.status === 'complete' && session.payment_status !== 'unpaid';
+}
+
+/**
+ * The licence status a purchase earns. With neither a subscription nor a
+ * payment it is a free purchase, so only pass a session that isSessionPaid.
+ */
+function purchaseStatus({ payment, subscription }) {
+  if (subscription) return subscription.status;
+  return payment ? paymentStatusOf(payment) : 'active';
+}
+
+const idOf = (value) => (value && typeof value === 'object' ? value.id : value) || null;
+
+/**
+ * Bring a licence row into line with what Stripe says about its purchase. The
+ * one writer behind the webhook, the success page, /validate and recovery.
+ * The row must exist. Anything the Stripe objects don't say is kept, and an
+ * unchanged row is left alone.
+ */
+function syncPurchase(licenseKey, purchase, { email, customerId } = {}) {
+  const { payment, subscription, session } = purchase;
+  const row = db.findByKey(licenseKey);
+  const next = {
+    status: purchaseStatus(purchase),
+    email: email || row.email,
+    customerId:
+      idOf((payment || subscription || session).customer) || customerId || row.stripe_customer_id,
+    subscriptionId: subscription ? subscription.id : row.stripe_subscription_id,
+    paymentIntentId: payment ? payment.id : row.stripe_payment_intent_id,
+    currentPeriodEnd: subscription ? periodEndOf(subscription) : row.current_period_end,
+  };
+  const unchanged =
+    next.status === row.status &&
+    next.email === row.email &&
+    next.customerId === row.stripe_customer_id &&
+    next.subscriptionId === row.stripe_subscription_id &&
+    next.paymentIntentId === row.stripe_payment_intent_id &&
+    next.currentPeriodEnd === row.current_period_end;
+  if (unchanged) return row;
+  if (next.status !== row.status) log(`${licenseKey} status ${row.status} -> ${next.status}`);
+  return db.activate(licenseKey, next);
+}
+
+/**
+ * A purchase discounted to zero has no PaymentIntent to carry the key, and
+ * Checkout Sessions cannot be searched. Customers can, by metadata and by
+ * email, so the key and the session go there. A Payment Link may not have
+ * created a customer, in which case one is made. The key also goes on the
+ * session, so a later sync of it finds the same key. Never throws, like
+ * stampLicenseKey. Returns the customer id, or null.
+ */
+async function stampFreePurchase(session, licenseKey, email, knownCustomerId) {
+  let customerId = idOf(session.customer) || knownCustomerId || null;
+  const metadata = { license_key: licenseKey, app: APP_ID, checkout_session: session.id };
+  try {
+    if (customerId) {
+      await stripe.customers.update(customerId, { metadata });
+    } else {
+      const created = await stripe.customers.create(
+        { ...(email ? { email } : {}), metadata },
+        { idempotencyKey: `free-purchase-${session.id}` },
+      );
+      customerId = created.id;
+    }
+    if (session.metadata?.license_key !== licenseKey) {
+      await stripe.checkout.sessions.update(session.id, {
+        metadata: { ...(session.metadata || {}), license_key: licenseKey, app: APP_ID },
+      });
+    }
+  } catch (err) {
+    log(`could not stamp licence key for free session ${session.id}: ${err.message}`);
+  }
+  return customerId;
+}
+
+/**
+ * The completed free purchase a customer was stamped for, or null. The session
+ * is re-read, so the stamp alone never grants a licence. A session with a
+ * payment is left to the payment, which knows about refunds.
+ */
+async function freeSessionOf(customer) {
+  const sessionId = customer.metadata?.checkout_session;
+  if (customer.metadata?.app !== APP_ID || !sessionId) return null;
+  try {
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    const free = isSessionPaid(session) && !session.payment_intent && !session.subscription;
+    return free ? session : null;
+  } catch (err) {
+    log(`could not read free session ${sessionId}: ${err.message}`);
+    return null;
+  }
 }
 
 /**
@@ -416,7 +510,10 @@ async function syncFromSession(sessionId) {
     expand: ['subscription', 'customer', 'payment_intent.latest_charge'],
   });
 
-  let licenseKey = licensekey.normalize(session.client_reference_id || '');
+  // metadata.license_key is how a free Payment Link purchase remembers its key.
+  let licenseKey = licensekey.normalize(
+    session.client_reference_id || session.metadata?.license_key || '',
+  );
 
   if (!licenseKey) {
     /*
@@ -453,19 +550,15 @@ async function syncFromSession(sessionId) {
     session.subscription && typeof session.subscription === 'object' ? session.subscription : null;
   const payment =
     session.payment_intent && typeof session.payment_intent === 'object' ? session.payment_intent : null;
-
-  const updated = db.activate(licenseKey, {
-    status: subscription ? subscription.status : payment ? paymentStatusOf(payment) : 'active',
-    email: session.customer_details?.email || session.customer_email || row.email,
-    customerId: typeof session.customer === 'object' ? session.customer?.id : session.customer,
-    subscriptionId: subscription ? subscription.id : null,
-    paymentIntentId: payment ? payment.id : null,
-    currentPeriodEnd: periodEndOf(subscription),
-  });
+  const email = session.customer_details?.email || session.customer_email || row.email;
 
   // Stamp the key onto Stripe so it can be recovered if this database is ever
   // lost. Payment Link purchases arrive without one.
-  await stampLicenseKey({ payment, subscription }, licenseKey);
+  let customerId = null;
+  if (payment || subscription) await stampLicenseKey({ payment, subscription }, licenseKey);
+  else customerId = await stampFreePurchase(session, licenseKey, email, row.stripe_customer_id);
+
+  const updated = syncPurchase(licenseKey, { session, payment, subscription }, { email, customerId });
 
   return { row: updated, session };
 }
@@ -718,23 +811,14 @@ app.post('/validate', limiter.middleware('validate'), async (req, res) => {
       const payment = await stripe.paymentIntents.retrieve(row.stripe_payment_intent_id, {
         expand: ['latest_charge'],
       });
-      const status = paymentStatusOf(payment);
-      if (status !== row.status) {
-        log(`validate: ${row.license_key} status ${row.status} -> ${status}`);
-        row = db.setStatus(row.license_key, status);
-      }
+      row = syncPurchase(row.license_key, { payment });
     } catch (err) {
       log(`validate: Stripe re-check failed (serving cached status): ${err.message}`);
     }
   } else if (stripe && row.stripe_subscription_id) {
     try {
       const sub = await stripe.subscriptions.retrieve(row.stripe_subscription_id);
-      if (sub.status !== row.status) {
-        log(`validate: ${row.license_key} status ${row.status} -> ${sub.status}`);
-        row = db.setStatus(row.license_key, sub.status);
-      }
-      db.setPeriodEnd(row.license_key, periodEndOf(sub));
-      row = db.findByKey(row.license_key);
+      row = syncPurchase(row.license_key, { subscription: sub });
     } catch (err) {
       log(`validate: Stripe re-check failed (serving cached status): ${err.message}`);
     }
@@ -1154,8 +1238,7 @@ app.post('/webhook', async (req, res) => {
           db.findBySubscription(sub.id) ||
           (sub.metadata?.license_key ? db.findByKey(licensekey.normalize(sub.metadata.license_key)) : null);
         if (row) {
-          db.setStatus(row.license_key, sub.status);
-          db.setPeriodEnd(row.license_key, periodEndOf(sub));
+          syncPurchase(row.license_key, { subscription: sub });
           log(`webhook subscription.updated ${row.license_key} -> ${sub.status}`);
         }
         break;
