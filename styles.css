@@ -597,18 +597,14 @@ html[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
 .shield-copy { min-height: 5em; }
 .shield-copy p { margin: 0; color: var(--color-text); }
 .shield-copy p + p { margin-top: 8px; }
-.example {
-  width: 100%;
-  max-width: 480px;
-  margin: 0 auto;
-  padding: clamp(24px, 4vw, 56px);
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  color: var(--color-text-muted);
-  border-radius: 24px;
-}
-.example strong, .purchase strong {
+/* A screenshot of the app, framed as its own window, in the page's theme. */
+.capture { margin: 0; }
+.capture img { display: block; width: 100%; border-radius: 10px; box-shadow: var(--depth-capture); }
+.capture figcaption { margin-top: 16px; font-size: .875rem; color: var(--color-text-muted); }
+.capture .on-dark { display: none; }
+html[data-theme="dark"] .capture .on-light { display: none; }
+html[data-theme="dark"] .capture .on-dark { display: block; }
+.purchase strong {
   font-family: var(--font-display);
   font-size: clamp(3rem, 5.2vw, 5rem);
   font-weight: 560;
@@ -617,11 +613,6 @@ html[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
   font-variant-numeric: tabular-nums;
   color: var(--color-text);
 }
-.example progress { width: 100%; height: 12px; accent-color: var(--action); }
-.week { display: flex; justify-content: space-between; margin: 0; padding: 0; }
-.week li { display: flex; flex-direction: column; align-items: center; justify-content: end; font-size: .75rem; gap: 8px; }
-.week i { width: clamp(16px, 2vw, 30px); height: calc(var(--minutes) * 1px); background: var(--action); opacity: .48; border-radius: 5px 5px 0 0; }
-.week .peak i { opacity: 1; }
 .purchase { text-align: center; }
 .purchase .btn { margin-top: 12px; }
 .purchase .btn-quiet { color: var(--action); }
@@ -1057,7 +1048,6 @@ html[data-theme="dark"] .back .brand-mark-dark { display: inline-block; }
   .landing .nav-inner { height: 64px; gap: 8px; }
   .landing .btn-lg { padding: 0 18px; }
   .split { gap: 5%; }
-  .example { padding: 24px; }
 }
 
 @media (max-width: 720px) {
@@ -1078,9 +1068,8 @@ html[data-theme="dark"] .back .brand-mark-dark { display: inline-block; }
   .hero-cta { margin-top: 24px; }
   .hero-cta .btn { height: 48px; }
   .stonework { width: min(69%, 310px); justify-self: center; }
-  #features .example { order: 1; }
+  #features .capture { order: 1; }
   .shield-options .btn { padding-inline: 10px; }
-  .week li { font-size: .6875rem; }
   .landing .nav-actions { gap: 2px; }
   .get-basalt { padding-inline: 12px; }
   section { padding: 56px 0; }
@@ -1100,7 +1089,6 @@ html[data-theme="dark"] .back .brand-mark-dark { display: inline-block; }
 
 @media (max-width: 370px) {
   .landing .get-basalt { display: none; }
-  .example { padding: 16px; }
 }
 
 img { max-width: 100%; height: auto; }
