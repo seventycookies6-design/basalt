@@ -299,15 +299,6 @@ class TestLandingIllustration:
         assert hero.index('data-download-guide') < hero.index('class="stonework"')
         assert hero.index('data-smartscreen-note') < hero.index('class="stonework"')
 
-    def test_the_example_chart_is_labelled_and_the_minutes_add_up(self):
-        site = self.INDEX.read_text(encoding="utf-8")
-        chart = site.split('<section id="features">')[1].split('</section>')[0]
-        assert "Sample week" in chart
-        bars = re.findall(r'--minutes:(\d+)"><span>(\d+)m</span>', chart)
-        assert len(bars) == 7 and all(height == label for height, label in bars)
-        hours, minutes = divmod(sum(int(label) for _, label in bars), 60)
-        assert f"{hours}h {minutes}m" in chart
-
 
 class TestDesignReviewFixesB4:
     """

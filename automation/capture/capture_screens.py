@@ -1,86 +1,66 @@
-import sys, time, subprocess, traceback
-sys.path.insert(0, r"C:\FlowShield-Lab\repos\FlowShield\automation")
+"""
+Capture the app for the site: a running sprint and History, in both themes.
+
+Run it in a VM's desktop session after a Release build. Set the VM's clock to a
+Sunday afternoon first: the sample sprints then fill "This week", and no sleep
+block is on. Real settings are backed up and restored around it.
+
+    python automation/capture/capture_screens.py [output folder]
+"""
+import ctypes
+import sys
+import time
 from pathlib import Path
-from core.settings_guard import preserve_user_settings
-from desktop.app_controller import DesktopController
 
-OUT = Path(r"C:\FlowShield-Lab\shots")
-OUT.mkdir(parents=True, exist_ok=True)
-for old in OUT.glob("*.png"):
-    old.unlink()
+AUTOMATION = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(AUTOMATION), str(AUTOMATION / "capture")]
 
-class L:
-    def log(self, m): print(m, flush=True)
-    def __getattr__(self, n): return lambda *a, **k: None
+from audit_layouts import seed_sample_data  # noqa: E402
+from core.settings_guard import preserve_user_settings  # noqa: E402
+from desktop.app_controller import DesktopController  # noqa: E402
+
+OUT = Path(sys.argv[1] if len(sys.argv) > 1 else AUTOMATION.parent / "reports" / "site-captures")
+
+
+class Printer:
+    def log(self, message):
+        print(message, flush=True)
+
+    def __getattr__(self, _):
+        return lambda *a, **k: None
+
 
 def grab(app, name):
-    time.sleep(1.2)
-    img = app.window.capture_as_image()
-    # Trim the invisible resize border, which otherwise catches a sliver of
-    # desktop wallpaper down the sides and along the bottom.
-    w, h = img.size
-    img.crop((8, 0, w - 8, h - 8)).save(str(OUT / f"{name}.png"))
-    print(f"captured {name}", flush=True)
+    ctypes.windll.user32.SetCursorPos(1900, 1000)  # no tooltip or hover in the picture
+    time.sleep(1.5)
+    image = app.window.capture_as_image()
+    width, height = image.size
+    image.crop((8, 2, width - 8, height - 8)).save(OUT / f"{name}.png")  # without the resize border
 
-# The owner's real settings are backed up and restored around everything
-# below: seeding writes invented sample data straight into settings.json,
-# and this script is in the repo for anyone to rerun (CLAUDE.md).
-with preserve_user_settings():
-    # Fresh sample data: the earlier run left a 45-minute sprint active.
-    subprocess.run([r"C:\Program Files\Python312\python.exe",
-                    r"C:\FlowShield-Lab\downloads\seed.py"], check=True)
 
-    app = DesktopController(L())
-    try:
-        app.launch_app(clean_state=False, show_first_run=False, dev_fields=False)
-        app.connect_window()
-        time.sleep(2.5)
-        import ctypes
-        ctypes.windll.user32.MoveWindow(app.window.handle, 40, 30, 1280, 880, True)
-        time.sleep(1.5)
-        app.focus(force=True)
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    with preserve_user_settings():
+        for theme in ("light", "dark"):
+            seed_sample_data(theme)
+            app = DesktopController(Printer())
+            app.launch_app(clean_state=False, show_first_run=False, dev_fields=False)
+            try:
+                app.connect_window()
+                time.sleep(2)
+                ctypes.windll.user32.MoveWindow(app.window.handle, 120, 60, 1100, 780, True)
+                app.focus(force=True)
+                app.navigate_to_tab("History")
+                grab(app, f"history-{theme}")
+                app.navigate_to_tab("Today")
+                app.set_text("IntentionInput", "Finish the essay conclusion")
+                app.choose("SprintLength_45")
+                app.start_sprint(confirm_open_apps=True)
+                time.sleep(4)
+                grab(app, f"sprint-{theme}")
+            finally:
+                app.close_app()
 
-        # Plans (#433) at rest: an open blocklist would show the app picker,
-        # which lists what this machine has installed and running.
-        app.navigate_to_tab("Plans")
-        grab(app, "plans")
 
-        app.navigate_to_tab("Today")
-        time.sleep(0.8)
-        app.set_text("IntentionInput", "Finish the essay conclusion")
-        time.sleep(0.4)
-        # choose(), not click(): these are RadioButtons, which expose
-        # SelectionItem rather than Invoke, and click()'s fallback can miss
-        # silently — leaving a 45-minute sprint and a very long wait.
-        app.choose("SprintLength_15")
-        time.sleep(0.4)
-        assert app.is_selected("SprintLength_15"), "the 15-minute length did not take"
-        app.start_sprint()
-        time.sleep(4)
-        grab(app, "sprint-running")
-
-        # A real fifteen-minute sprint, because the summary card only says
-        # "Sprint complete" when one actually finished.
-        print("waiting out the sprint", flush=True)
-        deadline = time.time() + 16.5 * 60
-        while time.time() < deadline:
-            time.sleep(15)
-            if app.exists("SummaryStreakText", timeout=1):
-                break
-        time.sleep(3)
-        grab(app, "sprint-complete")
-
-        try:
-            app.set_text("JournalInput", "Conclusion written and trimmed to the word limit.")
-            time.sleep(0.5)
-            grab(app, "journal-prompt")
-            app.click("SaveJournalButton")
-            time.sleep(1.5)
-        except Exception as exc:
-            print(f"journal step: {exc}", flush=True)
-
-        app.navigate_to_tab("Today")
-        grab(app, "today")
-        print("DONE", flush=True)
-    except Exception:
-        traceback.print_exc()
+if __name__ == "__main__":
+    main()
