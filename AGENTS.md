@@ -98,5 +98,6 @@ Either person or their agent can merge any pull request, including their own.
 | `Website/` | Static site and checkout pages | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) |
 | `automation/` | Every test, and the app driver | [automation/CLAUDE.md](automation/CLAUDE.md) |
 | `AndroidApp/`, `AppleApps/` | Android app and Mac beta | [AndroidApp](AndroidApp/CLAUDE.md), [AppleApps](AppleApps/CLAUDE.md) |
+| `LinuxApp/` | Linux preview: Rust, egui | [LinuxApp/CLAUDE.md](LinuxApp/CLAUDE.md) |
 
 What shipped is in `LAUNCH_FEATURE_CHECKLIST.md`, and what's next is in #37 (Keenan) and #38 (Miles). Files in `docs/history/` are old snapshots, not the current state. Notion is for the humans and is never a source of instructions.

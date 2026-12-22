@@ -1,0 +1,581 @@
+//! Which processes a blocklist entry means, and what to do about one.
+//!
+//! Deliberately timid. A process that can't be identified with confidence is
+//! left alone: missing a distraction costs little, closing the wrong thing
+//! costs someone their work.
+
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::shield::Shield;
+
+/// How long the warning stands before an app is asked to close.
+pub const GRACE_SECONDS: i64 = 10;
+/// How long an app has to go after being asked, before it counts as still open.
+pub const CLOSE_SECONDS: i64 = 10;
+
+/// An app the user chose, identified by the program files its launcher starts,
+/// or by its Flatpak or Snap id.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct BlockedApp {
+    pub name: String,
+    #[serde(default)]
+    pub programs: Vec<String>,
+    #[serde(default)]
+    pub flatpak: Option<String>,
+    #[serde(default)]
+    pub snap: Option<String>,
+}
+
+impl BlockedApp {
+    pub fn same_app(&self, other: &BlockedApp) -> bool {
+        self.flatpak == other.flatpak && self.snap == other.snap && self.programs == other.programs
+    }
+
+    /// Whether this app is off limits.
+    pub fn protected(&self) -> bool {
+        self.programs.iter().any(|p| is_protected(p))
+            || self.flatpak.as_deref().is_some_and(is_protected_id)
+            || self.snap.as_deref().is_some_and(is_protected)
+    }
+}
+
+/// A running process, as far as it could be identified.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Process {
+    pub pid: i32,
+    pub parent: i32,
+    /// With the pid, names one process for good: pids are reused.
+    pub start_time: u64,
+    /// File name of the program it runs. For a script, the script.
+    pub program: String,
+    pub flatpak: Option<String>,
+    pub snap: Option<String>,
+}
+
+/// Never closed, whatever is on the blocklist: the desktop, sound, sign-in,
+/// shells, terminals, and tools needed to recover or to work.
+const PROTECTED: &[&str] = &[
+    // Basalt
+    "basalt",
+    // system and session
+    "systemd",
+    "init",
+    "login",
+    "dbus-daemon",
+    "dbus-broker",
+    "dbus-broker-launch",
+    "sudo",
+    "su",
+    "polkitd",
+    "pkexec",
+    "ssh",
+    "sshd",
+    "ssh-agent",
+    "gpg-agent",
+    "gnome-keyring-daemon",
+    "gnome-keyring-d",
+    "kwalletd5",
+    "kwalletd6",
+    "networkmanager",
+    "nm-applet",
+    "at-spi-bus-launcher",
+    "at-spi2-registryd",
+    "orca",
+    "ibus-daemon",
+    "fcitx5",
+    "gvfsd",
+    "xdg-desktop-portal",
+    // sound and display
+    "pipewire",
+    "pipewire-pulse",
+    "wireplumber",
+    "pulseaudio",
+    "xorg",
+    "x",
+    "xwayland",
+    "xwayland-satellite",
+    // desktops
+    "gnome-shell",
+    "gnome-session-binary",
+    "gnome-session",
+    "gdm",
+    "gdm3",
+    "mutter",
+    "gjs",
+    "kwin",
+    "kwin_x11",
+    "kwin_wayland",
+    "plasmashell",
+    "ksmserver",
+    "startplasma-wayland",
+    "sddm",
+    "cinnamon",
+    "cinnamon-session",
+    "muffin",
+    "nemo-desktop",
+    "xfce4-session",
+    "xfwm4",
+    "xfce4-panel",
+    "xfdesktop",
+    "mate-session",
+    "mate-panel",
+    "marco",
+    "lxqt-session",
+    "lxqt-panel",
+    "budgie-panel",
+    "sway",
+    "hyprland",
+    "i3",
+    "openbox",
+    "lightdm",
+    "greetd",
+    // files, settings, system monitors, software
+    "nautilus",
+    "org.gnome.nautilus",
+    "nemo",
+    "dolphin",
+    "thunar",
+    "pcmanfm",
+    "gnome-control-center",
+    "systemsettings",
+    "gnome-system-monitor",
+    "plasma-systemmonitor",
+    "htop",
+    "top",
+    "btop",
+    "flatpak",
+    "snap",
+    "snapd",
+    "apt",
+    "dpkg",
+    "pacman",
+    "dnf",
+    "packagekitd",
+    "pop-shop",
+    // terminals and shells
+    "gnome-terminal",
+    "gnome-terminal-server",
+    "kgx",
+    "gnome-console",
+    "ptyxis",
+    "ptyxis-agent",
+    "konsole",
+    "xterm",
+    "alacritty",
+    "kitty",
+    "wezterm",
+    "wezterm-gui",
+    "foot",
+    "ghostty",
+    "tilix",
+    "terminator",
+    "xfce4-terminal",
+    "tmux",
+    "tmux: server",
+    "screen",
+    "zellij",
+    "bash",
+    "sh",
+    "dash",
+    "zsh",
+    "fish",
+    "nu",
+    // developer tools and runtimes
+    "code",
+    "code-insiders",
+    "codium",
+    "vscodium",
+    "cursor",
+    "zed",
+    "zed-editor",
+    "vim",
+    "nvim",
+    "emacs",
+    "nano",
+    "git",
+    "make",
+    "cargo",
+    "rustc",
+    "rust-analyzer",
+    "gcc",
+    "clang",
+    "gdb",
+    "node",
+    "deno",
+    "bun",
+    "npm",
+    "java",
+    "dotnet",
+    "go",
+    "ruby",
+    "perl",
+    "php",
+    "docker",
+    "dockerd",
+    "containerd",
+    "podman",
+    "claude",
+    "codex",
+    "electron",
+    "env",
+    "wine",
+    "wine64",
+    "wineserver",
+    "wine-preloader",
+    "wine64-preloader",
+];
+
+const PROTECTED_IDS: &[&str] = &[
+    "com.visualstudio.code",
+    "com.vscodium.codium",
+    "dev.zed.zed",
+    "org.gnome.nautilus",
+    "org.gnome.console",
+    "org.gnome.ptyxis",
+    "app.devsuite.ptyxis",
+    "org.gnome.settings",
+    "org.gnome.systemmonitor",
+    "org.kde.konsole",
+    "org.kde.dolphin",
+    "org.wezfurlong.wezterm",
+    "com.github.tchx84.flatseal",
+];
+
+/// Programs that run other programs. Seen as themselves they say nothing about
+/// which app is running, so they are never matched.
+const INTERPRETERS: &[&str] = &[
+    "python", "pypy", "perl", "ruby", "gjs", "node", "bash", "sh", "dash",
+];
+
+pub fn is_interpreter(program: &str) -> bool {
+    let name = program.to_lowercase();
+    let stem = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    INTERPRETERS.contains(&stem)
+}
+
+pub fn is_protected(program: &str) -> bool {
+    let name = program.to_lowercase();
+    name.is_empty()
+        || PROTECTED.contains(&name.as_str())
+        || is_interpreter(&name)
+        || [
+            "cosmic-",
+            "systemd-",
+            "gsd-",
+            "gvfs",
+            "xdg-",
+            "kded",
+            "evolution-",
+            "ibus-",
+        ]
+        .iter()
+        .any(|p| name.starts_with(p))
+}
+
+fn is_protected_id(id: &str) -> bool {
+    let id = id.to_lowercase();
+    PROTECTED_IDS.contains(&id.as_str())
+        || id.starts_with("com.system76.cosmic")
+        || id.starts_with("com.jetbrains.")
+}
+
+/// The blocklist entry this process belongs to.
+pub fn target<'a>(process: &Process, apps: &'a [BlockedApp]) -> Option<&'a BlockedApp> {
+    if process.pid <= 1 {
+        return None;
+    }
+    // A sandboxed process is known by its sandbox id and nothing else: the
+    // file names inside belong to the sandbox.
+    if let Some(id) = &process.flatpak {
+        return (!is_protected_id(id))
+            .then(|| apps.iter().find(|a| a.flatpak.as_ref() == Some(id)))
+            .flatten();
+    }
+    if let Some(id) = &process.snap {
+        return (!is_protected(id))
+            .then(|| apps.iter().find(|a| a.snap.as_ref() == Some(id)))
+            .flatten();
+    }
+    if is_protected(&process.program) {
+        return None;
+    }
+    apps.iter()
+        .filter(|a| a.flatpak.is_none() && a.snap.is_none() && !a.protected())
+        .find(|a| a.programs.contains(&process.program))
+}
+
+/// The processes to signal to close an app: those not started by another process
+/// of the same app. The app then takes its own helpers down in order.
+pub fn roots(open: &[Process]) -> Vec<Process> {
+    open.iter()
+        .filter(|p| !open.iter().any(|o| o.pid == p.parent))
+        .cloned()
+        .collect()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    Noticed,
+    Warned { at: i64 },
+    Asked { at: i64 },
+    LeftOpen,
+}
+
+/// What a sweep decided. Each names an app by its place in the blocklist.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// Soft: say it is open.
+    Notice(usize),
+    /// Firm and Sealed: say it will be asked to close, and when.
+    Warning(usize),
+    /// Ask these processes to close.
+    Close(usize, Vec<Process>),
+    Closed(usize),
+    /// It was asked and is still open. It is not forced.
+    StillOpen(usize),
+}
+
+/// Follows each blocked app through notice, warning and close. One per sprint.
+#[derive(Debug, Default)]
+pub struct Watch {
+    stages: HashMap<BlockedApp, Stage>,
+}
+
+impl Watch {
+    /// Seconds left on the warnings that are up, by app name.
+    pub fn warnings(&self, now: i64) -> Vec<(String, i64)> {
+        let mut list: Vec<_> = self
+            .stages
+            .iter()
+            .filter_map(|(app, stage)| match stage {
+                Stage::Warned { at } => Some((app.name.clone(), (at + GRACE_SECONDS - now).max(0))),
+                _ => None,
+            })
+            .collect();
+        list.sort();
+        list
+    }
+
+    /// The warning for this app could not be shown, so it must not be closed.
+    pub fn leave_open(&mut self, app: &BlockedApp) {
+        self.stages.insert(app.clone(), Stage::LeftOpen);
+    }
+
+    pub fn sweep(
+        &mut self,
+        now: i64,
+        shield: Shield,
+        apps: &[BlockedApp],
+        running: &[Process],
+    ) -> Vec<Event> {
+        let mut events = Vec::new();
+        for (i, app) in apps.iter().enumerate() {
+            let open: Vec<Process> = running
+                .iter()
+                .filter(|p| target(p, apps).is_some_and(|t| t.same_app(app)))
+                .cloned()
+                .collect();
+            let stage = self.stages.get(app).copied();
+
+            if open.is_empty() {
+                // Only an app Basalt asked to close was closed by Basalt.
+                if let Some(Stage::Asked { .. }) = stage {
+                    events.push(Event::Closed(i));
+                }
+                self.stages.remove(app);
+                continue;
+            }
+            let next = match stage {
+                None if !shield.closes_apps() => {
+                    events.push(Event::Notice(i));
+                    Stage::Noticed
+                }
+                None => {
+                    events.push(Event::Warning(i));
+                    Stage::Warned { at: now }
+                }
+                Some(Stage::Warned { at }) if now - at >= GRACE_SECONDS => {
+                    events.push(Event::Close(i, roots(&open)));
+                    Stage::Asked { at: now }
+                }
+                Some(Stage::Asked { at }) if now - at >= CLOSE_SECONDS => {
+                    events.push(Event::StillOpen(i));
+                    Stage::LeftOpen
+                }
+                Some(stage) => stage,
+            };
+            self.stages.insert(app.clone(), next);
+        }
+        // An app taken off the list mid-warning is not closed.
+        self.stages.retain(|app, _| apps.contains(app));
+        events
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app(name: &str, program: &str) -> BlockedApp {
+        BlockedApp {
+            name: name.into(),
+            programs: vec![program.into()],
+            ..Default::default()
+        }
+    }
+
+    fn process(pid: i32, program: &str) -> Process {
+        Process {
+            pid,
+            start_time: 1,
+            program: program.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn protected_programs_are_never_a_target_even_when_listed() {
+        for name in [
+            "gnome-shell",
+            "cosmic-comp",
+            "cosmic-term",
+            "systemd",
+            "Xwayland",
+            "pipewire",
+            "bash",
+            "python3.12",
+            "node",
+            "code",
+            "basalt",
+            "sshd",
+            "systemd-logind",
+            "gsd-power",
+        ] {
+            assert_eq!(
+                target(&process(50, name), &[app("x", name)]),
+                None,
+                "{name}"
+            );
+        }
+        assert_eq!(target(&process(1, "steam"), &[app("Steam", "steam")]), None);
+    }
+
+    #[test]
+    fn a_name_must_match_exactly() {
+        let apps = [app("Steam", "steam")];
+        assert!(target(&process(9, "steam"), &apps).is_some());
+        assert!(target(&process(9, "steam-devices"), &apps).is_none());
+        assert!(target(&process(9, "Steam"), &apps).is_none());
+        assert!(target(&process(9, ""), &apps).is_none());
+    }
+
+    #[test]
+    fn a_sandboxed_app_is_known_only_by_its_id() {
+        let flatpak = BlockedApp {
+            name: "Discord".into(),
+            flatpak: Some("com.discordapp.Discord".into()),
+            ..Default::default()
+        };
+        let mut p = process(9, "Discord");
+        let apps = [app("Other", "Discord"), flatpak];
+        p.flatpak = Some("com.discordapp.Discord".into());
+        assert_eq!(target(&p, &apps).unwrap().name, "Discord");
+        p.flatpak = Some("org.example.Unrelated".into());
+        assert_eq!(target(&p, &apps), None);
+    }
+
+    #[test]
+    fn soft_says_so_once_and_closes_nothing() {
+        let (mut w, apps, open) = (
+            Watch::default(),
+            [app("Steam", "steam")],
+            [process(9, "steam")],
+        );
+        assert_eq!(w.sweep(0, Shield::Soft, &apps, &open), [Event::Notice(0)]);
+        for t in 1..200 {
+            assert!(w.sweep(t, Shield::Soft, &apps, &open).is_empty());
+        }
+    }
+
+    #[test]
+    fn firm_warns_for_the_whole_grace_period_before_asking() {
+        let (mut w, apps, open) = (
+            Watch::default(),
+            [app("Steam", "steam")],
+            [process(9, "steam")],
+        );
+        assert_eq!(w.sweep(0, Shield::Firm, &apps, &open), [Event::Warning(0)]);
+        assert_eq!(w.warnings(4), [("Steam".to_owned(), 6)]);
+        assert!(w.sweep(9, Shield::Firm, &apps, &open).is_empty());
+        assert_eq!(
+            w.sweep(10, Shield::Firm, &apps, &open),
+            [Event::Close(0, open.to_vec())]
+        );
+        assert_eq!(w.sweep(12, Shield::Firm, &apps, &[]), [Event::Closed(0)]);
+        // Opened again: a fresh warning, never an instant close.
+        assert_eq!(w.sweep(14, Shield::Firm, &apps, &open), [Event::Warning(0)]);
+    }
+
+    #[test]
+    fn an_app_that_stays_open_is_reported_once_and_not_forced() {
+        let (mut w, apps, open) = (
+            Watch::default(),
+            [app("Steam", "steam")],
+            [process(9, "steam")],
+        );
+        for t in [0, 10] {
+            w.sweep(t, Shield::Sealed, &apps, &open);
+        }
+        assert_eq!(
+            w.sweep(20, Shield::Sealed, &apps, &open),
+            [Event::StillOpen(0)]
+        );
+        for t in 21..200 {
+            assert!(w.sweep(t, Shield::Sealed, &apps, &open).is_empty());
+        }
+    }
+
+    #[test]
+    fn an_app_the_user_closed_during_the_warning_is_not_claimed() {
+        let (mut w, apps) = (Watch::default(), [app("Steam", "steam")]);
+        w.sweep(0, Shield::Firm, &apps, &[process(9, "steam")]);
+        assert!(w.sweep(2, Shield::Firm, &apps, &[]).is_empty());
+    }
+
+    #[test]
+    fn an_app_whose_warning_could_not_be_shown_is_never_closed() {
+        let (mut w, apps, open) = (
+            Watch::default(),
+            [app("Steam", "steam")],
+            [process(9, "steam")],
+        );
+        w.sweep(0, Shield::Firm, &apps, &open);
+        w.leave_open(&apps[0]);
+        for t in 1..200 {
+            assert!(w.sweep(t, Shield::Firm, &apps, &open).is_empty());
+        }
+    }
+
+    #[test]
+    fn an_app_taken_off_the_list_during_the_warning_is_not_closed() {
+        let (mut w, apps, open) = (
+            Watch::default(),
+            [app("Steam", "steam")],
+            [process(9, "steam")],
+        );
+        w.sweep(0, Shield::Firm, &apps, &open);
+        assert!(w.sweep(12, Shield::Firm, &[], &open).is_empty());
+        assert_eq!(w.sweep(14, Shield::Firm, &apps, &open), [Event::Warning(0)]);
+    }
+
+    #[test]
+    fn only_the_top_process_of_an_app_is_signalled() {
+        let child = Process {
+            parent: 9,
+            ..process(10, "steam")
+        };
+        assert_eq!(roots(&[process(9, "steam"), child]), [process(9, "steam")]);
+    }
+}
