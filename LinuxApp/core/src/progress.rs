@@ -296,7 +296,8 @@ pub fn week_title(back: i64) -> String {
 }
 
 pub fn hours(minutes: f64) -> String {
-    format!("{:.1}", minutes / 60.0)
+    // Adding up nothing gives minus zero, which would show its sign.
+    format!("{:.1}", minutes / 60.0 + 0.0)
 }
 
 pub fn all_time_text(sessions: &[Session]) -> String {
@@ -403,6 +404,12 @@ mod tests {
             completed,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn no_history_is_zero_hours() {
+        assert_eq!(hours([].iter().sum::<f64>()), "0.0");
+        assert_eq!(hours(90.0), "1.5");
     }
 
     #[test]
