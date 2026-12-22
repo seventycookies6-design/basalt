@@ -48,9 +48,12 @@ $sh = New-Object -ComObject WScript.Shell; [void]$sh.AppActivate($b.Id); Start-S
 [void]$sh.AppActivate($b.Id); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait('^4'); Start-Sleep 2; Shot 'page-4'
 Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int t, uint f); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);'
 function Click($x, $y) { [void][W.U]::SetCursorPos(112 + $x, 105 + $y); Start-Sleep -Milliseconds 300; [W.U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 120; [W.U]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Start-Sleep 2 }
+Add-Type -Namespace W -Name F -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);'
+function Front($what) { $q = [uint32]0; [void][W.F]::GetWindowThreadProcessId([W.F]::GetForegroundWindow(), [ref]$q); $script:log += "$what in front: $((Get-Process -Id $q).ProcessName)" }
 [void][W.U]::SetWindowPos((Get-Process -Id $b.Id).MainWindowHandle, [IntPtr]::Zero, 112, 105, 0, 0, 1)
 [System.Windows.Forms.SendKeys]::SendWait('^2'); Start-Sleep 1
-Click 448 134; Shot 'blocklists'
+Front 'before clicking'; Click 90 178; Front 'after clicking'; Shot 'click-plans'; Click 456 134; Shot 'blocklists'
+Click 700 300; Shot 'blocklists-2'
 [System.Windows.Forms.SendKeys]::SendWait('^4'); Start-Sleep 1; [W.U]::mouse_event(0x800,0,0,[uint32]::MaxValue-1199,[UIntPtr]::Zero); Start-Sleep 1; Shot 'settings-down'
 $sh2 = New-Object -ComObject Shell.Application; $sh2.MinimizeAll(); Start-Sleep 2; $log += Cpu 'minimised'
 Stop-Process -Id $b.Id

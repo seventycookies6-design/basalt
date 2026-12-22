@@ -110,7 +110,7 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         let shared = self.engine.clone();
         let mut e = shared.lock();
         let e = &mut *e;
@@ -131,8 +131,11 @@ impl eframe::App for App {
         };
         let shown = ui.data(|d| d.get_temp::<String>(egui::Id::unique("title")));
         if shown.as_ref() != Some(&title) {
-            ui.data_mut(|d| d.insert_temp(egui::Id::unique("title"), title.clone()));
-            ui.send_viewport_cmd(ViewportCommand::Title(title));
+            // Straight to the window: egui would draw twice more for each title.
+            if let Some(window) = frame.winit_window() {
+                window.set_title(&title);
+            }
+            ui.data_mut(|d| d.insert_temp(egui::Id::unique("title"), title));
         }
         // Drawn again as the clock's next second starts, and no more often: a
         // computer without a graphics card pays for every frame.
