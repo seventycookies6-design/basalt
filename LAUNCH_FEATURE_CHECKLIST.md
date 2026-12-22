@@ -148,7 +148,7 @@ roadmap item below has exactly one owner. Tracking issues: #37 (Keenan) and
 | Roadmap 2.3 | Custom sprint lengths | S |
 | Roadmap 2.4 | Per-app on/off switch | S |
 | Roadmap 3.7 | A sleep schedule people trust | M |
-| Roadmap 4.3 | Help that works (in the app: Get help and a previewable diagnostics file, #400; the support address is still to be chosen) | S |
+| Roadmap 4.3 | Help that works (in the app: Get help and a previewable diagnostics file, #400, and a support email address) | S |
 | Roadmap 5.3 | A thank-you page that can't lose the key | S |
 | Roadmap 6.3 | Guide the download | S |
 | Roadmap 6.4 | Phone visitors | S |

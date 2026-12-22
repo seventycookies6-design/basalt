@@ -98,6 +98,7 @@ class TestLegalPagesMatchTheProduct:
             "render": "hosts the license service",
             "resend": "delivers your license key email",
             "github": "hosts releases and receives update checks",
+            "google": "hosts our support mailbox",
         }
         for name, role in subprocessors.items():
             assert name in policy, f"{name} processes customer data and must be named"
@@ -1195,8 +1196,8 @@ class TestTheSecondIdentifierAndTheSeatTokenAreDisclosed:
 
 class TestGetHelpIsHonest:
     """
-    Roadmap 4.3 (#400). No support address exists yet, so the app must show
-    none rather than the site's "[support email]" placeholder, and the
+    Roadmap 4.3 (#400). The app must never show a "[support email]"
+    placeholder: the row is hidden if there is no address, and the
     diagnostics bundle must never leave the machine on its own.
     """
 
@@ -1215,12 +1216,8 @@ class TestGetHelpIsHonest:
         for name, text in self.sources("*.cs", "*.xaml").items():
             assert "[support email]" not in text.lower(), f"{name} ships the placeholder"
 
-    def test_the_email_row_is_hidden_while_no_address_is_set(self):
+    def test_the_email_row_is_hidden_if_no_address_is_set(self):
         from xml.etree import ElementTree
-
-        from core.model_probe import probe
-
-        assert probe({"cmd": "help-links"})["has_support_email"] is False
 
         view = ElementTree.fromstring((self.APP / "Views" / "SettingsView.xaml").read_text(encoding="utf-8"))
         gated = [el for el in view.iter()

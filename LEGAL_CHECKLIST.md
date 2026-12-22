@@ -39,7 +39,7 @@ Status key: **OK** = done and verified · **GAP** = must fix before launch ·
 
 | # | Item | Status |
 | --- | --- | --- |
-| 1.1 | A named legal seller (person or company) with an address on the site | **GAP / OWNER** — `legal.html` still says `[operator name]`, `[registered address]`, `[support email]`, and `support.html` says `[support email]` |
+| 1.1 | A named legal seller (person or company) with an address on the site | **GAP / OWNER** — `legal.html` still says `[operator name]` and `[registered address]`. The support email is set: `basaltbrand@gmail.com`, in the app, `legal.html` and `support.html` |
 | 1.2 | Same identity on the Stripe receipt and checkout page | **GAP / OWNER** — Stripe business profile is still incomplete; checkout has shown "Focus Unlock sandbox" |
 | 1.3 | Decide whether to trade as yourself or form an LLC | **OWNER** |
 
@@ -114,7 +114,7 @@ penalties run to about **$53,000 per violation**.
 | 4.3 | No subscription traps (nothing auto-renews) | **OK** — one-time purchase; no auto-renewal law applies |
 | 4.4 | EU/UK 14-day withdrawal right is honoured | **Partly** — the policy says the statutory right applies, which is right, and the 14-day refund matches it |
 | 4.5 | Withdrawal waiver for instant access | **GAP** — EU rules let you ask the buyer to agree that supply begins immediately and they lose the withdrawal right. FlowShield doesn't ask, so a buyer keeps the full right. That's safe but costly; if you'd rather have the waiver, it goes in the checkout consent from 2.2 |
-| 4.6 | Refund requests reach a person | **GAP / OWNER** — depends on the support email in 1.1 |
+| 4.6 | Refund requests reach a person | **OK** — the refund policy says to email us, and the page gives `basaltbrand@gmail.com`. A person has to read that inbox |
 
 ---
 
@@ -126,8 +126,8 @@ penalties run to about **$53,000 per violation**.
 | 5.2 | Every piece of personal data is disclosed | **OK** — the policy discloses the device identifier (a one-way hash of a Windows installation id, the computer's name and the Windows user name), the second device identifier the Windows app is changing over to (a one-way hash of the installation id and the account's SID, sent alongside the first until the server confirms it), the seat token the server issues and the app sends back when an email-activated computer is deactivated, and the device name (`MachineName (UserName)`, which often contains a real name), and the site's FAQ says the same |
 | 5.3 | Blocklists, sessions and journals stay local | **OK** — DPAPI-encrypted in `%APPDATA%`, never uploaded; tier 3 proves the file is encrypted. The trial's start date is also kept in `HKCU\Software\FlowShield\Trial` so Delete everything can't restart the trial; it is never sent, and the privacy policy and the delete dialog both say it stays |
 | 5.4 | Access, correction and deletion requests answered | **Partly** — the policy promises 30 days. The app side is now built: Settings → Your data shows what is stored and where, with Export and Delete everything (F23, #211). Server-side requests (the licence record held by Stripe/Render) still have no process. |
-| 5.5 | Named subprocessors | **OK** — the policy names Stripe, Inc., Render Services, Inc., Resend (Plus Five Five, Inc.) and GitHub, Inc. (for update checks) with their roles; tier 5 checks all four: Stripe, Render, Resend and GitHub |
-| 5.6 | Retention periods | **OK** — the policy gives periods: the licence record while the licence exists plus 7 years for tax and accounting, device rows removed on deactivation, payment records under Stripe's own retention |
+| 5.5 | Named subprocessors | **OK** — the policy names Stripe, Inc., Render Services, Inc., Resend (Plus Five Five, Inc.), GitHub, Inc. (for update checks) and Google LLC (the support mailbox) with their roles; tier 5 checks all five |
+| 5.6 | Retention periods | **Partly / OWNER** — the policy gives no period for support emails; Keenan to choose one. It does for the rest: the licence record while the licence exists plus 7 years for tax and accounting, device rows removed on deactivation, payment records under Stripe's own retention |
 | 5.7 | EU representative (GDPR Article 27) | **OWNER** — required for a non-EU seller that targets EU consumers. Services cost roughly €200–500/year. The alternative is to **not sell to the EU**, which is a business decision, not a technical one |
 | 5.8 | Cookie/consent banner | **OK, and don't add one** — the site sets no cookies; it stores only a theme choice in `localStorage`, which is a user preference, not tracking |
 | 5.9 | Data breach plan | **GAP** — no documented steps. Minimum: who is told, in what order, within 72 hours for EU data |
@@ -253,7 +253,7 @@ mundane, high-probability risk — higher than most of the exotic ones.
 
 **Before the first real sale (blocking):**
 
-1. Fill in the operator name, address and support email (1.1, 4.6, 10.2).
+1. Fill in the operator name and address (1.1), and a real sender address (10.2).
 2. ~~Terms acceptance at checkout and in the app~~ — done in #108. Still needs
    the terms-of-service URL set on the Stripe account (2.2).
 3. Decide merchant-of-record versus Stripe Tax (9.2). ~~The sales-tax

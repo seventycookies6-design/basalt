@@ -373,15 +373,14 @@ class TestGetHelp:
         time.sleep(1.0)
         assert app.exists("DiagnosticsPreviewDialog"), "Create diagnostics did not open the preview"
 
-    def test_the_card_offers_the_faq_and_diagnostics_but_no_email_yet(self, fresh_app):
+    def test_the_card_offers_the_faq_diagnostics_and_support_email(self, fresh_app):
         fresh_app.navigate_to_tab("Settings")
         fresh_app.click("SettingsNav_About")
         time.sleep(0.5)
         assert fresh_app.exists("GetHelpOpenFaqButton")
         assert fresh_app.exists("GetHelpDiagnosticsButton")
-        assert not fresh_app.exists("GetHelpEmailText", timeout=0.5), \
-            "no support address is set, so none may be shown"
-        assert not fresh_app.exists("GetHelpCopyEmailButton", timeout=0.5)
+        assert "@" in fresh_app.text_of("GetHelpEmailText")
+        assert fresh_app.exists("GetHelpCopyEmailButton")
 
     def test_the_preview_says_nothing_is_sent_and_shows_the_bundle(self, fresh_app):
         self.open_preview(fresh_app)

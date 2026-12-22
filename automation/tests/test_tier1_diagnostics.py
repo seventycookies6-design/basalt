@@ -9,9 +9,11 @@ Nothing here launches the app.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 
+from config import WEBSITE_DIR
 from core.model_probe import probe
 
 LICENSE_KEY = "FS-7QXK-M2RT-9WNB-4HPD"
@@ -254,7 +256,12 @@ class TestSupportLinks:
         links = probe({"cmd": "help-links"})
         assert links["support_url"] == "https://seventycookies6-design.github.io/flowshield/support.html"
 
-    def test_there_is_no_support_email_until_the_owner_sets_one(self):
+    def test_the_app_and_the_site_give_the_same_support_email(self):
         links = probe({"cmd": "help-links"})
-        assert links["has_support_email"] is False
-        assert not links["support_email"]
+        assert links["has_support_email"] is True
+        address = links["support_email"]
+        for name in ("legal.html", "support.html"):
+            page = (Path(WEBSITE_DIR) / name).read_text(encoding="utf-8")
+            assert f'href="mailto:{address}">{address}</a>' in page, f"{name} gives another address"
+        config = (Path(WEBSITE_DIR) / "config.js").read_text(encoding="utf-8")
+        assert f'supportEmail: "{address}"' in config

@@ -36,8 +36,8 @@ Three things. Everything else on this page is an improvement; these are gates.
 | # | What | Cost | Why it is a gate |
 | --- | --- | --- | --- |
 | 1 | **Stripe account activation** | Free, but needs real business details, a bank account and tax info | Without it there is no live mode, so no real payment can be taken at all. Also where you set the statement descriptor — an unrecognised name on a bank statement is a chargeback. |
-| 2 | **Legal pages, reviewed and completed** | £0 if you do it, a few hundred for a lawyer | Stripe checks for terms, privacy and refund policies during activation. `Website/legal.html` is drafted; the operator name, address and support email are still placeholders. |
-| 3 | **A support email address** | Free with a domain, or use any address you read | Consumer law requires a way to reach you, the refund policy promises replies, and licence emails need a real reply-to. |
+| 2 | **Legal pages, reviewed and completed** | £0 if you do it, a few hundred for a lawyer | Stripe checks for terms, privacy and refund policies during activation. `Website/legal.html` is drafted; the operator name and address are still placeholders. |
+| 3 | ~~**A support email address**~~ Done: `basaltbrand@gmail.com` | Free | Consumer law requires a way to reach you, the refund policy promises replies, and licence emails need a real reply-to. |
 
 That is the true minimum: **you can launch for the cost of a domain.**
 
@@ -103,8 +103,7 @@ removes the Stripe recovery round-trip after each deploy.
 including that it closes programs and may lose unsaved work. It is not legal
 advice. Consumer rules for digital purchases differ by country (for example the
 UK/EU 14-day cancellation right). Have someone qualified
-read it, and fill in the placeholders: operator name, registered address,
-support email.
+read it, and fill in the placeholders: operator name and registered address.
 
 ---
 
