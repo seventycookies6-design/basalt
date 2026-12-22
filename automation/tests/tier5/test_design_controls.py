@@ -1581,7 +1581,10 @@ class TestTheCopyPass:
     REPO = Path(DESKTOP_DIR).parent
     ELSEWHERE = {"Views/BlockedAppsView.xaml", "Views/ScheduleView.xaml", "Views/PlansView.xaml",
                  "ViewModels/BlockedAppsViewModel.cs", "ViewModels/ScheduleViewModel.cs",
-                 "Styles/Theme.xaml", "MainWindow.xaml"}
+                 "Styles/Theme.xaml", "MainWindow.xaml",
+                 # A copy of the log messages (#400), matched against the log and
+                 # never put to a customer as wording.
+                 "Models/LogRedaction.cs"}
 
     def _literals(self):
         """Every string literal and XAML Text/Content value in the app, comments left out."""
