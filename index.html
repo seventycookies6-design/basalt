@@ -221,30 +221,24 @@
       </div>
       <p class="fine">Hard kill mode skips the warning and closes blocked apps immediately at every level.</p>
     </div>
-    <div class="surface example">
-      <span id="example-level">Firm shield</span>
-      <strong>32:18</strong>
-      <progress value="1938" max="2700" aria-label="Example sprint" aria-valuetext="32 minutes and 18 seconds left out of 45 minutes"></progress>
-      <span>Time left in a sample 45-minute sprint</span>
-      <a class="btn" href="#pricing">Try a sprint →</a>
-    </div>
+    <figure class="capture">
+      <img class="on-light" src="media/sprint-light.png" width="1084" height="770" loading="lazy"
+           alt="Basalt during a 45-minute sprint: a ring around the time left, 44:49, with the line 3 apps blocked at Firm and the plan Finish the essay conclusion.">
+      <img class="on-dark" src="media/sprint-dark.png" width="1084" height="770" loading="lazy"
+           alt="Basalt during a 45-minute sprint: a ring around the time left, 44:49, with the line 3 apps blocked at Firm and the plan Finish the essay conclusion.">
+      <figcaption>A 45-minute sprint with the Firm shield.</figcaption>
+    </figure>
   </div>
 </section>
 
 <section id="features">
   <div class="wrap split">
-    <figure class="surface example">
-      <figcaption>Time focused · Sample week</figcaption>
-      <strong>12h 30m</strong>
-      <ol class="week">
-        <li style="--minutes:90"><span>90m</span><i></i>Mon</li>
-        <li class="peak" style="--minutes:135"><span>135m</span><i></i>Tue</li>
-        <li style="--minutes:115"><span>115m</span><i></i>Wed</li>
-        <li style="--minutes:125"><span>125m</span><i></i>Thu</li>
-        <li style="--minutes:75"><span>75m</span><i></i>Fri</li>
-        <li style="--minutes:90"><span>90m</span><i></i>Sat</li>
-        <li style="--minutes:120"><span>120m</span><i></i>Sun</li>
-      </ol>
+    <figure class="capture">
+      <img class="on-light" src="media/history-light.png" width="1084" height="770" loading="lazy"
+           alt="The History page: 4.7 hours focused this week over 6 sprints, a bar for each day, and a line showing momentum rising to 186.">
+      <img class="on-dark" src="media/history-dark.png" width="1084" height="770" loading="lazy"
+           alt="The History page: 4.7 hours focused this week over 6 sprints, a bar for each day, and a line showing momentum rising to 186.">
+      <figcaption>History, with sample data.</figcaption>
     </figure>
     <div>
       <p class="kicker">Your history</p>
@@ -491,7 +485,6 @@
         button.setAttribute('aria-pressed', String(active));
         document.getElementById(button.getAttribute('aria-controls')).hidden = !active;
       });
-      document.getElementById('example-level').textContent = selected.textContent.trim() + ' shield';
     }
     choices.hidden = false;
     levels.forEach(function (button) {
