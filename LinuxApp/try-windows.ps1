@@ -51,10 +51,11 @@ function Click($x, $y) { [void][W.U]::SetCursorPos(112 + $x, 105 + $y); Start-Sl
 Add-Type -Namespace W -Name F -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);'
 function Front($what) { $q = [uint32]0; [void][W.F]::GetWindowThreadProcessId([W.F]::GetForegroundWindow(), [ref]$q); $script:log += "$what in front: $((Get-Process -Id $q).ProcessName)" }
 [void][W.U]::SetWindowPos((Get-Process -Id $b.Id).MainWindowHandle, [IntPtr]::Zero, 112, 105, 0, 0, 1)
-[System.Windows.Forms.SendKeys]::SendWait('^2'); Start-Sleep 1
-Front 'before clicking'; Click 90 178; Front 'after clicking'; Shot 'click-plans'; Click 456 134; Shot 'blocklists'
-Click 700 300; Shot 'blocklists-2'
-[System.Windows.Forms.SendKeys]::SendWait('^4'); Start-Sleep 1; [W.U]::mouse_event(0x800,0,0,[uint32]::MaxValue-1199,[UIntPtr]::Zero); Start-Sleep 1; Shot 'settings-down'
+Add-Type -Namespace W -Name K -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);'
+function Ctrl($key) { $z = [UIntPtr]::Zero; [W.K]::keybd_event(0x11,0x1D,0,$z); Start-Sleep -Milliseconds 80; [W.K]::keybd_event($key,[byte]($key-0x2F),0,$z); Start-Sleep -Milliseconds 80; [W.K]::keybd_event($key,[byte]($key-0x2F),2,$z); Start-Sleep -Milliseconds 40; [W.K]::keybd_event(0x11,0x1D,2,$z); Start-Sleep 2 }
+Front 'before keys'; Ctrl 0x33; Shot 'ctrl3'
+Ctrl 0x32; Click 456 134; Click 558 272; Start-Sleep 2; Shot 'add-app'
+Ctrl 0x34; Shot 'settings'
 $sh2 = New-Object -ComObject Shell.Application; $sh2.MinimizeAll(); Start-Sleep 2; $log += Cpu 'minimised'
 Stop-Process -Id $b.Id
 if (Test-Path "$env:APPDATA\Basalt Preview") { $log += 'PROBLEM: wrote outside its test folder' }
