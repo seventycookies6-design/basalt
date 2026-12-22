@@ -464,6 +464,17 @@ public class AppBlockerService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Whether an app that was warned is still on its way out. The notice band
+    /// asks, because only the blocker knows every process that makes up an
+    /// app: a helper that exits first does not mean the app has gone.
+    /// </summary>
+    /// <param name="displayName">The name the warning used.</param>
+    public bool IsClosing(string displayName)
+    {
+        lock (_gate) return _closingAt.ContainsKey(displayName);
+    }
+
     private void Tick()
     {
         AppSettings settings;

@@ -51,16 +51,14 @@ public partial class NoticeBandWindow : Window
     /// <summary>The work area the band sits on, in the pixels Windows places windows in. Null is the primary screen.</summary>
     private System.Drawing.Rectangle? _area;
 
-    /// <summary>The counted-down app was last seen running.</summary>
-    private bool _appRunning = true;
+    /// <summary>Whether the counted-down app is still being closed, asked with its name.</summary>
+    private Func<string, bool>? _stillClosing;
 
-    private int _ticks;
     private bool _placing;
     private readonly DispatcherTimer _timer;
 
-    /// <summary>The countdown is redrawn four times a second; the app is looked for once a second.</summary>
+    /// <summary>The countdown is redrawn four times a second.</summary>
     private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(250);
-    private const int TicksPerLook = 4;
 
     public NoticeBandWindow()
     {
@@ -77,9 +75,10 @@ public partial class NoticeBandWindow : Window
     /// <summary>
     /// Shows <paramref name="request"/>, in place of whatever was there.
     /// <paramref name="enforcing"/> says whether the shield is still up, so a
-    /// countdown stops the moment the sprint does.
+    /// countdown stops the moment the sprint does, and
+    /// <paramref name="stillClosing"/> whether the named app has yet to go.
     /// </summary>
-    public void Present(NoticeBandRequest request, Func<bool> enforcing)
+    public void Present(NoticeBandRequest request, Func<bool> enforcing, Func<string, bool> stillClosing)
     {
         if (!NoticeBandPolicy.Replaces(_shown, request)) return;
 
@@ -89,8 +88,7 @@ public partial class NoticeBandWindow : Window
         var now = Environment.TickCount64;
         _shown = request;
         _enforcing = enforcing;
-        _appRunning = true;
-        _ticks = 0;
+        _stillClosing = stillClosing;
         _deadlineTick = now + (long)request.Grace.TotalMilliseconds;
         _hideAtTick = now + (long)NoticeBandPolicy.Stay(request.Kind).TotalMilliseconds;
         Say(request.Text);
@@ -126,11 +124,8 @@ public partial class NoticeBandWindow : Window
             return;
         }
 
-        if (++_ticks % TicksPerLook == 0 && _appRunning)
-            _appRunning = NoticeBandTarget.IsRunning(shown.ProcessName);
-
         var left = TimeSpan.FromMilliseconds(_deadlineTick - now);
-        switch (NoticeBandPolicy.Countdown(left, _appRunning, _enforcing?.Invoke() != false))
+        switch (NoticeBandPolicy.Countdown(left, _stillClosing?.Invoke(shown.AppName) != false, _enforcing?.Invoke() != false))
         {
             case NoticeBandCountdown.Counting:
                 Say(NoticeBandCopy.Closing(shown.AppName, NoticeBandPolicy.SecondsLeft(left)));
@@ -142,7 +137,8 @@ public partial class NoticeBandWindow : Window
                 // It went before the shield said so (most apps close when
                 // asked): the countdown never outlives the close. The same
                 // app's news, so it stays on the screen the warning was on.
-                Present(NoticeBandPolicy.Closed(shown.AppName, shown.ProcessName), _enforcing ?? (() => true));
+                Present(NoticeBandPolicy.Closed(shown.AppName, shown.ProcessName), _enforcing ?? (() => true),
+                    _stillClosing ?? (_ => false));
                 break;
             default:
                 GoAway();
@@ -328,21 +324,5 @@ internal static class NoticeBandTarget
             Log.Warn($"could not find {processName}'s screen: {ex.Message}");
         }
         return null;
-    }
-
-    /// <summary>Whether any process of that name is left. Unknown counts as running, so the countdown carries on.</summary>
-    public static bool IsRunning(string processName)
-    {
-        if (string.IsNullOrWhiteSpace(processName)) return true;
-        try
-        {
-            var processes = Process.GetProcessesByName(processName);
-            foreach (var process in processes) process.Dispose();
-            return processes.Length > 0;
-        }
-        catch
-        {
-            return true;
-        }
     }
 }
