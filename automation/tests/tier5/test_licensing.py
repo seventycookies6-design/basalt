@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 import json
+import os
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -787,3 +788,223 @@ class TestASeatTokenReleasesOnlyItsOwnSeat:
         assert "for (const id of ownIds)" not in branch
         removal = branch.split("db.removeDevice(")[1].split(")")[0]
         assert "ownIds" not in removal and "deviceId" not in removal.replace("seat.device_id", "")
+
+
+# ============ one-time purchase gaps: delayed payments and free orders (#450)
+
+FAKE_STRIPE = Path(__file__).with_name("_fake_stripe.js")
+
+# A purchase as Stripe holds it after checkout: paid for by default.
+_BUY = """
+const KEY = 'FS-295X-1XXH-R8HF-4VKK';
+const EMAIL = 'buyer@example.com';
+function buy(world, { free = false, unpaid = false, link = false, guest = false } = {}) {
+  if (!guest) world.customers.cus_1 = { id: 'cus_1', email: EMAIL, metadata: {} };
+  if (!free) {
+    world.payments.pi_1 = {
+      id: 'pi_1', customer: 'cus_1', status: unpaid ? 'processing' : 'succeeded',
+      metadata: link ? {} : { license_key: KEY, app: 'FlowShield' },
+      latest_charge: { refunded: false },
+    };
+  }
+  return (world.sessions.cs_1 = {
+    id: 'cs_1', status: 'complete',
+    payment_status: unpaid ? 'unpaid' : free ? 'no_payment_required' : 'paid',
+    client_reference_id: link ? null : KEY, metadata: {},
+    customer: guest ? null : 'cus_1', customer_details: { email: EMAIL },
+    payment_intent: free ? null : 'pi_1', subscription: null,
+  });
+}
+"""
+
+
+def _fake_stripe(tmp_path, scenario: str) -> dict:
+    """Run a scenario against the real server with an in-memory Stripe."""
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("RESEND_API_KEY", "SMTP_URL", "SMTP_HOST", "DEVICE_LIMIT")}
+    env.update(FLOWSHIELD_DB=str(tmp_path / "licences.db"),
+               FLOWSHIELD_DB_DRIVER="node-sqlite",
+               EMAIL_CAPTURE_DIR=str(tmp_path / "outbox"))
+    script = f"{_BUY}\nrequire({json.dumps(str(FAKE_STRIPE))})(async (t) => {{ {scenario} }});"
+    result = subprocess.run([NODE_EXE, "-e", script], cwd=str(SERVER_DIR), env=env,
+                            capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr[-1500:]
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+def _emails(tmp_path) -> int:
+    outbox = tmp_path / "outbox"
+    return len(list(outbox.iterdir())) if outbox.exists() else 0
+
+
+class TestDelayedPayment:
+    """
+    A delayed payment method completes Checkout while still unpaid, and only
+    checkout.session.async_payment_succeeded says the money arrived. It was
+    ignored, so the buyer was never emailed; and a completed session counted
+    as paid whatever its payment_status said.
+    """
+
+    @pytest.mark.parametrize("has_payment", [True, False])
+    def test_an_unpaid_session_unlocks_nothing(self, tmp_path, has_payment):
+        out = _fake_stripe(tmp_path, f"""
+            const session = buy(t.world, {{ unpaid: true }});
+            if (!{json.dumps(has_payment)}) session.payment_intent = null;
+            const hook = await t.webhook('checkout.session.completed', session);
+            const page = await t.get('/get-license?session_id=cs_1');
+            const byKey = await t.post('/validate', {{ licenseKey: KEY }});
+            const byEmail = await t.post('/validate', {{ email: EMAIL }});
+            return {{ hook, page, byKey, byEmail }};
+        """)
+        assert out["hook"]["http"] == 200, out
+        assert out["page"]["http"] == 202 and out["page"]["pending"] is True, out
+        for name in ("page", "byKey", "byEmail"):
+            assert out[name]["isPro"] is False, (name, out[name])
+        assert _emails(tmp_path) == 0
+
+    def test_it_activates_and_emails_once_when_the_payment_arrives(self, tmp_path):
+        out = _fake_stripe(tmp_path, """
+            const session = buy(t.world, { unpaid: true });
+            await t.webhook('checkout.session.completed', session);
+            session.payment_status = 'paid';
+            t.world.payments.pi_1.status = 'succeeded';
+            const hook = await t.webhook('checkout.session.async_payment_succeeded', session);
+            const row = t.db.findByKey(KEY);
+            await t.webhook('checkout.session.async_payment_succeeded', session);
+            await t.get('/get-license?session_id=cs_1');
+            return { hook, row };
+        """)
+        assert out["hook"]["http"] == 200, out
+        assert out["row"]["status"] == "active", out
+        assert _emails(tmp_path) == 1
+
+    def test_it_still_activates_when_that_webhook_never_comes(self, tmp_path):
+        out = _fake_stripe(tmp_path, """
+            const session = buy(t.world, { unpaid: true });
+            await t.webhook('checkout.session.completed', session);
+            const before = await t.post('/validate', { licenseKey: KEY });
+            session.payment_status = 'paid';
+            t.world.payments.pi_1.status = 'succeeded';
+            const after = await t.post('/validate', { licenseKey: KEY });
+            return { before, after };
+        """)
+        assert out["before"]["isPro"] is False, out
+        assert out["after"]["isPro"] is True, out
+
+    def test_a_failed_payment_activates_nothing(self, tmp_path):
+        out = _fake_stripe(tmp_path, """
+            const session = buy(t.world, { unpaid: true });
+            await t.webhook('checkout.session.completed', session);
+            t.world.payments.pi_1.status = 'requires_payment_method';
+            const hook = await t.webhook('checkout.session.async_payment_failed', session);
+            const check = await t.post('/validate', { licenseKey: KEY });
+            return { hook, check };
+        """)
+        assert out["hook"]["http"] == 200, out
+        assert out["check"]["isPro"] is False, out
+        assert _emails(tmp_path) == 0
+
+    def test_the_store_script_subscribes_the_webhook_to_the_events(self):
+        script = (Path(SERVER_DIR).parent / "tools" / "setup_stripe_store.js").read_text(encoding="utf-8")
+        events = script.split("const WEBHOOK_EVENTS = [")[1].split("];")[0]
+        for name in ("completed", "async_payment_succeeded", "async_payment_failed"):
+            assert f"'checkout.session.{name}'" in events
+
+
+class TestAFreePurchaseSurvivesAWipedDatabase:
+    """
+    A 100%-off purchase has no PaymentIntent, and recovery only looked at
+    payments and subscriptions, so the licence died with the database.
+    """
+
+    @pytest.mark.parametrize("shape", ["{ free: true }",
+                                       "{ free: true, link: true }",
+                                       "{ free: true, link: true, guest: true }"])
+    def test_it_comes_back_by_key_and_by_email(self, tmp_path, shape):
+        out = _fake_stripe(tmp_path, f"""
+            const session = buy(t.world, {shape});
+            await t.webhook('checkout.session.completed', session);
+            const bought = (await t.get('/get-license?session_id=cs_1')).licenseKey;
+            t.wipe();
+            const byKey = await t.post('/validate', {{ licenseKey: bought }});
+            t.wipe();
+            await t.post('/validate', {{ email: EMAIL }});
+            const byEmail = t.db.findByEmail(EMAIL);
+            t.wipe();
+            await t.webhook('checkout.session.completed', session);
+            const resynced = t.db.findByEmail(EMAIL);
+            return {{ bought, byKey, byEmail, resynced,
+                      customers: Object.keys(t.world.customers).length }};
+        """)
+        assert out["byKey"]["isPro"] is True, out
+        assert out["byEmail"]["license_key"] == out["bought"], out
+        assert out["byEmail"]["status"] == "active", out
+        assert out["resynced"]["license_key"] == out["bought"], out
+        assert out["customers"] == 1, out
+
+    @pytest.mark.parametrize("change", [
+        "session.status = 'open';",
+        "session.payment_status = 'unpaid';",
+        "delete t.world.sessions.cs_1;",
+    ])
+    def test_the_stamp_alone_grants_nothing(self, tmp_path, change):
+        out = _fake_stripe(tmp_path, f"""
+            const session = buy(t.world, {{ free: true }});
+            await t.webhook('checkout.session.completed', session);
+            {change}
+            t.wipe();
+            const byKey = await t.post('/validate', {{ licenseKey: KEY }});
+            const byEmail = await t.post('/validate', {{ email: EMAIL }});
+            return {{ byKey, byEmail }};
+        """)
+        assert out["byKey"]["isPro"] is False and out["byEmail"]["isPro"] is False, out
+
+    def test_a_customer_who_bought_nothing_gets_nothing(self, tmp_path):
+        out = _fake_stripe(tmp_path, """
+            t.world.customers.cus_1 = { id: 'cus_1', email: EMAIL, metadata: {} };
+            return await t.post('/validate', { email: EMAIL });
+        """)
+        assert out["isPro"] is False and out["reason"] == "not_found", out
+
+
+class TestOneSyncForEveryPath:
+    """The webhook, success page, /validate and recovery share one writer."""
+
+    def test_a_refunded_purchase_is_not_revived(self, tmp_path):
+        out = _fake_stripe(tmp_path, """
+            const session = buy(t.world);
+            await t.webhook('checkout.session.completed', session);
+            t.world.payments.pi_1.latest_charge.refunded = true;
+            const checked = await t.post('/validate', { licenseKey: KEY });
+            const page = await t.get('/get-license?session_id=cs_1');
+            await t.webhook('checkout.session.completed', session);
+            t.wipe();
+            const recovered = await t.post('/validate', { email: EMAIL });
+            return { checked, page, recovered };
+        """)
+        for name in ("checked", "page", "recovered"):
+            assert out[name]["isPro"] is False, (name, out[name])
+        assert out["recovered"]["http"] == 200
+        assert out["recovered"]["reason"] == "license_refunded", out
+
+    def test_an_old_monthly_licence_follows_its_subscription(self, tmp_path):
+        out = _fake_stripe(tmp_path, """
+            const sub = t.world.subscriptions.sub_1 = {
+              id: 'sub_1', customer: 'cus_1', status: 'active',
+              current_period_end: 2000000000, metadata: { license_key: KEY },
+            };
+            t.world.customers.cus_1 = { id: 'cus_1', email: EMAIL, metadata: {} };
+            const recovered = await t.post('/validate', { licenseKey: KEY });
+            sub.status = 'past_due';
+            sub.current_period_end = 2100000000;
+            await t.webhook('customer.subscription.updated', sub);
+            const updated = t.db.findByKey(KEY);
+            sub.status = 'active';
+            const checked = await t.post('/validate', { licenseKey: KEY });
+            return { recovered, updated, checked };
+        """)
+        assert out["recovered"]["isPro"] is True, out
+        assert out["updated"]["status"] == "past_due", out
+        assert out["updated"]["current_period_end"] == 2100000000, out
+        assert out["updated"]["stripe_customer_id"] == "cus_1", out
+        assert out["checked"]["isPro"] is True, out

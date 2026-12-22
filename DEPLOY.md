@@ -28,8 +28,9 @@ the Render dashboard.
 
 ## Licence-key emails
 
-The server emails the key on `checkout.session.completed`, which is the path
-that fires even when the buyer closes the tab before the success page loads.
+The server emails the key on `checkout.session.completed`, or, for a delayed
+payment method, on `checkout.session.async_payment_succeeded`. The webhook is the
+path that fires even when the buyer closes the tab before the success page loads.
 Delivery is claimed once per licence in the database, so the webhook, a Stripe
 retry and the success-page lookup can't produce three copies.
 
@@ -118,7 +119,8 @@ ping every 10 minutes.
 **The disk is ephemeral.** `licenses.db` is wiped on every deploy. That is
 survivable by design — the server treats the database as a cache of Stripe and
 rebuilds any row it is missing, by licence key stamped into the payment's
-metadata (subscription metadata for old monthly licences) or by the customer's
+metadata (subscription metadata for old monthly licences; customer metadata for
+a purchase discounted to zero, which has no payment) or by the customer's
 email. `tier5` has tests that wipe a real row and assert the customer keeps
 their licence. A paid plan with a persistent disk removes the
 recovery round-trip; uncomment the `disk:` block in `render.yaml`.
