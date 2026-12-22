@@ -133,6 +133,11 @@ public partial class NoticeBandWindow : Window
             case NoticeBandCountdown.Finishing:
                 Say(NoticeBandCopy.ClosingNow(shown.AppName));
                 break;
+            case NoticeBandCountdown.Gone when NoticeBandTarget.IsRunning(shown.ProcessName):
+                // Taken off the blocklist during the countdown: it stays open,
+                // so there is no close to announce.
+                GoAway();
+                break;
             case NoticeBandCountdown.Gone:
                 // It went before the shield said so (most apps close when
                 // asked): the countdown never outlives the close. The same
@@ -324,5 +329,21 @@ internal static class NoticeBandTarget
             Log.Warn($"could not find {processName}'s screen: {ex.Message}");
         }
         return null;
+    }
+
+    /// <summary>Whether any process of that name is left. Unknown counts as running, so no close is announced.</summary>
+    public static bool IsRunning(string processName)
+    {
+        if (string.IsNullOrWhiteSpace(processName)) return true;
+        try
+        {
+            var processes = Process.GetProcessesByName(processName);
+            foreach (var process in processes) process.Dispose();
+            return processes.Length > 0;
+        }
+        catch
+        {
+            return true;
+        }
     }
 }
