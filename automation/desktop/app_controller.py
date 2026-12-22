@@ -1404,12 +1404,16 @@ class DesktopController:
     def session_state(self) -> str:
         """
         The line under the ring, or "" at rest: Today hides it while nothing is
-        blocked. A missing line without Start on screen is still an error.
+        blocked. Looks for either until one is there, because a scheduled sprint
+        can start between the two looks. Neither in time is still an error.
         """
-        if self.exists("SessionStateText", timeout=1.0):
-            return self.text_of("SessionStateText")
-        self.element("StartSprintButton")
-        return ""
+        deadline = time.time() + UI_ACTION_TIMEOUT
+        while time.time() < deadline:
+            if self.exists("SessionStateText", timeout=0.3):
+                return self.text_of("SessionStateText")
+            if self.exists("StartSprintButton", timeout=0.3):
+                return ""
+        raise DesktopControllerError("Today shows neither its status line nor Start")
 
     def select_shield(self, level: str) -> None:
         self.click(f"Shield_{level.capitalize()}")
