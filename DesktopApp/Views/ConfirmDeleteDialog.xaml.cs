@@ -13,6 +13,7 @@ public partial class ConfirmDeleteDialog : Window
     public ConfirmDeleteDialog()
     {
         InitializeComponent();
+        Infrastructure.TitleBar.FollowTheme(this);
         Owner = Application.Current?.MainWindow;
     }
 

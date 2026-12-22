@@ -18,6 +18,7 @@ public partial class DiagnosticsPreviewDialog : Window
     public DiagnosticsPreviewDialog(string text)
     {
         InitializeComponent();
+        Infrastructure.TitleBar.FollowTheme(this);
         _text = text;
         PreviewText.Text = text;
         Owner = Application.Current?.MainWindow;

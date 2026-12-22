@@ -14,8 +14,6 @@ namespace FlowShield;
 
 public partial class MainWindow : Window
 {
-    private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
-
     private Forms.NotifyIcon? _tray;
     private System.Drawing.Icon? _trayIdleIcon;
     private System.Drawing.Icon? _trayRunningIcon;
@@ -23,9 +21,6 @@ public partial class MainWindow : Window
 
     /// <summary>Quit was asked for during a Firm or Sealed sprint; quit once that sprint ends (F2).</summary>
     private bool _quitWhenSprintEnds;
-
-    [DllImport("dwmapi.dll", PreserveSig = true)]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
     // ------------------------------------------------------ global hotkey (F4)
 
@@ -234,7 +229,7 @@ public partial class MainWindow : Window
         FitToWorkArea();
         // Maximised last, so it maximises on the monitor it was just placed on.
         if (_openMaximized) WindowState = WindowState.Maximized;
-        ApplyTitleBarTheme();
+        Infrastructure.TitleBar.Apply(this);
         // Mica, or its solid fallback, under everything (#430). After the title
         // bar theme, which tells DWM whether the material is drawn dark or light.
         var backdrop = new WindowBackdrop(this);
@@ -1045,27 +1040,8 @@ public partial class MainWindow : Window
         _countdownText = null;
         _countdownIcon?.Dispose();
         _countdownIcon = null;
-        ApplyTitleBarTheme();
+        Infrastructure.TitleBar.Apply(this);
         UpdateTrayIcon();
-    }
-
-    /// <summary>
-    /// Asks DWM for a dark or light title bar so the standard chrome matches
-    /// the app's theme. Harmless on Windows builds that don't support it.
-    /// </summary>
-    private void ApplyTitleBarTheme()
-    {
-        try
-        {
-            var hwnd = new WindowInteropHelper(this).Handle;
-            if (hwnd == IntPtr.Zero) return;
-            int dark = ThemeService.IsLight ? 0 : 1;
-            DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
-        }
-        catch (Exception ex)
-        {
-            Log.Warn($"title bar theme unavailable: {ex.Message}");
-        }
     }
 
     /// <summary>
