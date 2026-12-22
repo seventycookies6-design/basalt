@@ -1191,3 +1191,49 @@ class TestTheSecondIdentifierAndTheSeatTokenAreDisclosed:
         for text in (self.what_leaves(), self.site_privacy()):
             assert "!" not in text
             assert "licence" not in text, 'customer text spells it "license"'
+
+
+class TestGetHelpIsHonest:
+    """
+    Roadmap 4.3 (#400). No support address exists yet, so the app must show
+    none rather than the site's "[support email]" placeholder, and the
+    diagnostics bundle must never leave the machine on its own.
+    """
+
+    APP = Path(DESKTOP_DIR)
+
+    def sources(self, *patterns: str) -> dict[str, str]:
+        files = {}
+        for pattern in patterns:
+            for path in self.APP.rglob(pattern):
+                if {"bin", "obj"} & set(path.relative_to(self.APP).parts):
+                    continue
+                files[path.relative_to(self.APP).as_posix()] = path.read_text(encoding="utf-8")
+        return files
+
+    def test_the_support_email_placeholder_never_ships_in_the_app(self):
+        for name, text in self.sources("*.cs", "*.xaml").items():
+            assert "[support email]" not in text.lower(), f"{name} ships the placeholder"
+
+    def test_the_email_row_is_hidden_while_no_address_is_set(self):
+        from xml.etree import ElementTree
+
+        from core.model_probe import probe
+
+        assert probe({"cmd": "help-links"})["has_support_email"] is False
+
+        view = ElementTree.fromstring((self.APP / "Views" / "SettingsView.xaml").read_text(encoding="utf-8"))
+        gated = [el for el in view.iter()
+                 if "HasSupportEmail" in el.attrib.get("Visibility", "")
+                 and "BoolVis" in el.attrib.get("Visibility", "")]
+        assert len(gated) == 1, "the email row must be gated on HasSupportEmail"
+        inside = {el.attrib.get("AutomationProperties.AutomationId") for el in gated[0].iter()}
+        assert {"GetHelpEmailText", "GetHelpCopyEmailButton"} <= inside, (
+            "the address and its Copy button must sit inside the gated row")
+
+    def test_the_bundle_code_cannot_send_anything(self):
+        code = self.sources("DiagnosticsService.cs", "DiagnosticsPreviewDialog.xaml.cs", "LogRedaction.cs")
+        assert len(code) == 3
+        for name, text in code.items():
+            for sender in ("HttpClient", "WebClient", "WebRequest", "Smtp", "mailto:", "Process.Start", "Socket"):
+                assert sender not in text, f"{name} uses {sender}: the bundle must never leave the machine"

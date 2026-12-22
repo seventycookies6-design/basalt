@@ -508,6 +508,7 @@ Six groups with the section rail, as before; each card is E1 with a sentence-cas
 
 - **License:** the status said once ("Free trial, 7 days left", "License active", "Not activated"; no emoji) with one line under it, and the one **Buy Basalt — $14.99** at its right, the page's only Primary. The big "07 days left" number is gone, and the rail's Buy steps aside on Settings (`BuyVisible`). Then the license key and checkout email, **Activate license** (secondary), Deactivate when bought, and **Your devices** as a disclosure. The round-one audit found the trial stated three times here and two Buy buttons on one screen.
 - **Buttons:** Export…, Restart to update, Skip today, Show the welcome again and Open diagnostic log are secondary buttons; Terms of service and Privacy policy are links, because each opens a page.
+- **Get help** (#400), under About: **Open help and FAQ** is a link and **Create diagnostics** a secondary button. It opens a read-only preview of the whole file, with Copy, Save as… and Close. The support email row stays hidden until there is an address.
 
 #### Timer ring (Today)
 
