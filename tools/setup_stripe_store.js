@@ -403,7 +403,7 @@ async function main() {
   writeSiteConfig({
     paymentLink: link.url,
     licenseServerUrl: '', // public build has no backend
-    supportEmail: process.env.FLOWSHIELD_SUPPORT_EMAIL || '',
+    supportEmail: process.env.FLOWSHIELD_SUPPORT_EMAIL || 'basaltbrand@gmail.com',
   });
 
   console.log('\n  Store is set up.\n');

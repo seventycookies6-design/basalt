@@ -47,7 +47,7 @@ Pick one and add it in Render → Environment:
 | **SMTP** (incl. Gmail) | `SMTP_URL`, e.g. `smtps://you%40gmail.com:app-password@smtp.gmail.com:465` | Gmail needs 2FA plus an App Password, and caps at ~500/day. Sends to anyone. |
 
 Also set `EMAIL_FROM` to an address on a domain the provider has verified, and
-optionally `EMAIL_REPLY_TO` for support replies. Then **Manual Deploy** and
+`EMAIL_REPLY_TO` to `basaltbrand@gmail.com` for support replies. Then **Manual Deploy** and
 confirm `/health` reports `"email": {"configured": true}`.
 
 `POST /resend-license {"email":"..."}` re-sends a key. It answers identically

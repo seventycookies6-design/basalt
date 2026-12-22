@@ -1151,7 +1151,7 @@ public class SettingsViewModel : ViewModelBase
 
     // ------------------------------------------------------- get help (#400)
 
-    /// <summary>The support address, or null until the owner sets one in <see cref="HelpLinks"/>.</summary>
+    /// <summary>The support address, set in <see cref="HelpLinks"/>.</summary>
     public string? SupportEmail => HelpLinks.SupportEmail;
 
     /// <summary>The email row is shown only when there is a real address; never a placeholder.</summary>

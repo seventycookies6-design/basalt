@@ -776,7 +776,7 @@
                             <TextBlock Text="Read the questions and answers on our site. If something is wrong, you can also create a diagnostics file that describes this PC and the app. You read it first, and nothing is sent."
                                        Style="{StaticResource Caption}" TextWrapping="Wrap"/>
 
-                            <!-- Shown only once the owner has set a real address in HelpLinks. -->
+                            <!-- Hidden if HelpLinks has no address. -->
                             <StackPanel Margin="0,16,0,0"
                                         Visibility="{Binding HasSupportEmail, Converter={StaticResource BoolVis}}">
                                 <TextBlock Text="Support email" Style="{StaticResource FieldLabel}"/>
