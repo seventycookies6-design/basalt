@@ -55,7 +55,8 @@ class TestTrialEnded:
             pass
         time.sleep(1.5)
         assert "holding" not in expired_app.session_state().lower(), "a locked app started a sprint"
-        assert verify.read_settings()["Sessions"] == []
+        settings = verify.read_settings()
+        assert settings["Sessions"] == [] and settings.get("ActiveSprint") is None
 
     def test_sleep_blocking_and_hard_kill_are_disabled(self, expired_app):
         expired_app.navigate_to_tab("Schedule")

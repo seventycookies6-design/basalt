@@ -244,7 +244,7 @@
                             </Button>
                             <Border Width="1" Height="16" Margin="4,0" Background="{DynamicResource Edge}"/>
                             <ToggleButton x:Name="ShieldPicker" Style="{StaticResource Disclosure}" Background="Transparent" BorderThickness="0"
-                                          AutomationProperties.AutomationId="ShieldPicker" AutomationProperties.Name="Choose shield level">
+                                          AutomationProperties.AutomationId="ShieldPicker" AutomationProperties.Name="{Binding SelectedShield, StringFormat='Shield level: {0}'}">
                                 <StackPanel Orientation="Horizontal">
                                     <Image Source="{Binding SelectedShield, Converter={StaticResource ShieldGlyph}}" Width="16" Height="16" Margin="0,0,8,0"/>
                                     <TextBlock Text="{Binding SelectedShield, StringFormat={}{0} shield}"/>

@@ -1402,7 +1402,14 @@ class DesktopController:
         return self.text_of("SprintTimerText")
 
     def session_state(self) -> str:
-        return self.text_of("SessionStateText")
+        """
+        The line under the ring, or "" at rest: Today hides it while nothing is
+        blocked. A missing line without Start on screen is still an error.
+        """
+        if self.exists("SessionStateText", timeout=1.0):
+            return self.text_of("SessionStateText")
+        self.element("StartSprintButton")
+        return ""
 
     def select_shield(self, level: str) -> None:
         self.click(f"Shield_{level.capitalize()}")

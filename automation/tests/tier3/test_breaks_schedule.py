@@ -795,9 +795,10 @@ class TestScheduledSprints:
     def test_the_sprint_options_are_in_the_setup_panel_until_set_up(self, fresh_app):
         """
         #147, moved into the setup panel by #431: idle, Today is the ring, the
-        shield level, the plan and Start sprint. Length, cycle and blocklist
-        sit in the panel behind Set up, and a template card updates the summary
-        without opening it. Looked up by element() directly, which does not go
+        shield level, the plan and Start sprint. The level's button says which
+        one is set and opens the choices. Length, cycle and blocklist sit in the
+        panel behind Set up, and a template card updates the summary without
+        opening it. Looked up by element() directly, which does not go
         through the driver's opening of the panel.
         """
         fresh_app.navigate_to_tab("Today")
@@ -805,7 +806,7 @@ class TestScheduledSprints:
         assert toggle.window_text() == "Set up this sprint"
         assert self._shown_without_unfolding(fresh_app, "SprintLength_25") is False, \
             "the length picker is in the closed panel by default"
-        assert self._shown_without_unfolding(fresh_app, "Shield_Firm") is True, \
+        assert fresh_app.element("ShieldPicker").window_text() == "Shield level: Firm", \
             "the shield level stays on Today, next to Start"
 
         fresh_app.click("TemplateChip_Homework evening")
