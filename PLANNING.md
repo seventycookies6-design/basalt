@@ -13,7 +13,7 @@ work flows has changed, only where its state is recorded. `AGENTS.md`
 | Where | What it holds | Who edits it |
 | --- | --- | --- |
 | **`LAUNCH_FEATURE_CHECKLIST.md`** | Every launch feature F1–F27: what it is, why, the build steps, and a `- [x] Done` ticked with the pull request that shipped it. Also "Who builds what". | Whoever ships the feature, in the same pull request |
-| **Issues [#37](https://github.com/seventycookies6-design/flowshield/issues/37) (Keenan) and [#38](https://github.com/seventycookies6-design/flowshield/issues/38) (Miles)** | The live order of work per person, and the running conversation about it | Either person, or their agent |
+| **Issues [#37](https://github.com/seventycookies6-design/basalt/issues/37) (Keenan) and [#38](https://github.com/seventycookies6-design/basalt/issues/38) (Miles)** | The live order of work per person, and the running conversation about it | Either person, or their agent |
 
 If those two disagree, the checklist wins on *what shipped* and the issue wins
 on *what is next*.
@@ -21,7 +21,7 @@ on *what is next*.
 **The Android app and cross-device sync** (in scope since 27 October 2026;
 Android targets launch by 1 January 2027, sync isn't needed on day one) are
 tracked in
-[#408](https://github.com/seventycookies6-design/flowshield/issues/408), with
+[#408](https://github.com/seventycookies6-design/basalt/issues/408), with
 one sub-issue per piece of work. They have no F-numbers in the checklist.
 
 ## What stopped being a tracker

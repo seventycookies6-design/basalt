@@ -18,7 +18,7 @@ public class UpdateService : IUpdateService
 {
     // Public repository, so no token is needed. The go-live batch (#166)
     // moves downloads off GitHub; keep the feed URL in this one constant.
-    private const string ReleaseFeed = "https://github.com/seventycookies6-design/flowshield";
+    private const string ReleaseFeed = "https://github.com/seventycookies6-design/basalt";
 
     private readonly UpdateManager? _manager;
 

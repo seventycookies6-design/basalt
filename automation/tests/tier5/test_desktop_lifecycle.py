@@ -30,7 +30,7 @@ class TestAutomaticUpdateWiring:
 
     def test_feed_is_one_constant_with_the_host_migration_reminder(self):
         source = (self.ROOT / "Services" / "UpdateService.cs").read_text(encoding="utf-8")
-        url = "https://github.com/seventycookies6-design/flowshield"
+        url = "https://github.com/seventycookies6-design/basalt"
         assert sum(p.read_text(encoding="utf-8").count('"' + url + '"')
                    for p in self.ROOT.rglob("*.cs") if "obj" not in p.parts and "bin" not in p.parts) == 1
         assert re.search(r'const string ReleaseFeed\s*=\s*"' + re.escape(url) + '"', source)
@@ -42,7 +42,7 @@ class TestAutomaticUpdateWiring:
         assert re.findall(r'Environment.GetEnvironmentVariable\("([^"]+)"\)', source) == [
             "FLOWSHIELD_UPDATE_FEED"
         ]
-        assert 'const string ReleaseFeed = "https://github.com/seventycookies6-design/flowshield";' in source
+        assert 'const string ReleaseFeed = "https://github.com/seventycookies6-design/basalt";' in source
         constructor = source.split("public UpdateService()", 1)[1].split("catch (Exception", 1)[0]
         assert 'var feedOverride = Environment.GetEnvironmentVariable("FLOWSHIELD_UPDATE_FEED");' in constructor
         selection = re.search(

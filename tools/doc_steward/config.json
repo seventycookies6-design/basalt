@@ -134,7 +134,7 @@
       "base_url": "https://openrouter.ai/api/v1",
       "key_env": "OPENROUTER_API_KEY",
       "headers": {
-        "HTTP-Referer": "https://github.com/seventycookies6-design/flowshield",
+        "HTTP-Referer": "https://github.com/seventycookies6-design/basalt",
         "X-Title": "FlowShield doc steward"
       },
       "models": [
