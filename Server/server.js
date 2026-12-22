@@ -323,6 +323,15 @@ function paymentStatusOf(payment) {
 }
 
 /**
+ * Whether a Checkout Session has been paid for. A delayed payment method
+ * completes the session while still 'unpaid'. A total discounted to zero needs
+ * no payment at all, so anything other than 'unpaid' counts.
+ */
+function isSessionPaid(session) {
+  return session.status === 'complete' && session.payment_status !== 'unpaid';
+}
+
+/**
  * Email a licence key to its owner, at most once.
  *
  * Called from both the webhook and the success-page lookup because either may
@@ -436,8 +445,7 @@ async function syncFromSession(sessionId) {
   }
   if (!row.stripe_session_id) db.attachSession(licenseKey, sessionId);
 
-  const paid = session.status === 'complete' || session.payment_status === 'paid';
-  if (!paid) {
+  if (!isSessionPaid(session)) {
     return { row: db.findByKey(licenseKey), session, pending: true };
   }
 
@@ -1104,14 +1112,23 @@ app.post('/webhook', async (req, res) => {
 
   try {
     switch (event.type) {
-      case 'checkout.session.completed': {
+      // A delayed payment method completes unpaid, which activates nothing,
+      // and reports success later with the second event.
+      case 'checkout.session.completed':
+      case 'checkout.session.async_payment_succeeded': {
         const session = event.data.object;
         const result = await syncFromSession(session.id);
-        log(`webhook checkout.session.completed ${session.id}`);
+        log(`webhook ${event.type} ${session.id}`);
 
         // The reliable delivery path: this fires even when the buyer closes
         // the tab before the success page loads.
         if (result?.row) await deliverLicenseEmail(result.row);
+        break;
+      }
+
+      // The licence stays pending: nothing was paid, so nothing to take back.
+      case 'checkout.session.async_payment_failed': {
+        log(`webhook ${event.type} ${event.data.object.id}: payment failed, nothing activated`);
         break;
       }
 

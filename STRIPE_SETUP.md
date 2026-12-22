@@ -96,11 +96,13 @@ It prints a `whsec_…`; put that in `.stripe_keys.json` and restart the server.
 
 **Deployed endpoint** — once the server is hosted somewhere public, register
 `https://your-host/webhook` under Developers → Webhooks for
-`checkout.session.completed`, `charge.refunded`, `customer.subscription.updated`
-and `customer.subscription.deleted` (the last two only matter for old monthly
-licences), then copy that endpoint's signing secret. Re-running the setup
-script with `--webhook <url>` adds any missing events to an existing endpoint
-without changing its secret.
+`checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+`checkout.session.async_payment_failed`, `charge.refunded`,
+`customer.subscription.updated` and `customer.subscription.deleted` (the last two
+only matter for old monthly licences; the `async_payment` pair covers delayed
+payment methods, which complete checkout unpaid), then copy that endpoint's
+signing secret. Re-running the setup script with `--webhook <url>` adds any
+missing events to an existing endpoint without changing its secret.
 
 ---
 
