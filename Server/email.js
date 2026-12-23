@@ -19,7 +19,7 @@ const APP_NAME = 'Basalt';
 
 const FROM = process.env.EMAIL_FROM || 'Basalt <onboarding@resend.dev>';
 const REPLY_TO = process.env.EMAIL_REPLY_TO || '';
-const SITE_URL = (process.env.WEBSITE_URL || 'https://basalt-9qg.pages.dev')
+const SITE_URL = (process.env.WEBSITE_URL || 'https://basaltfocus.com')
   .replace(/\/$/, '');
 
 /* ------------------------------------------------------------------ template */

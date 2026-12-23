@@ -97,5 +97,5 @@ if ($push.ExitCode -ne 0) {
 
 Write-Host ''
 Write-Host '  Published.' -ForegroundColor Green
-Write-Host '  Cloudflare Pages builds it in a minute or two: https://basalt-9qg.pages.dev'
+Write-Host '  Cloudflare Pages builds it in a minute or two: https://basaltfocus.com'
 Write-Host ''

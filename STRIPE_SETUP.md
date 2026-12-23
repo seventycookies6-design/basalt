@@ -16,7 +16,7 @@ Stay in **test mode** throughout. Nothing here moves real money.
 | Price | `$4.99`, one-time (`price_1UFQmZCcqk10eo83f6jDDOzp`). Being replaced by the **$14.99** early-adopter price (#442): the next setup run creates it and a new Payment Link, retires the old link, and `STRIPE_PRICE_ID` on Render then needs the new id |
 | Tax code | `txcd_10202000` — Downloadable Software, personal use |
 | Payment Link | `https://buy.stripe.com/test_…` (in `Website/config.js`) |
-| Confirmation page | `https://basalt-9qg.pages.dev/success.html` |
+| Confirmation page | `https://basaltfocus.com/success.html` |
 
 Everything is tagged `metadata.app = flowshield`, which is how the setup script
 finds it again instead of creating duplicates.
@@ -36,7 +36,7 @@ run of the setup script adopts the product by name and adds
 ## Re-running the setup
 
 ```bash
-node tools/setup_stripe_store.js --site https://basalt-9qg.pages.dev
+node tools/setup_stripe_store.js --site https://basaltfocus.com
 ```
 
 Idempotent — it reuses the existing product, price and Payment Link, only

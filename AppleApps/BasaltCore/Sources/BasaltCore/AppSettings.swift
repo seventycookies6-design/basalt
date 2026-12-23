@@ -30,7 +30,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
   public var isPro: Bool = false
   public var trialStartedUtc: Date? = nil
   public var licenseServerUrl: String = "https://flowshield-license-server.onrender.com"
-  public var websiteUrl: String = "https://basalt-9qg.pages.dev"
+  public var websiteUrl: String = "https://basaltfocus.com"
   public var licenseCheckedUtc: Date? = nil
   public var licenseStatus: String = ""
   public var deviceCount: Int = 0

@@ -18,7 +18,7 @@ public static class AppAddresses
     public const string LicenseServer = "https://flowshield-license-server.onrender.com";
 
     /// <summary>This build's website: the store page, Terms, privacy and help live under it.</summary>
-    public const string Website = "https://basalt-9qg.pages.dev";
+    public const string Website = "https://basaltfocus.com";
 
     /// <summary>
     /// Addresses earlier builds shipped as the license server default. A
@@ -30,7 +30,7 @@ public static class AppAddresses
 
     /// <summary>The same for <see cref="Website"/>.</summary>
     public static readonly IReadOnlyList<string> EarlierWebsites =
-        ["https://seventycookies6-design.github.io/flowshield"];
+        ["https://seventycookies6-design.github.io/flowshield", "https://basalt-9qg.pages.dev"];
 
     /// <summary>
     /// What to keep of an address read from a settings file or typed in: null
