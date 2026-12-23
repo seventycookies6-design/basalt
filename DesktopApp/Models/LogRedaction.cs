@@ -174,6 +174,7 @@ public static class LogRedaction
         "could not remove the Start with Windows entry: {}", "data export failed: {}",
         "journal exported: {n} session(s), {w}", "journal export failed: {}",
         "diagnostics could not be built", "diagnostics save failed: {}",
+        "feedback sent", "feedback not sent: {w}", "feedback could not be sent",
         "using local update feed: {}", "ignoring FLOWSHIELD_UPDATE_FEED: expected an existing absolute local directory",
         "updates unavailable in this context: {}", "update check: already on the latest version",
         "update available: {}; downloading", "update {} staged for next restart", "update check failed: {}",

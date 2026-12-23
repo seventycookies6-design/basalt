@@ -35,6 +35,8 @@ public partial class FriendlyErrorDialog : Window
         InitializeComponent();
         Infrastructure.TitleBar.FollowTheme(this);
         _diagnostic = Diagnostic(exception);
+        if (BetaBuild.IsOn && App?.ViewModel is { TermsGateVisible: false })
+            FeedbackButton.Visibility = Visibility.Visible;
 
         // WPF refuses an Owner that was never shown, and that refusal used to
         // be thrown from inside the handler for the first error: a copy
@@ -110,6 +112,17 @@ public partial class FriendlyErrorDialog : Window
         {
             // The clipboard can be held by another process; the dialog must still close.
         }
+    }
+
+    private static App? App => Application.Current as App;
+
+    /// <summary>Closes this dialog, then opens feedback. Nothing about the error goes with it by itself.</summary>
+    private void OnSendFeedback(object sender, RoutedEventArgs e)
+    {
+        var vm = App?.ViewModel;
+        Close();
+        if (vm is null) return;
+        Dispatcher.BeginInvoke(() => vm.ShowFeedbackCommand.Execute(null));
     }
 
     private void OnGetHelp(object sender, RoutedEventArgs e)

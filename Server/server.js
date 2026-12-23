@@ -13,6 +13,7 @@
  *   POST /webhook               -> Stripe event sink (signature verified)
  *   GET  /get-license           -> { licenseKey, ... } for a checkout session
  *   POST /create-portal-session -> { url } Stripe billing portal
+ *   POST /feedback              -> { received } files a report privately (feedback.js)
  *   GET  /                      -> service descriptor
  *   GET  /health                -> liveness + configuration report
  */
@@ -27,6 +28,7 @@ const mail = require('./email');
 const { loadKeys, describe, KEYS_PATH } = require('./keys');
 const { createLimiter } = require('./ratelimit');
 const { createCooldown } = require('./cooldown');
+const { createFeedback } = require('./feedback');
 const {
   deviceToken,
   seatToken,
@@ -107,6 +109,12 @@ app.use(
 // is mounted with a raw parser *before* the global JSON parser.
 app.use('/webhook', express.raw({ type: '*/*' }));
 app.use(express.json({ limit: '256kb' }));
+// A body that can't be read is answered without logging it: Express's own
+// handler prints the error, and a JSON error quotes the text that was sent.
+app.use((err, _req, res, next) => {
+  if (!err.type) return next(err);
+  return res.status(err.status || 400).json({ error: 'bad_request' });
+});
 
 // Per-IP, per-route limit on the endpoints that answer questions about
 // customers. See ratelimit.js; loopback (the test suite) is exempt.
@@ -120,6 +128,8 @@ const resendCooldown = createCooldown({
 /* ------------------------------------------------------------------ helpers */
 
 const log = (...args) => console.log(`[${new Date().toISOString()}]`, ...args);
+
+const feedback = createFeedback({ log });
 
 function requireStripe(res) {
   if (stripe && keys.price_id) return true;
@@ -609,6 +619,8 @@ app.get('/health', (_req, res) => {
     // Never the secret — only whether one is set. "missing" means releasing
     // another device from the app's devices list is switched off (#234).
     deviceTokens: { configured: deviceTokensConfigured, source: deviceTokenSource },
+    // Yes or no only: never the repo or the token (#480).
+    feedback: { configured: feedback.isConfigured() },
   });
 });
 
@@ -1294,6 +1306,8 @@ app.post('/webhook', async (req, res) => {
 
   res.json({ received: true });
 });
+
+app.post('/feedback', feedback.limit, (req, res) => feedback.handle(req, res));
 
 app.use((_req, res) => res.status(404).json({ error: 'not_found' }));
 

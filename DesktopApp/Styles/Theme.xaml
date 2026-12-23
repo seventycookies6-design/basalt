@@ -873,6 +873,29 @@
         </Setter>
     </Style>
 
+        <!-- The recessed well for many lines. Field centres one line and hides
+             its scrollbar, so many lines need their own host. -->
+        <Style x:Key="FieldMultiline" TargetType="TextBox" BasedOn="{StaticResource Field}">
+            <Setter Property="Padding" Value="8"/>
+            <Setter Property="AcceptsReturn" Value="True"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{StaticResource RadiusControl}">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          VerticalScrollBarVisibility="Auto"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
     <!-- Toggle switch, built from a CheckBox so it keeps the Toggle pattern
          that UI Automation (and the test suite) expects. Redesign (#430): a
          40 x 20 recessed track with a WellLine edge and a small InkDim knob

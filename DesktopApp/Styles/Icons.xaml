@@ -25,6 +25,8 @@
     <!-- AreaChart: History. A chart rather than the History clock, which at
          20 px is hard to tell from the Today clock two rows above it. -->
     <sys:String x:Key="IconHistory">&#xE9D2;</sys:String>
+    <!-- Feedback: Send feedback (#480) -->
+    <sys:String x:Key="IconFeedback">&#xED15;</sys:String>
     <!-- Calendar: Plans, the page of blocklists, schedules and templates (#433) -->
     <sys:String x:Key="IconPlans">&#xE787;</sys:String>
     <!-- Add: New blocklist, Add an app, Add schedule, New template (#433) -->

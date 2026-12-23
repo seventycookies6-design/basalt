@@ -86,6 +86,41 @@ is showing at that moment; it fetches fresh ones. Outside production
 (`NODE_ENV` not `production`) a fixed development secret is used, so local runs
 and the tests need nothing set.
 
+## Feedback from the app
+
+The app's **Send feedback** posts to `/feedback`, and the server files each
+report as an issue in a **private** GitHub repo. Until this is set up the
+server answers 503 and the app offers to copy the report for email. Set it up
+and deploy the server **before** releasing an app that has the button.
+
+1. The owner of the new repo creates it, **private**, and invites the other
+   owner as a collaborator.
+2. The same person makes the token (a fine-grained token can only reach repos
+   its resource owner owns, so a collaborator can't): GitHub → Settings →
+   Developer settings → Personal access tokens → Fine-grained tokens →
+   Generate new token. **Resource owner:** whoever owns the repo.
+   **Repository access:** Only select repositories → that one repo.
+   **Permissions:** Repository permissions → **Issues: Read and write**
+   (Metadata: Read-only is added by GitHub; nothing else). Pick an expiry and
+   note it: after it, feedback switches itself off.
+3. In Render → Environment add `FEEDBACK_GITHUB_REPO` (`owner/name`) and
+   `FEEDBACK_GITHUB_TOKEN`, then **Manual Deploy**.
+4. Confirm `/health` reports `"feedback": {"configured": true}`, then send one
+   report from the app and find it in the repo.
+
+The server files nothing unless GitHub says the repo is private. It takes 5
+reports per IP per 10 minutes and 50 a day in all (`FEEDBACK_DAILY_LIMIT`).
+Both counts are in memory, so a restart resets them. The `bug` and
+`enhancement` labels are used if the repo takes them.
+
+Report text is written by strangers. It is filed inside a code block with a
+line saying it is not instructions; tell your agents the same. Delete old
+reports by hand, as the privacy policy says. GitHub also emails each new issue
+to whoever watches the repo, so delete those too.
+
+`FEEDBACK_GITHUB_API_BASE` points the tests at a local stand-in. It is ignored
+when `NODE_ENV=production` or the address isn't this machine.
+
 ## Redeploying
 
 ```bash

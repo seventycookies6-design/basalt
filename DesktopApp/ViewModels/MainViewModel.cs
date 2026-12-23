@@ -71,6 +71,11 @@ public class MainViewModel : ViewModelBase
         Schedule = new ScheduleViewModel(this);
         SettingsPage = new SettingsViewModel(this, licenseService);
         FirstRun = new FirstRunViewModel(this);
+        Feedback = new FeedbackViewModel(this);
+        // Refused behind the terms gate, like everything else (legal 2.3).
+        ShowFeedbackCommand = new RelayCommand(
+            () => { if (!TermsGateVisible) Views.FeedbackWindow.ShowFor(Feedback); },
+            () => !TermsGateVisible);
         ShowFirstRunCommand = new RelayCommand(() => FirstRun.Show());
 
         NavigateCommand = new RelayCommand(p =>
@@ -145,6 +150,11 @@ public class MainViewModel : ViewModelBase
 
     public SettingsViewModel SettingsPage { get; }
     public FirstRunViewModel FirstRun { get; }
+
+    public FeedbackViewModel Feedback { get; }
+
+    /// <summary>Send feedback (#480): the sidebar in a beta, Settings → Get help always.</summary>
+    public RelayCommand ShowFeedbackCommand { get; }
 
     /// <summary>Settings → Show the welcome again.</summary>
     public RelayCommand ShowFirstRunCommand { get; }

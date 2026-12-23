@@ -1181,6 +1181,14 @@ public class SettingsViewModel : ViewModelBase
         }
     }
 
+    /// <summary>The redacted bundle; Send feedback attaches this same text.</summary>
+    public string BuildDiagnostics() => DiagnosticsService.Build(
+        _main.Settings,
+        DiagnosticsEnvironment.Current(Updates.CurrentVersion),
+        DiagnosticsService.ReadRecentLog(System.IO.Path.GetDirectoryName(Log.Path)),
+        DeviceIdentity.LegacyId, DeviceIdentity.StableId,
+        Environment.UserName, Environment.MachineName);
+
     /// <summary>
     /// Builds the bundle and shows it. Nothing is sent: the dialog only lets the
     /// customer copy it or save it, and what they do with it is theirs to decide.
@@ -1191,12 +1199,7 @@ public class SettingsViewModel : ViewModelBase
         string text;
         try
         {
-            text = DiagnosticsService.Build(
-                _main.Settings,
-                DiagnosticsEnvironment.Current(Updates.CurrentVersion),
-                DiagnosticsService.ReadRecentLog(System.IO.Path.GetDirectoryName(Log.Path)),
-                DeviceIdentity.LegacyId, DeviceIdentity.StableId,
-                Environment.UserName, Environment.MachineName);
+            text = BuildDiagnostics();
         }
         catch (Exception ex)
         {

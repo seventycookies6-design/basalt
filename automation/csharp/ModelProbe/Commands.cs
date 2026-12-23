@@ -156,6 +156,13 @@ internal static partial class Commands
             },
             "packaged-apps" => PackagedApps(request),
             "diagnostics" => Diagnostics(request),
+            "feedback" => Feedback(request),
+            "feedback-outcomes" => new JsonObject
+            {
+                ["outcomes"] = new JsonArray(request["answers"]!.AsArray()
+                    .Select(a => (JsonNode)FeedbackCopy.OutcomeFor((int)a![0]!, (bool)a[1]!).ToString()!)
+                    .ToArray()),
+            },
             "diagnostics-seeded" => DiagnosticsSeeded(request),
             "redact-log" => new JsonObject
             {
@@ -673,6 +680,21 @@ internal static partial class Commands
     /// DiagnosticsService.Build on {"settings", "log_dir"?, "log_lines"?, "secrets"?, "environment"?:
     /// {"version", "windows", "runtime"}}. Without "environment" the real one for this PC is used.
     /// </summary>
+    /// <summary>One FeedbackDraft edited step by step; answers what Send would post after each.</summary>
+    private static JsonNode Feedback(JsonObject request)
+    {
+        var draft = new FeedbackDraft();
+        var payloads = new JsonArray();
+        foreach (var step in request["steps"]!.AsArray().Select(s => s!.AsObject()))
+        {
+            if ((string?)step["description"] is { } description) draft.Description = description;
+            if ((string?)step["diagnostics"] is { } diagnostics) draft.Diagnostics = diagnostics;
+            if ((bool?)step["include"] is { } include) draft.IncludeDiagnostics = include;
+            payloads.Add(JsonSerializer.SerializeToNode(draft.Payload("1.2.3", "Windows 10.0")));
+        }
+        return new JsonObject { ["payloads"] = payloads };
+    }
+
     private static JsonNode Diagnostics(JsonObject request)
     {
         var settings = SettingsOf(request);

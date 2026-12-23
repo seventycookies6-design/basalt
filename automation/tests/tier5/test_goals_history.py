@@ -435,6 +435,8 @@ class TestHistoryPage:
         assert ids == ["Tab_Today", "Tab_Plans", "Tab_History", "Tab_Settings"], \
             f"the rail's tabs are {ids}"
         for tab in tabs.split("<Button")[1:]:
+            if 'AutomationId="Tab_' not in tab:
+                continue  # Send feedback (#480) is an action, not a page
             assert 'Style="{StaticResource NavButton}"' in tab, \
                 "every tab uses NavButton, which is the 44px row (#191)"
             assert 'Tag="{Binding Is' in tab, "the active state binds through Tag"
