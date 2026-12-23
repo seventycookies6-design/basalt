@@ -77,7 +77,7 @@ link in the footer nobody had to look at). FlowShield was browsewrap until
 customer actually did.
 
 **What's left here:** the Stripe account needs a terms-of-service URL
-(`https://basalt-9qg.pages.dev/legal.html#terms`) set in
+(`https://basaltfocus.com/legal.html#terms`) set in
 **Settings → Checkout**, or the consent box is skipped. `/health` says which.
 
 **When the terms change materially:** bump `LegalTerms.Version`, update the

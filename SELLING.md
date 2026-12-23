@@ -12,7 +12,7 @@ accurate rather than encouraging.
 | Installer | `FlowShield-win-Setup.exe`, 69.5 MB, self-contained — no .NET install needed |
 | Download | <https://github.com/seventycookies6-design/basalt/releases/latest> |
 | Auto-update | In-app, from GitHub Releases; deferred while a sprint is running |
-| Site | <https://basalt-9qg.pages.dev/> |
+| Site | <https://basaltfocus.com/> |
 | Licence server | <https://flowshield-license-server.onrender.com> |
 | Legal pages | `/legal.html` — terms, privacy, refunds (drafts, see below) |
 | Pricing | 7-day free trial with everything unlocked, then **$14.99 once** — no subscription (#29). The early-adopter price (#442): it rises as features are added, and earlier buyers get every new feature free |
@@ -67,11 +67,10 @@ SmartScreen reputation immediately and costs more. Once you have one:
 vpk pack ... --signParams "/fd sha256 /f cert.pfx /p PASSWORD /tr http://timestamp.digicert.com /td sha256"
 ```
 
-### 2. A domain — ~$15 a year
+### 2. The name and email a buyer sees
 
-Three things currently look wrong to a buyer:
+The site is at `basaltfocus.com`. Two things still look wrong to a buyer:
 
-- The site is at `pages.dev`, a free address, which reads as a hobby project
 - Checkout and the billing portal still show the business name **"Focus Unlock
   sandbox"** (checked 13 September 2026). Both the sandbox and its parent Stripe
   account are now named FlowShield — the parent was renamed from "Focus Unlock"
@@ -87,8 +86,8 @@ Three things currently look wrong to a buyer:
 - Licence emails would come from `onboarding@resend.dev` or a Gmail address,
   which hurts both credibility and deliverability
 
-A domain fixes all three. Point it at GitHub Pages, verify it with your email
-provider, and set `EMAIL_FROM` to something on it.
+For the emails, verify the domain with the email provider and set `EMAIL_FROM`
+to something on it.
 
 ### 3. Paid hosting — $7 a month
 
