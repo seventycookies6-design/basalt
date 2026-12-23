@@ -751,7 +751,8 @@ class TestAddressesAreNotFrozenIntoSettings:
         assert cleared["server"] == cleared["defaultServer"] and cleared["savesServerKey"] is False
 
     def test_help_opens_under_the_website_in_force(self):
-        assert self.addresses()["supportPage"] == self.OLD_WEBSITE + "/support.html"
+        build = self.addresses()
+        assert build["supportPage"] == build["defaultWebsite"] + "/support.html"
         assert self.addresses({"WebsiteUrl": "http://localhost:5500/"})["supportPage"] \
             == "http://localhost:5500/support.html"
 

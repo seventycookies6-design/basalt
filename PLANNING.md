@@ -104,15 +104,14 @@ What that means day to day:
 
 | | During the beta | At launch (#166) |
 | --- | --- | --- |
-| Website | **Offline** (#165). Preview with `python -m http.server 5500 -d Website` | A host whose terms allow selling — GitHub Pages' do not |
+| Website | Cloudflare Pages, on its free address. Preview with `python -m http.server 5500 -d Website` | The same, on our own domain |
 | Downloads and updates | GitHub Releases; testers download while logged in | Storage behind a CDN, off GitHub |
 | Repo | **Public** — the free plan keeps branch protection | GitHub Pro, then private |
 | Licence server | Render free: sleeps, disk wiped on deploy | A paid instance that never sleeps |
 
-**While the site is offline**, links in the app ("Read the terms", Buy, the
-error dialog's support link) and in the server's emails lead to a dead page.
-That is expected. Don't fix it by republishing — `publish_site.ps1` refuses
-without `-BetaIsOver` for exactly that reason.
+**Publishing is a person's decision.** Merging doesn't publish: Cloudflare
+serves only the `gh-pages` branch, which `publish_site.ps1` pushes, and the
+script refuses without `-BetaIsOver`.
 
 ## The doc steward
 
