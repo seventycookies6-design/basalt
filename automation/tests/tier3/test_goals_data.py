@@ -422,9 +422,16 @@ class TestSendFeedback:
                 pass
 
             def do_POST(self):
-                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if "Content-Length" in self.headers:
+                    raw = self.rfile.read(int(self.headers["Content-Length"]))
+                else:  # .NET sends JSON in chunks: a hex size line, the bytes, a blank line
+                    raw = b""
+                    while size := int(self.rfile.readline(), 16):
+                        raw += self.rfile.read(size)
+                        self.rfile.readline()
+                    self.rfile.readline()
                 if self.path == "/feedback":
-                    posts.append(body)
+                    posts.append(json.loads(raw))
                 data = b'{"received":true}'
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
