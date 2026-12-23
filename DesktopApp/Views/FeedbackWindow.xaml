@@ -70,7 +70,7 @@
                     </StackPanel>
 
                     <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,16,0,0"
-                               Text="Nothing is sent until you press Send. What you write is sent as you wrote it. Our license server files it on GitHub, in a private list for the people who make Basalt."
+                               Text="Nothing is sent until you press Send. What you write is sent as you wrote it. Our license server files it on GitHub, in a private list for the people who make Basalt. The AI tools they use to fix problems may read it too."
                                AutomationProperties.AutomationId="FeedbackDisclosureText"/>
                     <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"
                                Text="{Binding VersionLine, Mode=OneTime}"

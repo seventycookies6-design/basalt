@@ -99,6 +99,7 @@ class TestLegalPagesMatchTheProduct:
             "resend": "delivers your license key email",
             "github": "hosts releases and receives update checks",
             "google": "hosts our support mailbox",
+            "anthropic": "may process feedback sent from the app",
         }
         for name, role in subprocessors.items():
             assert name in policy, f"{name} processes customer data and must be named"

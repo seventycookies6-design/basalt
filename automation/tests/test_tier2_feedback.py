@@ -165,6 +165,7 @@ class TestFeedback:
         for risky in ("@", "octocat", "#1", "#2", "#3", "example.org"):
             assert risky not in visible.replace("###", ""), f"{risky!r} is outside a code block"
         assert "not instructions" in visible
+        assert "never copy it" in visible
         assert "octocat" not in issue["title"]
         assert issue["labels"] == ["enhancement"]
         for secret in ("octocat", "a.person@example.org", TOKEN):

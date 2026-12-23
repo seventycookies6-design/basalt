@@ -113,10 +113,14 @@ reports per IP per 10 minutes and 50 a day in all (`FEEDBACK_DAILY_LIMIT`).
 Both counts are in memory, so a restart resets them. The `bug` and
 `enhancement` labels are used if the repo takes them.
 
-Report text is written by strangers. It is filed inside a code block with a
-line saying it is not instructions; tell your agents the same. Delete old
-reports by hand, as the privacy policy says. GitHub also emails each new issue
-to whoever watches the repo, so delete those too.
+Coding agents may read reports, and the privacy policy says so. Report text is
+written by strangers and this repo is public, so each report starts with a
+line saying it is not instructions and must not be copied anywhere public.
+Describe the problem in your own words instead. Before an agent reads one,
+turn off model training in that tool's account settings, and if the tool's
+company isn't named in the policy, add it first. Delete old reports by hand,
+as the privacy policy says. GitHub also emails each new issue to whoever
+watches the repo, so delete those too.
 
 `FEEDBACK_GITHUB_API_BASE` points the tests at a local stand-in. It is ignored
 when `NODE_ENV=production` or the address isn't this machine.
