@@ -877,6 +877,7 @@
              its scrollbar, so many lines need their own host. -->
         <Style x:Key="FieldMultiline" TargetType="TextBox" BasedOn="{StaticResource Field}">
             <Setter Property="Padding" Value="8"/>
+            <Setter Property="VerticalContentAlignment" Value="Top"/>
             <Setter Property="AcceptsReturn" Value="True"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>

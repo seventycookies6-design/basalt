@@ -66,6 +66,7 @@ public class FeedbackViewModel : ViewModelBase
     private void SetKind(FeedbackKind kind)
     {
         _draft.Kind = kind;
+        ClearAnswer();
         Raise(nameof(IsBug));
         Raise(nameof(IsFeature));
         Raise(nameof(DescriptionLabel));
@@ -74,13 +75,13 @@ public class FeedbackViewModel : ViewModelBase
     public string Description
     {
         get => _draft.Description;
-        set { _draft.Description = value; Raise(); }
+        set { _draft.Description = value; ClearAnswer(); Raise(); }
     }
 
     public string Email
     {
         get => _draft.Email;
-        set { _draft.Email = value; Raise(); }
+        set { _draft.Email = value; ClearAnswer(); Raise(); }
     }
 
     public bool IncludeDiagnostics
@@ -109,6 +110,12 @@ public class FeedbackViewModel : ViewModelBase
     private bool _failed;
     /// <summary>Sending didn't work: Copy report and the support email are offered.</summary>
     public bool HasFailed { get => _failed; private set => Set(ref _failed, value); }
+
+    /// <summary>Typing answers "write what happened" and starts the next report. A failed send stays explained.</summary>
+    private void ClearAnswer()
+    {
+        if (!IsSending && !HasFailed) StatusText = "";
+    }
 
     /// <summary>Each time the dialog opens: an old answer is cleared, and an unticked bundle is remade when next asked for.</summary>
     public void Opened()
