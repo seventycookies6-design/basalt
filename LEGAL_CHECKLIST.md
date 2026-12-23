@@ -211,7 +211,7 @@ mundane, high-probability risk — higher than most of the exotic ones.
 | 9.3 | No claim that FlowShield is parental-control or enforcement software | **OK today, watch it** — it has no admin rights, no password lock and no website blocking, so any "stop your kid gaming" claim would be false and is also the most likely source of an angry-customer complaint |
 | 9.4 | Data-loss risk disclosed before it can happen | **OK** — the terms gate states it in the first line a new user sees, and Stripe's consent box repeats it at checkout |
 | 9.5 | The blocker stays timid | **OK, automated** — `CriticalProcesses` is never closed, no admin rights, no drivers, no hosts-file edits; tier 5 guards it |
-| 9.6 | The site is hosted somewhere whose terms allow selling | **Nearly done** (#470): Cloudflare Pages is connected and GitHub Pages, whose terms forbid a site that sells something, is off. Until the site is next published, the address shows the September version, whose privacy policy doesn't name Cloudflare. The terms URL in 2.2 has to point at the new address |
+| 9.6 | The site is hosted somewhere whose terms allow selling | **Done** (#470): published on Cloudflare Pages on 23 December 2026, with Cloudflare named in the privacy policy. GitHub Pages, whose terms forbid a site that sells something, must stay off (Settings → Pages), so the site isn't published from a branch called `gh-pages`: pushing to that name turns it on. The terms URL in 2.2 has to point at the new address |
 
 ---
 
@@ -262,7 +262,7 @@ mundane, high-probability risk — higher than most of the exotic ones.
 5. Ship `THIRD-PARTY-NOTICES.txt` with the app and the server (8.2).
 6. ~~Minimum age, subprocessors, retention periods~~ — done in #107.
 7. Search the USPTO for "FlowShield" (8.1).
-8. Publish the current site to Cloudflare Pages (9.6). The host is ready.
+8. ~~Move the site off GitHub Pages~~ — done in #470 (9.6).
 
 **Soon after:**
 

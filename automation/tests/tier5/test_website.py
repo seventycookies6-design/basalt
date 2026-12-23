@@ -579,7 +579,7 @@ class TestTheSiteStaysOfflineForTheBeta:
         script = self.SCRIPT.read_text(encoding="utf-8")
         guard = script.index("if (-not $BetaIsOver)")
         # Everything before the guard is the help block and the param line:
-        # no git call, no push, nothing that reaches gh-pages.
+        # no git call, no push, nothing that reaches the published branch.
         before = script[:guard].split("#>", 1)[1]
         for command in ("git ", "Invoke-Git", "push", "Set-Location"):
             assert command not in before, (

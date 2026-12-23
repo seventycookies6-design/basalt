@@ -158,7 +158,7 @@ Builds are **not code signed**, so SmartScreen warns every customer.
 pwsh tools/publish_site.ps1 -BetaIsOver
 ```
 
-Splits `Website/` onto the `gh-pages` branch that Cloudflare Pages serves, after refusing
+Splits `Website/` onto the `site` branch that Cloudflare Pages serves, after refusing
 to publish if any Stripe secret has crept into `Website/` or if
 `.stripe_keys.json` has become tracked.
 
