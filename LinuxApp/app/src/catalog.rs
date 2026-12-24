@@ -42,6 +42,15 @@ fn group(categories: &str) -> &'static str {
 /// doesn't show it.
 const SAME_NAME: &[&str] = &["steam"];
 
+/// Launchers that are programs themselves, so there is no script to follow, and
+/// what the app they download and start is called.
+const STARTS: &[(&str, &str)] = &[
+    ("discord", "Discord"),
+    ("discord-canary", "DiscordCanary"),
+    ("discord-ptb", "DiscordPTB"),
+    ("spotify-launcher", "spotify"),
+];
+
 /// Apps that can be blocked, by name. Anything Basalt never closes is left out,
 /// as is any launcher whose program can't be worked out.
 pub fn installed() -> Vec<Listed> {
@@ -307,6 +316,8 @@ fn programs(command: &Path) -> (Vec<String>, bool) {
     });
     let unsure = shell && started.is_empty() && !SAME_NAME.contains(&names[0].as_str());
     names.extend(started);
+    let real_app = STARTS.iter().find(|(l, _)| names.iter().any(|n| n == l));
+    names.extend(real_app.map(|(_, app)| (*app).to_owned()));
     let mut unique = HashSet::new();
     names.retain(|n| !n.is_empty() && unique.insert(n.clone()));
     (names, unsure)
@@ -433,6 +444,18 @@ mod tests {
         );
         assert!(parse("[Desktop Entry]\nType=Application\nName=A\nExec=/bin/ls\nCategories=System;TerminalEmulator;").is_none());
         assert_eq!(entry("env A=1 \"/bin/ls\" %f").unwrap().programs, ["ls"]);
+    }
+
+    #[test]
+    fn a_launcher_that_downloads_its_app_stands_for_the_app() {
+        let dir = std::env::temp_dir().join(format!("basalt-starts-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for (launcher, app) in [("discord", "Discord"), ("spotify-launcher", "spotify")] {
+            fs::copy("/bin/ls", dir.join(launcher)).unwrap();
+            let known = vec![launcher.to_owned(), app.to_owned()];
+            assert_eq!(programs(&dir.join(launcher)), (known, false));
+        }
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
