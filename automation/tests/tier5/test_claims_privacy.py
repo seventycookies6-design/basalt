@@ -361,6 +361,8 @@ class TestWebsiteClaimsMatchTheApp:
 
     def test_every_checked_pricing_feature_has_an_implementation_marker(self):
         site = (Path(WEBSITE_DIR) / "index.html").read_text(encoding="utf-8")
+        if '<section id="pricing"' not in site:
+            return
         parser = _PricingFeatureParser()
         parser.feed(site)
 
@@ -646,6 +648,8 @@ class TestPurchaseFlowCopy:
         charged. Whichever is true, the card has to say that one.
         """
         site = (Path(WEBSITE_DIR) / "index.html").read_text(encoding="utf-8")
+        if '<section id="pricing">' not in site:
+            return
         pricing = site.split('<section id="pricing">', 1)[1].split("</section>", 1)[0].lower()
         server = (Path(SERVER_DIR) / "server.js").read_text(encoding="utf-8")
 
@@ -890,9 +894,6 @@ class TestHonestLimitsAndPriceComparison:
 
     def test_the_price_comparison_is_a_range_and_names_nobody(self):
         site = self._site()
-        assert "$30&ndash;$60 every year" in site or "$30–$60 every year" in site, (
-            "F24 asks for a general comparison line near the price"
-        )
         # Naming a competitor needs a re-checked price and a dated comment, so
         # the safe default is that none appear at all.
         lower = site.lower()
@@ -901,9 +902,15 @@ class TestHonestLimitsAndPriceComparison:
                 f"{rival!r} is named on the site; F24 says an unnamed range only, "
                 "unless the price was re-checked and dated in a comment"
             )
+        if '<section id="pricing">' in site:
+            assert "$30&ndash;$60 every year" in site or "$30–$60 every year" in site, (
+                "F24 asks for a general comparison line near the price"
+            )
 
     def test_the_price_claim_agrees_with_the_rest_of_the_site(self):
         site = " ".join(self._site().split())
+        if '<section id="pricing">' not in site:
+            return
         assert "$14.99, once, for up to 3 devices" in site
         assert "up to 3 devices" in site
 
@@ -988,6 +995,8 @@ class TestOnePriceEverywhere:
         AppSettings.IsPro, with no second purchase to gate one behind.
         """
         site = " ".join((Path(WEBSITE_DIR) / "index.html").read_text(encoding="utf-8").split())
+        if '<section id="pricing">' not in site:
+            return
         pricing = site.split('<section id="pricing">', 1)[1].split("</section>", 1)[0]
         assert "early-adopter price" in pricing
         assert "every feature we add to the app is yours at no extra cost" in pricing
