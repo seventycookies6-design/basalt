@@ -74,14 +74,6 @@ services:
       - key: EMAIL_REPLY_TO
         sync: false
 
-      # In-app feedback (#480, DEPLOY.md). A PRIVATE repo as owner/name, and a
-      # fine-grained token limited to it with Issues read and write. Without
-      # both, the app offers the support email instead.
-      - key: FEEDBACK_GITHUB_REPO
-        sync: false
-      - key: FEEDBACK_GITHUB_TOKEN
-        sync: false
-
     # The free plan has no persistent disk, so licenses.db is wiped on every
     # deploy. That is survivable: the server treats the database as a cache and
     # rebuilds rows from Stripe on demand. Uncomment to make it durable on a

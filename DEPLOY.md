@@ -104,7 +104,9 @@ and deploy the server **before** releasing an app that has the button.
    (Metadata: Read-only is added by GitHub; nothing else). Pick an expiry and
    note it: after it, feedback switches itself off.
 3. In Render → Environment add `FEEDBACK_GITHUB_REPO` (`owner/name`) and
-   `FEEDBACK_GITHUB_TOKEN`, then **Manual Deploy**.
+   `FEEDBACK_GITHUB_TOKEN`, then **Manual Deploy**. They aren't in
+   `render.yaml` on purpose: Render redeploys the server as soon as a change to
+   that file reaches `main`, even with auto-deploy off.
 4. Confirm `/health` reports `"feedback": {"configured": true}`, then send one
    report from the app and find it in the repo.
 
