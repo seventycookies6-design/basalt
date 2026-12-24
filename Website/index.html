@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Basalt — Stay with one thing</title>
-<meta name="description" content="Basalt is a calm Windows focus timer in development. Block distracting desktop apps and games at the shield level you choose, and track your progress locally.">
+<title>Basalt: Stay with one thing</title>
+<meta name="description" content="Basalt is a Windows focus timer in development. Block distracting desktop apps and games at the shield level you choose, and keep your history on your PC.">
 <script>
   (function () {
     try {
@@ -24,13 +24,7 @@
 </head>
 <body class="landing">
 
-<!-- ================================================================ shields
-     DESIGN_SYSTEM.md §6: the three shields, built once. This geometry mirrors
-     the app's DesktopApp/Styles/ShieldGlyphs.xaml (A4) on the same 24x24 grid
-     — an SVG port of the same crest and bar layout, not a separate drawing.
-     Referenced with <use> wherever the site shows a shield level. Hidden from
-     layout and screen readers; each use site carries its own accessible name
-     via the surrounding text. -->
+<!-- Shared Basalt shield glyphs (DESIGN_SYSTEM.md §6, matching DesktopApp/Styles/ShieldGlyphs.xaml). -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <defs>
     <symbol id="shield-soft-glyph" viewBox="0 0 24 24">
@@ -55,7 +49,6 @@
 <header class="nav">
   <div class="wrap nav-inner">
     <a class="brand" href="index.html">
-      <!-- Causeway mark (design/brand/), the light or dark copy per theme -->
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="22 17 56 66" class="brand-mark brand-mark-light" aria-hidden="true" focusable="false">
         <g stroke="#ECEBE7" stroke-width="1" stroke-linejoin="round">
           <polygon points="46.25,25.5 53.75,32 53.75,68 46.25,61.5" fill="#55585D"/>
@@ -124,16 +117,11 @@
 <main>
 <!-- ------------------------------------------------------------------- hero -->
 <section class="hero">
-  <div class="wrap split">
-    <div class="hero-copy">
-      <p class="kicker">In development for Windows</p>
-      <h1>Stay with<br>one thing.</h1>
-      <p class="lede">Basalt is a calm focus timer that blocks distracting Windows apps and games while you work. You choose what to block and how strict each sprint should be.</p>
-      <div class="hero-cta">
-        <a class="btn btn-primary btn-lg" href="#how-it-works">See how it works</a>
-        <a class="btn btn-lg" href="#examples">Explore examples</a>
-      </div>
-      <p class="hero-note">Built for Windows 10 and 11. Local-first, with no account required.</p>
+  <div class="wrap hero-stage">
+    <h1>Stay with one thing.</h1>
+    <p class="hero-summary">Basalt is a Windows focus timer in development. Block distracting apps and games at the shield level you choose.</p>
+    <div class="hero-cta">
+      <a class="btn btn-primary btn-lg" href="#how-it-works">See how it works</a>
     </div>
     <svg class="stonework" viewBox="72 26 326 394" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true" focusable="false">
       <g transform="translate(235 142)">
@@ -185,26 +173,25 @@
 <!-- ----------------------------------------------------------- how it works -->
 <section id="how-it-works">
   <div class="wrap">
-    <div class="section-head section-head-center">
-      <p class="kicker">How it works</p>
-      <h2>Three steps, then quiet.</h2>
-      <p>Basalt stays out of your way while you work and steps in only when you open an app on your blocklist.</p>
+    <div class="section-head">
+      <h2>How a sprint works.</h2>
+      <p>Basalt stays quiet while you work and steps in only when you open an app on your blocklist.</p>
     </div>
-    <ol class="card-grid card-grid-3 step-grid">
-      <li class="surface step-card">
-        <span class="step-num" aria-hidden="true">01</span>
-        <h3>Pick what pulls you away</h3>
-        <p>Add distracting desktop apps like Discord, Steam, or entire game libraries into separate blocklist profiles for school, work, or evenings.</p>
+    <ol class="step-columns">
+      <li class="step-column">
+        <span class="step-index" aria-hidden="true">Step 1</span>
+        <h3>Choose what pulls you away</h3>
+        <p>Add desktop apps like Discord, Steam, or entire game libraries into blocklist profiles for school, work, or evenings.</p>
       </li>
-      <li class="surface step-card">
-        <span class="step-num" aria-hidden="true">02</span>
-        <h3>Set a sprint and shield</h3>
-        <p>Choose a sprint length from 15 to 90 minutes or a custom duration, write a one-line plan, and pick Soft, Firm, or Sealed.</p>
+      <li class="step-column">
+        <span class="step-index" aria-hidden="true">Step 2</span>
+        <h3>Set the timer and shield</h3>
+        <p>Pick a sprint length from 15 to 90 minutes or a custom duration, write a one-line plan, and choose Soft, Firm, or Sealed.</p>
       </li>
-      <li class="surface step-card">
-        <span class="step-num" aria-hidden="true">03</span>
+      <li class="step-column">
+        <span class="step-index" aria-hidden="true">Step 3</span>
         <h3>Work while Basalt holds</h3>
-        <p>The timer counts down quietly on screen or in the tray. Finished sprints build momentum and save to your local history.</p>
+        <p>The countdown stays calm on screen or in the tray. Finished sprints build momentum and save locally on your PC.</p>
       </li>
     </ol>
   </div>
@@ -212,19 +199,18 @@
 
 <!-- ---------------------------------------------------------------- shields -->
 <section id="shields">
-  <div class="wrap split">
-    <div class="split-copy">
-      <p class="kicker">Shield levels</p>
+  <div class="wrap showcase">
+    <div class="showcase-copy">
       <h2>What happens if you open Discord?</h2>
-      <p>Put Discord on your blocklist and choose how much help you want staying focused for this sprint.</p>
+      <p>Put Discord on your blocklist and choose how much resistance you want during the sprint.</p>
       <div class="shield-options" role="group" aria-label="Compare shield levels" hidden>
-        <button type="button" class="btn" aria-pressed="false" aria-controls="soft-copy">
+        <button type="button" class="shield-segment" aria-pressed="false" aria-controls="soft-copy">
           <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#shield-soft-glyph"></use></svg>Soft
         </button>
-        <button type="button" class="btn" aria-pressed="true" aria-controls="firm-copy">
+        <button type="button" class="shield-segment" aria-pressed="true" aria-controls="firm-copy">
           <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#shield-firm-glyph"></use></svg>Firm
         </button>
-        <button type="button" class="btn" aria-pressed="false" aria-controls="sealed-copy">
+        <button type="button" class="shield-segment" aria-pressed="false" aria-controls="sealed-copy">
           <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#shield-sealed-glyph"></use></svg>Sealed
         </button>
       </div>
@@ -248,28 +234,27 @@
 <!-- --------------------------------------------------------------- examples -->
 <section id="examples">
   <div class="wrap">
-    <div class="section-head section-head-center">
-      <p class="kicker">Examples</p>
-      <h2>How it works in practice.</h2>
-      <p>Match the shield, sprint length, and blocklist to the kind of work in front of you, or save routines as reusable templates.</p>
+    <div class="section-head">
+      <h2>Four ways a sprint works in practice.</h2>
+      <p>Starter templates, blocklist profiles, and schedules let you set up common routines once and start them in one click.</p>
     </div>
-    <div class="card-grid card-grid-2 example-grid">
+    <div class="example-grid">
       <article class="surface example-card">
         <div class="example-meta">
-          <span class="example-tag">
+          <span class="example-shield">
             <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#shield-firm-glyph"></use></svg>
             Firm
           </span>
-          <span class="example-timing">3 &times; 45 min, 10-min breaks</span>
+          <span class="example-timing">3 &times; 45 min, 10-minute breaks</span>
         </div>
         <h3>Homework evening</h3>
-        <p>Block Discord, Steam, and games while keeping your notes and browser open. If you open Discord out of habit, a warning band counts down so you can save, then Basalt closes it. Between sprints, a 10-minute break gives you room to step away.</p>
+        <p>Block Discord, Steam, and desktop games while keeping your notes and browser open. If you open Discord out of habit, a warning band counts down so you can save, then Basalt closes it. Between sprints, a 10-minute break gives you room to step away.</p>
         <p class="example-outcome">Warns and closes blocked apps during sprints, then pauses for breaks.</p>
       </article>
 
       <article class="surface example-card">
         <div class="example-meta">
-          <span class="example-tag">
+          <span class="example-shield">
             <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#shield-sealed-glyph"></use></svg>
             Sealed
           </span>
@@ -282,11 +267,11 @@
 
       <article class="surface example-card">
         <div class="example-meta">
-          <span class="example-tag">
+          <span class="example-shield">
             <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#shield-soft-glyph"></use></svg>
             Soft
           </span>
-          <span class="example-timing">25 min, 5-min breaks</span>
+          <span class="example-timing">25 min, 5-minute breaks</span>
         </div>
         <h3>Between classes or light study</h3>
         <p>For stretches when you might still need Discord for a group project. Opening a blocked app brings up a full-screen notice with a brief input guard so stray typing never dismisses it, offering Close, Back to work and Allow 5 minutes.</p>
@@ -295,7 +280,7 @@
 
       <article class="surface example-card">
         <div class="example-meta">
-          <span class="example-tag">
+          <span class="example-shield">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
             Schedules
           </span>
@@ -303,7 +288,7 @@
         </div>
         <h3>Routines and sleep window</h3>
         <p>Attach any template to specific days and times, such as weeknights at 5:00 PM, with an optional 5-minute heads-up and Skip today. For late evenings, a nightly sleep window closes blocked apps automatically during the hours you set.</p>
-        <p class="example-outcome">Starts on your schedule; missed starts are offered, never forced.</p>
+        <p class="example-outcome">Starts on your schedule. Missed starts are offered, never forced.</p>
       </article>
     </div>
   </div>
@@ -311,7 +296,7 @@
 
 <!-- --------------------------------------------------------------- progress -->
 <section id="progress">
-  <div class="wrap split">
+  <div class="wrap showcase showcase-reverse">
     <figure class="capture">
       <img class="on-light" src="media/history-light.png" width="1084" height="770" loading="lazy"
            alt="The History page: 4.7 hours focused this week over 6 sprints, a bar for each day, and a line showing momentum rising to 186.">
@@ -319,8 +304,7 @@
            alt="The History page: 4.7 hours focused this week over 6 sprints, a bar for each day, and a line showing momentum rising to 186.">
       <figcaption>Weekly focus history and momentum, shown with sample data.</figcaption>
     </figure>
-    <div class="split-copy">
-      <p class="kicker">Your history</p>
+    <div class="showcase-copy">
       <h2>See where your time went.</h2>
       <p>Compare weeks, revisit the one-line notes you wrote after each sprint, and watch momentum build over time. Ending early takes a slice off instead of resetting everything to zero.</p>
       <ul class="check-list">
@@ -345,78 +329,82 @@
 <!-- --------------------------------------------------------------- privacy -->
 <section id="privacy">
   <div class="wrap">
-    <div class="section-head section-head-center">
-      <p class="kicker">Privacy</p>
+    <div class="section-head">
       <h2>Your data stays on your PC.</h2>
       <p>No account, no cloud sync, and no telemetry. Your blocklist, sprints and journal stay local.</p>
     </div>
-    <ul class="card-grid card-grid-3 privacy-grid">
-      <li class="surface privacy-card">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-        <h3>Encrypted locally</h3>
+    <ul class="surface privacy-table">
+      <li class="privacy-row">
+        <div class="privacy-label">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          <h3>Encrypted locally</h3>
+        </div>
         <p>Your sessions, journal, blocklist and momentum score are stored locally and encrypted with Windows DPAPI under your Windows account.</p>
       </li>
-      <li class="surface privacy-card">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></svg>
-        <h3>Minimal license checks</h3>
+      <li class="privacy-row">
+        <div class="privacy-label">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></svg>
+          <h3>Minimal license checks</h3>
+        </div>
         <p>A license check sends your license key, the email you used at checkout, a salted device identifier, and your device name to confirm your purchase. While a PC changes over to an identifier that survives renaming it, a second device identifier is sent alongside. Deactivating a PC that was activated by email sends back the seat token the license server issued for it.</p>
       </li>
-      <li class="surface privacy-card">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
-        <h3>Optional update checks</h3>
+      <li class="privacy-row">
+        <div class="privacy-label">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+          <h3>Optional update checks</h3>
+        </div>
         <p>When automatic update checks are on, Basalt asks GitHub (the release host) once a day whether a newer version exists. GitHub sees the request's IP address like any web request. Nothing about you, your blocklist or your sprints is sent. Automatic update checks can be turned off in Settings.</p>
       </li>
     </ul>
-    <p class="section-link section-link-center"><a href="legal.html#privacy">Read the privacy policy</a></p>
+    <p class="section-link"><a href="legal.html#privacy">Read the privacy policy</a></p>
   </div>
 </section>
 
 <!-- ------------------------------------------------------------------- faq -->
 <section id="faq">
-  <div class="wrap">
-    <div class="section-head section-head-center">
-      <p class="kicker">Common questions</p>
-      <h2>Plain answers.</h2>
+  <div class="wrap faq-layout">
+    <div class="faq-intro">
+      <h2>Common questions.</h2>
       <p>What Basalt does, where its limits are today, and where development stands.</p>
     </div>
 
     <div class="faq">
-      <details class="surface faq-item">
+      <details class="faq-item">
         <summary>Is Basalt finished yet?
           <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
         </summary>
-        <p>Not yet. Basalt is still in active development for Windows 10 and 11, so public downloads and purchases are not open on this page yet. You can read what has been built so far in the <a href="changelog.html">changelog</a>.</p>
+        <p>Not yet. Basalt is still in active development for Windows 10 and 11, so public downloads and purchases are not open on this page yet. You can follow what has been built so far in the <a href="changelog.html">changelog</a>.</p>
       </details>
 
-      <details class="surface faq-item">
+      <details class="faq-item">
         <summary>What does Basalt actually block?
           <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
         </summary>
-        <p>Desktop applications on Windows 10 and 11 &mdash; games, launchers, chat apps, anything that runs as its own program. Soft shows a notice with Close, Back to work and Allow 5 minutes. Firm and Sealed warn you and then close blocked apps.</p>
+        <p>Desktop applications on Windows 10 and 11, including games, launchers, chat apps, and anything else that runs as its own program. Soft shows a notice with Close, Back to work and Allow 5 minutes. Firm and Sealed warn you and then close blocked apps.</p>
       </details>
 
-      <details class="surface faq-item">
+      <details class="faq-item">
         <summary>Does it block websites?
           <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
         </summary>
         <p>Not today. Basalt blocks desktop applications, not pages inside your browser, so a browser tab is still a way around it. Websites added to a blocklist can show a calm nudge when a tab&rsquo;s title names them, without closing your browser. Blocking desktop apps well comes first.</p>
       </details>
 
-      <details class="surface faq-item">
+      <details class="faq-item">
         <summary>Is there a Mac or phone version?
           <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
         </summary>
-        <p>Not today. Basalt is Windows 10 and 11 only &mdash; there is no Mac app, no iPhone or Android app and no browser extension yet. The Windows app is what we are finishing first.</p>
+        <p>Not today. Basalt is Windows 10 and 11 only. There is no Mac app, no iPhone or Android app and no browser extension yet. We are finishing the Windows app first.</p>
       </details>
 
-      <details class="surface faq-item">
+      <details class="faq-item">
         <summary>What does Basalt do to my PC?
           <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
         </summary>
         <p>It runs as a normal user program. No admin rights, no drivers, no services, no hosts-file edits, and no system settings changed. It excludes critical Windows and development processes and only closes the applications you chose while a sprint or sleep window is running.</p>
       </details>
 
-      <details class="surface faq-item">
+      <details class="faq-item">
         <summary>Where does my data go?
           <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
         </summary>
@@ -464,6 +452,15 @@
       });
       var initial = choices.querySelector('[aria-pressed="true"]') || levels[0];
       if (initial) chooseLevel(initial);
+    }
+
+    var header = document.querySelector('header.nav');
+    if (header) {
+      var syncHeader = function () {
+        header.classList.toggle('is-scrolled', window.scrollY > 8);
+      };
+      syncHeader();
+      window.addEventListener('scroll', syncHeader, { passive: true });
     }
 
     var root = document.documentElement;
