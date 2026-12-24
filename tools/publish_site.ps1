@@ -1,12 +1,15 @@
 <#
 .SYNOPSIS
-    Publish Website/ to the gh-pages branch, which Cloudflare Pages serves.
+    Publish Website/ to the site branch, which Cloudflare Pages serves.
 
 .DESCRIPTION
-    Cloudflare Pages watches gh-pages and nothing else, so merging to main
+    Cloudflare Pages watches that branch and nothing else, so merging to main
     doesn't publish the site. This splits Website/ into its own commit history
-    and force-pushes that to gh-pages. It is a deliberate, one-person step run
-    from an up-to-date main.
+    and force-pushes that to it. It is a deliberate, one-person step run from an
+    up-to-date main.
+
+    Never name the branch gh-pages: pushing to that name makes GitHub turn
+    GitHub Pages on, and its terms forbid a site that sells something.
 
 .PARAMETER BetaIsOver
     Required. Publishing puts the site in front of customers, so a person
@@ -40,7 +43,7 @@ function Invoke-Git {
 }
 
 Write-Host ''
-Write-Host '  Publishing Website/ to gh-pages' -ForegroundColor Cyan
+Write-Host '  Publishing Website/ to the site branch' -ForegroundColor Cyan
 Write-Host ''
 
 # --- refuse to publish secrets ------------------------------------------------
@@ -87,8 +90,8 @@ if (-not $sha) {
     exit 1
 }
 
-Write-Host "  Pushing $($sha.Substring(0,8)) to gh-pages ..." -ForegroundColor DarkGray
-$push = Invoke-Git push origin "$($sha):refs/heads/gh-pages" --force
+Write-Host "  Pushing $($sha.Substring(0,8)) to site ..." -ForegroundColor DarkGray
+$push = Invoke-Git push origin "$($sha):refs/heads/site" --force
 if ($push.ExitCode -ne 0) {
     Write-Host '  Push failed:' -ForegroundColor Red
     $push.Output | ForEach-Object { Write-Host "    $_" }

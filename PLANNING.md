@@ -110,7 +110,7 @@ What that means day to day:
 | Licence server | Render free: sleeps, disk wiped on deploy | A paid instance that never sleeps |
 
 **Publishing is a person's decision.** Merging doesn't publish: Cloudflare
-serves only the `gh-pages` branch, which `publish_site.ps1` pushes, and the
+serves only the `site` branch, which `publish_site.ps1` pushes, and the
 script refuses without `-BetaIsOver`.
 
 ## The doc steward
