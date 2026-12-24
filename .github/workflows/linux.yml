@@ -1,0 +1,57 @@
+name: Rust app
+
+on:
+  pull_request:
+    paths: ['LinuxApp/**', 'design/tokens.json', 'DesktopApp/Data/app_suggestions.json', 'DesktopApp/Services/AppBlockerService.cs', '.github/workflows/linux.yml']
+  push:
+    branches: [main]
+    paths: ['LinuxApp/**', 'design/tokens.json', 'DesktopApp/Data/app_suggestions.json', 'DesktopApp/Services/AppBlockerService.cs', '.github/workflows/linux.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    # The oldest Ubuntu offered, so the build also runs on newer systems.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: LinuxApp
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked --release
+      - name: Pack
+        run: |
+          mkdir basalt-linux
+          cp target/release/basalt packaging/* app/assets/*.txt basalt-linux/
+          tar czf basalt-linux.tar.gz basalt-linux
+      - uses: actions/upload-artifact@v7
+        with:
+          name: basalt-linux
+          path: LinuxApp/basalt-linux.tar.gz
+          if-no-files-found: error
+
+  # The same app on Windows. Nothing is uploaded: it isn't for customers yet.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: LinuxApp
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+        shell: bash
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked --release

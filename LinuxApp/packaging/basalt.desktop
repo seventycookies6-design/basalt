@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Basalt
+Comment=Focus timer that blocks distracting apps
+Exec=basalt
+Icon=basalt
+Categories=Utility;
+StartupWMClass=basalt
