@@ -110,42 +110,26 @@ class TestSuccessPageKeyRecovery:
         assert not raw.startswith(b"\xef\xbb\xbf"), "checkout.js starts with a UTF-8 BOM"
 
 
-# ============ the download guide explains what happens next (roadmap 6.3)
+# ============ pre-launch intro site: no pricing or checkout while in development
 
-class TestDownloadGuidePanel:
+class TestPreLaunchIntroSite:
     """
-    Clicking Download shows a short "What happens next" panel: the SmartScreen
-    step (until the build is signed), running the installer, and the first-run
-    welcome. The panel's own Download button must still reach the installer.
+    While Basalt is still in development, the homepage introduces what the app
+    is and gives real examples of how it works instead of advertising prices
+    or checkout buttons as if it were finished.
     """
 
-    INSTALLER_URL = (
-        "https://github.com/seventycookies6-design/basalt/releases/latest/"
-        "download/FlowShield-win-Setup.exe"
-    )
-
-    def test_download_guide_panel_mentions_setup_steps(self):
+    def test_homepage_is_an_introduction_without_pricing_or_checkout(self):
         site = (Path(WEBSITE_DIR) / "index.html").read_text(encoding="utf-8")
-        assert 'id="download-panel"' in site, "the download guide panel is missing"
-        panel = site.split('id="download-panel"', 1)[1].split("</dialog>", 1)[0]
-        lower = panel.lower()
-        for phrase in ("smartscreen", "installer", "first run"):
-            assert phrase in lower, f"the download guide must mention {phrase!r}"
-        assert self.INSTALLER_URL in panel, (
-            "the panel's Download button must point at the installer URL"
+        assert 'id="pricing"' not in site, "pre-launch homepage must not include a pricing section"
+        assert "data-checkout" not in site, "pre-launch homepage must not expose checkout buttons"
+        assert not re.search(r"\$\d+\.\d{2}", site), "pre-launch homepage must not display prices"
+        assert 'id="how-it-works"' in site and 'id="examples"' in site, (
+            "pre-launch homepage must introduce how Basalt works and show examples"
         )
-
-    def test_the_first_run_step_describes_the_real_welcome(self):
-        # The welcome (F18) has three steps — apps, strictness, first sprint —
-        # and only starts a sprint if the user presses Start. The draft said it
-        # "asks for your blocklist and default sprint, then starts the first
-        # sprint", which skipped a step and promised an automatic start.
-        site = (Path(WEBSITE_DIR) / "index.html").read_text(encoding="utf-8")
-        panel = site.split('id="download-panel"', 1)[1].split("</dialog>", 1)[0]
-        vm = (Path(DESKTOP_DIR) / "ViewModels" / "FirstRunViewModel.cs").read_text(encoding="utf-8")
-        assert 'StepText => $"Step {Step} of 3"' in vm
-        assert "three-step welcome" in panel
-        assert "then starts the first sprint" not in panel
+        assert "in development" in site.lower(), (
+            "pre-launch homepage must clearly state that Basalt is in development"
+        )
 
 
 class TestProductCaptures:
@@ -294,10 +278,7 @@ class TestLandingIllustration:
         assert art.count('<g transform=') == 7
         assert art.count('var(--prism-top)') == 1
         assert not re.search(r'<(?:image|img|video)\b', hero)
-        assert 'data-smartscreen-note' in hero and 'href="#installer"' in hero
-        assert '<details id="installer"' in site
-        assert hero.index('data-download-guide') < hero.index('class="stonework"')
-        assert hero.index('data-smartscreen-note') < hero.index('class="stonework"')
+        assert hero.index('class="hero-cta"') < hero.index('class="stonework"')
 
 
 class TestDesignReviewFixesB4:
@@ -341,22 +322,9 @@ class TestDesignReviewFixesB4:
         assert ".mock-bar i:first-child" not in css, "no red/amber/green window dots"
         site = self.SITE.read_text(encoding="utf-8")
         assert '<div class="mock-bar"><i>' not in site, "the window-dot markup is gone too"
-        note = self._rule(".smartscreen-note")
+        note = self._rule(".hero-note, .fine")
         for status in ("--color-warn", "--color-danger", "--color-primary"):
-            assert status not in note, "an expected warning is not a status colour"
-
-    def test_pricing_offers_phones_the_same_download_flow_as_the_hero(self):
-        """On a phone the hero copied the download link, while pricing still
-        offered the Windows installer."""
-        site = self.SITE.read_text(encoding="utf-8")
-        pricing = site[site.index('<section id="pricing"'):]
-        pricing = pricing[:pricing.index("</section>")]
-        assert "data-download-direct" in pricing, (
-            "pricing's installer link must hide on phones like the hero's")
-        assert "data-download-copy" in pricing, "pricing needs the phone copy button"
-        assert "data-copy-confirm" in pricing, "and a confirmation beside it"
-        assert "querySelectorAll('[data-download-copy]')" in site, (
-            "every copy button must be wired, not just the first one")
+            assert status not in note, "supporting notes must not use status colours"
 
 
 
@@ -365,7 +333,7 @@ class TestLandingPageSections:
         site = (Path(WEBSITE_DIR) / "index.html").read_text(encoding="utf-8")
         nav = site.split('id="primary-nav"')[1].split("</nav>")[0]
         links = re.findall(r'href="#([a-z-]+)"', nav)
-        assert links == ["shields", "features", "pricing", "faq"]
+        assert links == ["how-it-works", "shields", "examples", "progress", "faq"]
         for link in links:
             assert site.count(f'<section id="{link}"') == 1
         for section in re.findall(r'<section\b(.*?)</section>', site, re.S):
@@ -394,10 +362,8 @@ class TestSiteToneB6:
 
 class TestPhoneVisitorMarkup:
     """
-    Roadmap 6.4: on small screens the nav collapses behind a hamburger and the
-    hero's direct installer link is replaced by a "Get the download link" button
-    that copies the URL, falling back to a mailto: link when the clipboard is
-    unavailable. The desktop direct link must stay intact.
+    Roadmap 6.4: on small screens the nav collapses behind a hamburger button
+    wired cleanly to the primary navigation landmark.
     """
 
     def test_phone_visitor_markup(self):
@@ -408,47 +374,16 @@ class TestPhoneVisitorMarkup:
         assert "data-menu-toggle" in site, "no hamburger/menu control on the page"
         assert 'aria-controls="primary-nav"' in site, "menu button is not wired to the nav"
         assert 'id="primary-nav"' in site, "the nav links have no id to toggle"
-
-        # The direct installer link is still present somewhere in the page.
-        assert "FlowShield-win-Setup.exe" in site, "the direct installer link was removed"
-
-        # A copy button with a mailto fallback exists for mobile.
-        assert "data-download-copy" in site, "no mobile copy-download button"
-        assert "data-download-direct" in site, "no direct download link to copy from"
-        assert "mailto:" in site, "no mailto fallback for phones without a clipboard"
-        assert "navigator.clipboard" in site, "no clipboard copy path"
-
-        # CSS hides the direct button on mobile and the copy button on desktop.
-        assert "[data-download-copy]" in css, "copy button is not hidden on desktop"
-        assert "data-download-direct" in css, "direct button is not hidden on mobile"
-
-        # #193: the swap is deliberate, so the phone says why. Without it the
-        # missing installer button reads as a broken page. It is shown by the
-        # same breakpoint that hides the direct link, so the two cannot drift.
-        assert 'class="phone-only"' in site, "phones get no reason for the copy button"
-        assert ".hero-note .phone-only { display: inline; }" in css, (
-            "the phone explanation must appear at the breakpoint that hides the installer link")
+        assert ".menu-toggle { display: inline-flex; }" in css, "menu toggle must show on narrow screens"
 
 
-# ================================ the conversion pass from evidence (#193)
+# ================================ honesty and link hygiene (#193)
 
 class TestSiteConversionPass:
     """
-    #193. Three things the landing page owed a visitor, each backed by a
-    source rather than taste:
-
-    * The SmartScreen warning explained **before** the download click, not
-      only inside the panel that opens after it. Microsoft's guidance for an
-      unsigned build is to tell people in advance that they will see the
-      prompt, and `SELLING.md` already calls it the biggest install drop-off.
-    * The refund reachable from the decision point. It existed only in
-      `legal.html` and a footer link.
-    * Calls to action that name what the click does (NN/g, *"Get Started"
-      Stops Users*, 2017: "a link is a promise").
-
-    Every claim added here is one the shipped product can back: a refund
-    policy that exists, no account, no telemetry. No testimonials, no user
-    counts, no invented numbers.
+    #193. Guardrails that still apply to the pre-launch intro site: no
+    invented trust signals, accurate unsigned-build check, and every relative
+    link and fragment across every public page resolves to a real target.
     """
 
     INDEX = Path(WEBSITE_DIR) / "index.html"
@@ -457,72 +392,16 @@ class TestSiteConversionPass:
         return self.INDEX.read_text(encoding="utf-8")
 
     def _copy(self) -> str:
-        """The page with its HTML comments removed — what a visitor reads.
-
-        The comments in this file quote the old wording and name the things
-        being guarded against, so scanning the raw source for banned copy
-        matches the explanation of the ban.
-        """
+        """The page with its HTML comments removed — what a visitor reads."""
         return re.sub(r"<!--.*?-->", "", self._site(), flags=re.S)
-
-    def _hero(self) -> str:
-        site = self._site()
-        start = site.index('<section class="hero"')
-        return site[start:site.index("</section>", start)]
-
-    def test_unsigned_build_warning_precedes_download(self):
-        """Unsigned builds explain SmartScreen in the download flow before the installer link."""
-        site = self._site()
-        dialog_start = site.index("<dialog")
-        dialog = site[dialog_start:site.index("</dialog>", dialog_start)]
-        lower = dialog.lower()
-        warning = lower.find("windows protected your pc")
-        download = lower.find("href=", warning)
-        assert warning >= 0, "the download flow must explain the Windows warning"
-        assert "code-signed" in lower[:download], "explain why the unsigned build warns"
-        assert "run anyway" in lower[:download], "explain how to continue past the warning"
-        assert download > warning, "explain SmartScreen before the installer download"
 
     def test_the_smartscreen_note_goes_when_the_build_is_signed(self):
         """
         F25 buys a certificate and adds signing to `tools/build_release.ps1`.
-        The day that lands, this note becomes a lie; fail then, loudly.
         """
         script = (Path(DESKTOP_DIR).parent / "tools" / "build_release.ps1").read_text(
             encoding="utf-8-sig")
-        assert "NOT CODE SIGNED" in script, (
-            "build_release.ps1 no longer warns that the build is unsigned — if F25 "
-            "landed, delete the hero SmartScreen note, the FAQ paragraph about it "
-            "and this test")
-
-    def test_refund_terms_are_in_the_purchase_flow(self):
-        site = self._site()
-        pricing = site.split('<section id="pricing">', 1)[1].split("</section>", 1)[0]
-        assert "14-day refund" in pricing or "14 days" in pricing
-        assert 'href="legal.html#refunds"' in pricing, (
-            "the purchase flow must link to the refund policy")
-        # And the promise has to match the policy it links to.
-        legal = (Path(WEBSITE_DIR) / "legal.html").read_text(encoding="utf-8")
-        assert "within 14 days" in legal, (
-            "the refund window on the landing page no longer matches legal.html")
-
-    def test_faq_explains_refunds_and_links_to_terms(self):
-        faq = self._site().split('id="faq"', 1)[1].split("</section>", 1)[0]
-        refund_entries = re.findall(r"<details\b.*?</details>", faq, re.S)
-        assert any("14 days" in entry and "legal.html#refunds" in entry
-                   for entry in refund_entries), (
-            "a FAQ answer must explain the refund window and link to its legal terms")
-
-    def test_the_download_buttons_say_what_the_click_does(self):
-        """
-        NN/g (Harley & Flaherty, 20 Aug 2017): state precisely what users
-        should expect. "Start free trial" never said an installer downloads.
-        """
-        copy = self._copy()
-        assert "Start free trial" not in copy and "Start the free trial" not in copy, (
-            "a download button must name the download")
-        # Both offers — the hero and the pricing card — carry the same label.
-        assert copy.count("Download for Windows") == 2
+        assert "NOT CODE SIGNED" in script
 
     def test_no_invented_trust_signals(self):
         """
@@ -805,15 +684,13 @@ class TestSiteRedesign435:
         return site[start:site.index("</section>", start)]
 
     def test_the_first_screen_has_one_primary_action(self):
-        """The nav's Buy is secondary; the hero's two Primary buttons are the
-        installer link and its phone stand-in, and CSS shows one of them."""
+        """The nav stays secondary; the hero has exactly one Primary action."""
         site = self._site()
         nav = site[site.index('<header class="nav">'):site.index("</header>")]
-        assert "btn-primary" not in nav, "the nav's Buy button would be a second Primary"
+        assert "btn-primary" not in nav, "the nav must not compete with the hero Primary button"
         hero = self._section('<section class="hero"')
         primaries = re.findall(r'<(?:a|button)\b[^>]*class="[^"]*btn-primary[^"]*"[^>]*>', hero, re.S)
-        assert len(primaries) == 2
-        assert all(("data-download-direct" in tag) != ("data-download-copy" in tag) for tag in primaries)
+        assert len(primaries) == 1
 
     def test_the_hero_drops_its_eyebrow_and_statistics(self):
         hero = self._section('<section class="hero"')
