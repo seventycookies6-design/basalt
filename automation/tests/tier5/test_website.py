@@ -322,7 +322,7 @@ class TestDesignReviewFixesB4:
         assert ".mock-bar i:first-child" not in css, "no red/amber/green window dots"
         site = self.SITE.read_text(encoding="utf-8")
         assert '<div class="mock-bar"><i>' not in site, "the window-dot markup is gone too"
-        note = self._rule(".hero-note, .fine")
+        note = self._rule(".fine")
         for status in ("--color-warn", "--color-danger", "--color-primary"):
             assert status not in note, "supporting notes must not use status colours"
 
