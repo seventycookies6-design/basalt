@@ -76,7 +76,7 @@ public partial class MainWindow : Window
         // each tab 56px, room for a 20px icon inside its 16px side padding.
         NavColumn.Width = new GridLength(narrow ? 72 : 212);
         NavDockPanel.Margin = narrow ? new Thickness(8, 24, 8, 16) : new Thickness(16, 24, 16, 16);
-        foreach (var tab in NavTabs.Children.OfType<Button>().Append(SettingsTab))
+        foreach (var tab in NavTabs.Children.OfType<Button>().Append(SettingsTab).Append(FeedbackTab))
         {
             // Icons only: centre the icon, and keep the name available on hover.
             tab.HorizontalContentAlignment = narrow ? HorizontalAlignment.Center : HorizontalAlignment.Left;
@@ -92,6 +92,7 @@ public partial class MainWindow : Window
         NavHistoryLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         NavPlansLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         NavSettingsLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        NavFeedbackLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>

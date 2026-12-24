@@ -18,7 +18,7 @@
                        AutomationProperties.AutomationId="FriendlyErrorText"/>
             <TextBlock Text="Basalt hit a problem it didn't expect. It will keep running — if a sprint is in progress, check that the timer is still counting. The details were saved to the log; if this keeps happening, copy them and get help."
                        Style="{StaticResource Body}" Margin="0,12,0,0" TextWrapping="Wrap"/>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
+            <WrapPanel HorizontalAlignment="Right" Margin="0,24,0,0">
                 <Button Style="{StaticResource BtnGhost}" Content="Copy details"
                         Click="OnCopyDetails" Padding="16,8"
                         AutomationProperties.AutomationId="ErrorCopyDetailsButton"
@@ -27,6 +27,11 @@
                         Click="OnGetHelp" Margin="12,0,0,0" Padding="16,8"
                         AutomationProperties.AutomationId="ErrorGetHelpButton"
                         AutomationProperties.Name="Get help"/>
+                <!-- Beta only (#480); hidden where the app can't open it. -->
+                <Button x:Name="FeedbackButton" Style="{StaticResource BtnGhost}" Content="Send feedback"
+                        Click="OnSendFeedback" Margin="12,0,0,0" Padding="16,8" Visibility="Collapsed"
+                        AutomationProperties.AutomationId="ErrorFeedbackButton"
+                        AutomationProperties.Name="Send feedback"/>
                 <!-- IsDefault/IsCancel close the dialog themselves, and make
                      Enter and Escape dismiss it too (§13). A Click handler as
                      well would close it twice. -->
@@ -34,7 +39,7 @@
                         IsDefault="True" IsCancel="True" Margin="12,0,0,0" Padding="24,8"
                         AutomationProperties.AutomationId="ErrorOkButton"
                         AutomationProperties.Name="OK"/>
-            </StackPanel>
+            </WrapPanel>
         </StackPanel>
     </Border>
 </Window>

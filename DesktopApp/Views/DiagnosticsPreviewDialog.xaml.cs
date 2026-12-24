@@ -8,20 +8,22 @@ namespace FlowShield.Views;
 /// <summary>
 /// Settings → About → Get help → Create diagnostics (Roadmap 4.3, #400).
 /// Shows the whole bundle, read-only, before anything is copied or saved.
-/// It never sends anything: Copy goes to the clipboard and Save as writes
-/// where the customer says.
+/// It never sends anything itself: Copy goes to the clipboard and Save as
+/// writes where the customer says. Send feedback (#480) opens it too, to show
+/// what its Send would attach.
 /// </summary>
 public partial class DiagnosticsPreviewDialog : Window
 {
     private readonly string _text;
 
-    public DiagnosticsPreviewDialog(string text)
+    public DiagnosticsPreviewDialog(string text, string? intro = null, Window? owner = null)
     {
         InitializeComponent();
         Infrastructure.TitleBar.FollowTheme(this);
         _text = text;
         PreviewText.Text = text;
-        Owner = Application.Current?.MainWindow;
+        if (intro is not null) IntroText.Text = intro;
+        Owner = owner ?? Application.Current?.MainWindow;
     }
 
     private void OnCopy(object sender, RoutedEventArgs e)

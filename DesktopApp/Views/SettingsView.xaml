@@ -643,7 +643,7 @@
                                 <Run Text="{Binding DataFilePath, Mode=OneWay}" Foreground="{DynamicResource InkDim}"/>
                                 <Run Text=". A logs folder sits beside it."/>
                             </TextBlock>
-                            <TextBlock Text="A license check sends your license key, the email you used at checkout, a salted device identifier, and your device name to the license server to confirm your purchase. While this PC changes over to an identifier that survives renaming it, a second device identifier is sent alongside. Deactivating a PC that was activated by email sends back the seat token the license server issued for it."
+                            <TextBlock Text="A license check sends your license key, the email you used at checkout, a salted device identifier, and your device name to the license server to confirm your purchase. While this PC changes over to an identifier that survives renaming it, a second device identifier is sent alongside. Deactivating a PC that was activated by email sends back the seat token the license server issued for it. Send feedback sends what you write, and diagnostics only if you include them, when you press Send."
                                        Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,0,16"
                                        AutomationProperties.AutomationId="WhatLeavesText"/>
                             <TextBlock Text="When automatic update checks are on, Basalt asks GitHub (the release host) once a day whether a newer version exists. GitHub sees the request's IP address like any web request. Nothing about you, your blocklist or your sprints is sent. Automatic update checks can be turned off in Settings."
@@ -773,8 +773,15 @@
                         <StackPanel>
                             <TextBlock Text="Get help" Style="{StaticResource CardTitle}" Margin="0,0,0,12"
                                        AutomationProperties.AutomationId="GetHelpHeader"/>
-                            <TextBlock Text="Read the questions and answers on our site. If something is wrong, you can also create a diagnostics file that describes this PC and the app. You read it first, and nothing is sent."
+                            <TextBlock Text="Read the questions and answers on our site, or send us a bug or a feature request. You can also create a diagnostics file that describes this PC and the app; making it sends nothing."
                                        Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+
+                            <Button Style="{StaticResource BtnGhost}" Content="Send feedback"
+                                    Command="{Binding DataContext.ShowFeedbackCommand,
+                                              RelativeSource={RelativeSource AncestorType=Window}}"
+                                    HorizontalAlignment="Left" Margin="0,16,0,0"
+                                    AutomationProperties.AutomationId="GetHelpFeedbackButton"
+                                    AutomationProperties.Name="Send feedback"/>
 
                             <!-- Hidden if HelpLinks has no address. -->
                             <StackPanel Margin="0,16,0,0"

@@ -2,8 +2,11 @@
 """Tier 3: goals data."""
 
 from __future__ import annotations
+import json
+import threading
 import time
 from datetime import datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from core import state_verifier as verify
 
@@ -406,3 +409,57 @@ class TestGetHelp:
         time.sleep(0.5)
         assert not fresh_app.exists("DiagnosticsPreviewDialog", timeout=0.5)
         assert fresh_app.exists("GetHelpDiagnosticsButton")
+
+
+# ================================================== Send feedback (#480)
+
+class TestSendFeedback:
+    def test_nothing_leaves_until_send_and_nothing_extra_goes(self, fresh_app):
+        posts = []
+
+        class Server(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                if "Content-Length" in self.headers:
+                    raw = self.rfile.read(int(self.headers["Content-Length"]))
+                else:  # .NET sends JSON in chunks: a hex size line, the bytes, a blank line
+                    raw = b""
+                    while size := int(self.rfile.readline(), 16):
+                        raw += self.rfile.read(size)
+                        self.rfile.readline()
+                    self.rfile.readline()
+                if self.path == "/feedback":
+                    posts.append(json.loads(raw))
+                data = b'{"received":true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            fresh_app.navigate_to_tab("Settings")
+            fresh_app.set_text("LicenseServerUrlInput", f"http://127.0.0.1:{httpd.server_address[1]}")
+            fresh_app.navigate_to_tab("Today")
+
+            fresh_app.click("NavFeedbackButton")
+            fresh_app.set_text("FeedbackDescriptionInput", "The timer stopped.")
+            assert fresh_app.toggle_state("FeedbackDiagnosticsToggle") is False
+            fresh_app.click("FeedbackCloseButton")
+            time.sleep(1.0)
+            assert posts == [], "closing the dialog must send nothing"
+
+            fresh_app.click("NavFeedbackButton")
+            assert "timer stopped" in fresh_app.text_of("FeedbackDescriptionInput"), "the draft was lost"
+            fresh_app.click("FeedbackSendButton")
+            deadline = time.time() + 15
+            while not posts and time.time() < deadline:
+                time.sleep(0.3)
+            assert len(posts) == 1
+            assert posts[0]["diagnostics"] == "" and posts[0]["email"] == ""
+        finally:
+            httpd.shutdown()

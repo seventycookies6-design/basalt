@@ -27,8 +27,9 @@ public sealed record DiagnosticsEnvironment(string AppVersion, string WindowsVer
 
 /// <summary>
 /// Builds the plain-text diagnostics bundle behind Settings → About → Get help
-/// (Roadmap 4.3, #400). The bundle is shown to the customer first and is never
-/// sent anywhere by Basalt; they decide whether to attach it to an email.
+/// (Roadmap 4.3, #400) and Send feedback (#480). The customer can read it
+/// first. It leaves the PC only if they share it, or tick Include diagnostics
+/// and press Send.
 ///
 /// Safe by construction, not by cleanup:
 ///  - settings are listed from an allow-list. A text setting that is not named
@@ -111,7 +112,7 @@ public static class DiagnosticsService
 
         sb.AppendLine("Basalt diagnostics");
         sb.AppendLine($"Created: {DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} (local time)");
-        sb.AppendLine("Nothing here was sent anywhere. License key, email addresses, seat token and device IDs are removed.");
+        sb.AppendLine("License key, email addresses, seat token and device IDs are removed.");
         sb.AppendLine("Journal entries, sprint intentions, blocklists and sprint history are not included.");
         sb.AppendLine("The log shows when things happened, with names of apps, websites and lists removed.");
         sb.AppendLine();

@@ -654,6 +654,9 @@ class TestKeyboardAndFocusF21:
             # key field, Buy and Activate inside keep their tab stops, and Tab
             # cycles inside the panel.
             "TrialEndedScroll",
+            # Send feedback's form scrolls on a short window (#480); every
+            # field and button inside keeps its tab stop.
+            "FeedbackScroll",
         }
 
         offenders = []
