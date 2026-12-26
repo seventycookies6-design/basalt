@@ -1,4 +1,3 @@
-# Split by tools/split_tests.py; edit this area directly after merge.
 """Tier 3: licensing."""
 
 from __future__ import annotations
