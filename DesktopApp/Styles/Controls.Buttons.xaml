@@ -3,6 +3,10 @@
                     xmlns:inf="clr-namespace:FlowShield.Infrastructure"
                     xmlns:sys="clr-namespace:System;assembly=mscorlib">
 
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Controls.Base.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
+
     <!-- ============================================================ buttons
 
          Raised controls (DESIGN_SYSTEM.md Part A, Depth; #430): a button sits

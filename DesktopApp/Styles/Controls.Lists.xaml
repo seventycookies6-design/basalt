@@ -3,6 +3,10 @@
                     xmlns:inf="clr-namespace:FlowShield.Infrastructure"
                     xmlns:sys="clr-namespace:System;assembly=mscorlib">
 
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Controls.Base.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
+
 
         <!-- ========================================================= scrollbars -->
     <Style TargetType="ScrollBar">

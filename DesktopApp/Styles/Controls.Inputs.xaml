@@ -3,6 +3,11 @@
                     xmlns:inf="clr-namespace:FlowShield.Infrastructure"
                     xmlns:sys="clr-namespace:System;assembly=mscorlib">
 
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Icons.xaml"/>
+        <ResourceDictionary Source="Controls.Base.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
+
     <!-- ============================================================= inputs -->
 
     <!-- Text field: recessed (Part A, Depth; #430). A well a step below its
