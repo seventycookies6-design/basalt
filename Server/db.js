@@ -92,8 +92,9 @@ function addColumn(sql) {
 }
 
 addColumn('ALTER TABLE licenses ADD COLUMN license_email_sent_at INTEGER');
-// One-time purchases (the current model) are recorded by their PaymentIntent;
-// licences bought on the old monthly plan keep stripe_subscription_id instead.
+// One-time purchases are recorded by their PaymentIntent. Legacy columns
+// (stripe_subscription_id, current_period_end) remain in CREATE TABLE only so
+// existing licenses.db files open untouched.
 addColumn('ALTER TABLE licenses ADD COLUMN stripe_payment_intent_id TEXT');
 db.exec('CREATE INDEX IF NOT EXISTS idx_licenses_payment_intent ON licenses(stripe_payment_intent_id)');
 
@@ -101,10 +102,9 @@ const now = () => Math.floor(Date.now() / 1000);
 
 /**
  * Statuses that entitle the holder to the full app. A paid one-time purchase is
- * 'active'; a refunded one becomes 'refunded'. 'trialing' is a legacy
- * subscription status — the app's own trial never touches the server.
+ * 'active'; a refunded one becomes 'refunded'.
  */
-const PRO_STATUSES = new Set(['active', 'trialing']);
+const PRO_STATUSES = new Set(['active']);
 
 const q = {
   insert: db.prepare(`
@@ -113,11 +113,10 @@ const q = {
   `),
   byKey: db.prepare('SELECT * FROM licenses WHERE license_key = ?'),
   bySession: db.prepare('SELECT * FROM licenses WHERE stripe_session_id = ?'),
-  bySubscription: db.prepare('SELECT * FROM licenses WHERE stripe_subscription_id = ?'),
   byPaymentIntent: db.prepare('SELECT * FROM licenses WHERE stripe_payment_intent_id = ?'),
   byEmailActive: db.prepare(`
     SELECT * FROM licenses
-    WHERE lower(email) = lower(?) AND status IN ('active', 'trialing')
+    WHERE lower(email) = lower(?) AND status = 'active'
     ORDER BY updated_at DESC LIMIT 1
   `),
   byEmailAny: db.prepare(`
@@ -127,12 +126,11 @@ const q = {
   activate: db.prepare(`
     UPDATE licenses
        SET status = ?, email = COALESCE(?, email), stripe_customer_id = ?,
-           stripe_subscription_id = ?, stripe_payment_intent_id = COALESCE(?, stripe_payment_intent_id),
-           current_period_end = ?, updated_at = ?
+           stripe_payment_intent_id = COALESCE(?, stripe_payment_intent_id),
+           updated_at = ?
      WHERE license_key = ?
   `),
   setStatus: db.prepare('UPDATE licenses SET status = ?, updated_at = ? WHERE license_key = ?'),
-  setPeriodEnd: db.prepare('UPDATE licenses SET current_period_end = ?, updated_at = ? WHERE license_key = ?'),
   attachSession: db.prepare('UPDATE licenses SET stripe_session_id = ?, updated_at = ? WHERE license_key = ?'),
   countActivation: db.prepare(`
     UPDATE licenses
@@ -181,7 +179,6 @@ module.exports = {
 
   findByKey: (key) => q.byKey.get(key) || null,
   findBySession: (sessionId) => q.bySession.get(sessionId) || null,
-  findBySubscription: (subId) => q.bySubscription.get(subId) || null,
   findByPaymentIntent: (piId) => q.byPaymentIntent.get(piId) || null,
 
   findByEmail(email) {
@@ -192,14 +189,12 @@ module.exports = {
     q.attachSession.run(sessionId, now(), licenseKey);
   },
 
-  activate(licenseKey, { status, email, customerId, subscriptionId, paymentIntentId, currentPeriodEnd }) {
+  activate(licenseKey, { status, email, customerId, paymentIntentId }) {
     q.activate.run(
       status,
       email || null,
       customerId || null,
-      subscriptionId || null,
       paymentIntentId || null,
-      currentPeriodEnd || null,
       now(),
       licenseKey,
     );
@@ -209,10 +204,6 @@ module.exports = {
   setStatus(licenseKey, status) {
     q.setStatus.run(status, now(), licenseKey);
     return q.byKey.get(licenseKey);
-  },
-
-  setPeriodEnd(licenseKey, periodEnd) {
-    q.setPeriodEnd.run(periodEnd || null, now(), licenseKey);
   },
 
   countActivation(licenseKey) {

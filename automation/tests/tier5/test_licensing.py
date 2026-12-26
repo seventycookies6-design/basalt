@@ -278,7 +278,7 @@ function buy(world, { free = false, unpaid = false, link = false, guest = false 
     payment_status: unpaid ? 'unpaid' : free ? 'no_payment_required' : 'paid',
     client_reference_id: link ? null : KEY, metadata: {},
     customer: guest ? null : 'cus_1', customer_details: { email: EMAIL },
-    payment_intent: free ? null : 'pi_1', subscription: null,
+    payment_intent: free ? null : 'pi_1',
   });
 }
 """
@@ -496,28 +496,6 @@ class TestOneSyncForEveryPath:
             assert out[name]["isPro"] is False, (name, out[name])
         assert out["recovered"]["http"] == 200
         assert out["recovered"]["reason"] == "license_refunded", out
-
-    def test_an_old_monthly_licence_follows_its_subscription(self, tmp_path):
-        out = _fake_stripe(tmp_path, """
-            const sub = t.world.subscriptions.sub_1 = {
-              id: 'sub_1', customer: 'cus_1', status: 'active',
-              current_period_end: 2000000000, metadata: { license_key: KEY },
-            };
-            t.world.customers.cus_1 = { id: 'cus_1', email: EMAIL, metadata: {} };
-            const recovered = await t.post('/validate', { licenseKey: KEY });
-            sub.status = 'past_due';
-            sub.current_period_end = 2100000000;
-            await t.webhook('customer.subscription.updated', sub);
-            const updated = t.db.findByKey(KEY);
-            sub.status = 'active';
-            const checked = await t.post('/validate', { licenseKey: KEY });
-            return { recovered, updated, checked };
-        """)
-        assert out["recovered"]["isPro"] is True, out
-        assert out["updated"]["status"] == "past_due", out
-        assert out["updated"]["current_period_end"] == 2100000000, out
-        assert out["updated"]["stripe_customer_id"] == "cus_1", out
-        assert out["checked"]["isPro"] is True, out
 
 
 class TestResendCooldown:

@@ -4,7 +4,7 @@
  * A small fixed-window rate limiter, per client IP and per route.
  *
  * The licence endpoints answer questions about customers (is this key valid,
- * which devices hold it, open its billing portal). Without a limit, keys and
+ * which devices hold it, resend a key). Without a limit, keys and
  * addresses can be tried as fast as the network allows. This isn't a WAF; it
  * just makes guessing slow.
  *
