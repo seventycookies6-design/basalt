@@ -90,12 +90,12 @@ each recorded acceptance tied to wording the person actually saw.
 
 | # | Item | Status |
 | --- | --- | --- |
-| 3.1 | No feature is advertised that the build doesn't have | **OK, automated** — tier 5 `TestWebsiteClaimsMatchTheApp`, plus the changelog/limits tests added in #90 and #102 |
+| 3.1 | No feature is advertised that the build doesn't have | **OK** — review copy changes alongside code; `tools/repo_lint/invariants.py` guards price parity, support email, website host, and banned legacy URLs |
 | 3.2 | "No analytics, telemetry, tracking pixels or advertising" is true | **OK** — no analytics anywhere in `Website/` or the app; worth an automated guard |
 | 3.3 | "We never see or store your card details" is true | **OK** — Stripe Checkout only; the server stores ids, not cards |
-| 3.4 | "Plus sales tax where it applies, shown at checkout" is true | **OK** — the sentence is gone; the pricing card says "The price you see is the price you pay." Stripe Tax is still off, and tier 5 fails if either side changes without the other |
-| 3.5 | Competitor comparisons are accurate and dated | **OK for now** — the site names no competitor; `LAUNCH_FEATURE_CHECKLIST.md` requires re-checking a source before any claim (F24's "$30–$60 a year" line is unnamed and safe) |
-| 3.6 | Screenshots show the real product | **OK** — the screenshots and the recording are captures of the shipped build with invented sample data, labelled as such on the page (F27, #139); tier 5 pins the claim |
+| 3.4 | "Plus sales tax where it applies, shown at checkout" is true | **OK** — pricing copy avoids promising tax handling that Stripe Tax does not perform; re-check if Stripe Tax is turned on |
+| 3.5 | Competitor comparisons are accurate and dated | **OK for now** — the site names no competitor; re-check any source before adding a comparison claim (the "$30–$60 a year" line is unnamed and safe) |
+| 3.6 | Screenshots show the real product | **OK** — the screenshots and the recording are captures of the shipped build with invented sample data, labelled as such on the page |
 | 3.7 | No fake reviews, fake testimonials or invented user counts | **OK** — none on the site. **Never add any**: the FTC's 2024 rule makes fake reviews individually finable |
 
 **Why it matters.** This is the most common way a small software business gets

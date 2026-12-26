@@ -28,6 +28,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-dotnet@v6
         with:
@@ -69,9 +71,25 @@ jobs:
         run: dotnet build -c Release -nologo
 
       # The release ships a Windows on ARM build too (tools/build_release.ps1).
-      # The runner is x64, so this only proves it publishes and that the exe
-      # really is ARM64; running it needs an ARM machine.
+      # Only publish it on main pushes, manual runs, or PRs touching DesktopApp,
+      # the release script, or CI itself so docs/site PRs stay fast.
+      - name: Check whether ARM64 publish is needed
+        id: arm64_gate
+        shell: pwsh
+        run: |
+          if ('${{ github.event_name }}' -ne 'pull_request') {
+            "needed=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            exit 0
+          }
+          $changed = git diff --name-only --no-renames '${{ github.event.pull_request.base.sha }}...HEAD'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $match = $changed | Where-Object { $_ -match '^(DesktopApp/|tools/build_release\.ps1$|\.github/workflows/ci\.yml$)' }
+          $needed = if ($match) { 'true' } else { 'false' }
+          "needed=$needed" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "ARM64 publish needed: $needed"
+
       - name: Publish Windows on ARM build
+        if: steps.arm64_gate.outputs.needed == 'true'
         shell: pwsh
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'publish-arm64'
