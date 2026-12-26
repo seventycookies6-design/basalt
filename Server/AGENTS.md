@@ -1,5 +1,8 @@
-# Rules for Codex and other agents
+# Licence server — working rules
 
-**Before working in this folder, read the root [AGENTS.md](../AGENTS.md) in full,
-then read this folder's [CLAUDE.md](CLAUDE.md) in full and follow both.** Despite
-the name, this folder's CLAUDE.md is for every agent and person, not only Claude.
+Read [the root AGENTS.md](../AGENTS.md) in full first; its repo-wide rules and
+commands still apply. Paths and commands are relative to the repo root.
+
+The root's shared-resource, Stripe test-mode, secrets, legal and deploy rules
+apply to the licence server. Read [DEPLOY.md](../DEPLOY.md) for the Render
+setup and [README.md](../README.md#the-deployed-licence-server) for the server's behaviour.
