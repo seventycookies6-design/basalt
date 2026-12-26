@@ -55,7 +55,7 @@ class TestConfiguredPortsReachTheServer:
         )
 
 class TestReportHistory:
-    def test_report_is_generated_under_history_not_at_root(self, tmp_path, monkeypatch):
+    def test_report_is_generated_under_reports_not_at_root(self, tmp_path, monkeypatch):
         import make_report
 
         monkeypatch.setattr(make_report, "PROJECT_ROOT", tmp_path)
@@ -65,7 +65,7 @@ class TestReportHistory:
         monkeypatch.setattr(make_report, "gallery", lambda: "No screenshots.")
 
         assert make_report.main() == 0
-        report = tmp_path / "docs/history/FINAL_REPORT.md"
+        report = tmp_path / "reports/FINAL_REPORT.md"
         assert "# Basalt" in report.read_text(encoding="utf-8")
         assert not (tmp_path / report.name).exists()
 

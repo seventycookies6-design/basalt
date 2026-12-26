@@ -81,7 +81,8 @@ jobs:
             "needed=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
             exit 0
           }
-          $changed = git diff --name-only '${{ github.event.pull_request.base.sha }}...HEAD'
+          $changed = git diff --name-only --no-renames '${{ github.event.pull_request.base.sha }}...HEAD'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $match = $changed | Where-Object { $_ -match '^(DesktopApp/|tools/build_release\.ps1$|\.github/workflows/ci\.yml$)' }
           $needed = if ($match) { 'true' } else { 'false' }
           "needed=$needed" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
