@@ -274,7 +274,7 @@ function buy(world, { free = false, unpaid = false, link = false, guest = false 
     };
   }
   return (world.sessions.cs_1 = {
-    id: 'cs_1', status: 'complete',
+    id: 'cs_1', mode: 'payment', status: 'complete',
     payment_status: unpaid ? 'unpaid' : free ? 'no_payment_required' : 'paid',
     client_reference_id: link ? null : KEY, metadata: {},
     customer: guest ? null : 'cus_1', customer_details: { email: EMAIL },
@@ -496,6 +496,48 @@ class TestOneSyncForEveryPath:
             assert out[name]["isPro"] is False, (name, out[name])
         assert out["recovered"]["http"] == 200
         assert out["recovered"]["reason"] == "license_refunded", out
+
+    def test_a_historical_subscription_session_is_never_treated_as_free_pro(self, tmp_path):
+        out = _fake_stripe(tmp_path, """
+            t.world.customers.cus_1 = {
+              id: 'cus_1', email: EMAIL,
+              metadata: { license_key: KEY, app: 'FlowShield', checkout_session: 'cs_sub' },
+            };
+            t.world.sessions.cs_sub = {
+              id: 'cs_sub', mode: 'subscription', status: 'complete',
+              payment_status: 'paid', client_reference_id: KEY, metadata: {},
+              customer: 'cus_1', customer_details: { email: EMAIL },
+              payment_intent: null, subscription: 'sub_old',
+            };
+            const page = await t.get('/get-license?session_id=cs_sub');
+            const byKey = await t.post('/validate', { licenseKey: KEY });
+            const byEmail = await t.post('/validate', { email: EMAIL });
+            return { page, byKey, byEmail };
+        """)
+        assert out["page"]["http"] == 422 and out["page"]["error"] == "unsupported_session_mode", out
+        assert out["byKey"]["isPro"] is False and out["byKey"]["reason"] == "not_found", out
+        assert out["byEmail"]["isPro"] is False and out["byEmail"]["reason"] == "not_found", out
+
+    def test_revisiting_a_paid_payment_link_after_wipe_keeps_the_stamped_key(self, tmp_path):
+        out = _fake_stripe(tmp_path, """
+            buy(t.world, { link: true });
+            const first = await t.get('/get-license?session_id=cs_1');
+            t.wipe();
+            const again = await t.get('/get-license?session_id=cs_1');
+            return { first, again };
+        """)
+        assert out["first"]["isPro"] is True and out["again"]["isPro"] is True, out
+        assert out["first"]["licenseKey"] == out["again"]["licenseKey"], out
+
+    def test_a_free_session_retrieve_outage_returns_503_not_not_found(self, tmp_path):
+        out = _fake_stripe(tmp_path, """
+            const session = buy(t.world, { free: true });
+            await t.webhook('checkout.session.completed', session);
+            t.wipe();
+            t.world.down = 'retrieve';
+            return await t.post('/validate', { licenseKey: KEY });
+        """)
+        assert out["http"] == 503 and out["error"] == "lookup_unavailable", out
 
 
 class TestResendCooldown:

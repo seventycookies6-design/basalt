@@ -80,9 +80,8 @@ isn't the secret Stripe would sign with.
 
 Activation does **not** depend on webhooks. `GET /get-license` asks Stripe for
 the session's true state directly, so a missed webhook cannot strand a paying
-customer. The webhook exists to catch later changes (refunds, and cancellations
-of old monthly licences) promptly; `/validate` re-checks a purchase with Stripe
-as well, so a missed refund webhook is caught on the next check.
+customer. The webhook exists to catch refunds promptly; `/validate` re-checks
+a purchase with Stripe as well, so a missed refund webhook is caught on the next check.
 
 To use the real thing, either:
 
@@ -97,10 +96,8 @@ It prints a `whsec_…`; put that in `.stripe_keys.json` and restart the server.
 **Deployed endpoint** — once the server is hosted somewhere public, register
 `https://your-host/webhook` under Developers → Webhooks for
 `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
-`checkout.session.async_payment_failed`, `charge.refunded`,
-`customer.subscription.updated` and `customer.subscription.deleted` (the last two
-only matter for old monthly licences; the `async_payment` pair covers delayed
-payment methods, which complete checkout unpaid), then copy that endpoint's
+`checkout.session.async_payment_failed`, `charge.refunded` (the `async_payment` pair covers delayed payment methods,
+which complete checkout unpaid), then copy that endpoint's
 signing secret. Re-running the setup script with `--webhook <url>` adds any
 missing events to an existing endpoint without changing its secret.
 

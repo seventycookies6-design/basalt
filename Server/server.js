@@ -171,7 +171,7 @@ async function recoverFromStripe({ key, email }, lookup = {}) {
 
       const holders = await stripe.customers.search({ query, limit: 5 });
       for (const customer of holders.data) {
-        const session = await freeSessionOf(customer);
+        const session = await freeSessionOf(customer, lookup);
         if (session) return { session, customer, licenseKey: key };
       }
     } catch (err) {
@@ -206,7 +206,7 @@ async function recoverFromStripe({ key, email }, lookup = {}) {
           candidates.push({ payment, customer });
         }
 
-        const session = await freeSessionOf(customer);
+        const session = await freeSessionOf(customer, lookup);
         if (session) candidates.push({ session, customer });
       }
 
@@ -401,14 +401,19 @@ async function stampFreePurchase(session, licenseKey, email, knownCustomerId) {
  * is re-read, so the stamp alone never grants a licence. A session with a
  * payment is left to the payment, which knows about refunds.
  */
-async function freeSessionOf(customer) {
+async function freeSessionOf(customer, lookup = {}) {
   const sessionId = customer.metadata?.checkout_session;
   if (customer.metadata?.app !== APP_ID || !sessionId) return null;
   try {
     const session = await stripe.checkout.sessions.retrieve(sessionId);
-    const free = isSessionPaid(session) && !session.payment_intent;
+    const free =
+      session.mode === 'payment' &&
+      isSessionPaid(session) &&
+      !session.payment_intent &&
+      !session.subscription;
     return free ? session : null;
   } catch (err) {
+    if (err.statusCode !== 404) lookup.failed = true;
     log(`could not read free session ${sessionId}: ${err.message}`);
     return null;
   }
@@ -490,16 +495,28 @@ async function syncFromSession(sessionId) {
     expand: ['customer', 'payment_intent.latest_charge'],
   });
 
-  // metadata.license_key is how a free Payment Link purchase remembers its key.
+  if (session.mode !== 'payment' || session.subscription) {
+    return { error: 'unsupported_session_mode', session };
+  }
+
+  const payment =
+    session.payment_intent && typeof session.payment_intent === 'object' ? session.payment_intent : null;
+
+  // metadata.license_key on the session is how a free Payment Link purchase
+  // remembers its key; payment.metadata.license_key preserves a paid Payment
+  // Link's key across a database wipe.
   let licenseKey = licensekey.normalize(
-    session.client_reference_id || session.metadata?.license_key || '',
+    session.client_reference_id ||
+      session.metadata?.license_key ||
+      payment?.metadata?.license_key ||
+      '',
   );
 
   if (!licenseKey) {
     /*
      * A Payment Link purchase has no client_reference_id — nobody called
      * /create-checkout, so no key was reserved up front. That is the published
-     * site's main path (GitHub Pages can't run this server), so refusing here
+     * site's main path (static hosting can't run this server), so refusing here
      * would leave real paying customers with nothing.
      *
      * Mint a key now instead, keyed to the session id so that repeat calls,
@@ -522,8 +539,6 @@ async function syncFromSession(sessionId) {
   }
   if (!row.stripe_session_id) db.attachSession(licenseKey, sessionId);
 
-  const payment =
-    session.payment_intent && typeof session.payment_intent === 'object' ? session.payment_intent : null;
   const email = session.customer_details?.email || session.customer_email || row.email;
 
   if (!isSessionPaid(session)) {
