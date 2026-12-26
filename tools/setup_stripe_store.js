@@ -264,16 +264,12 @@ async function ensurePaymentLink(stripe, price, siteUrl) {
 /*
  * The async_payment events finish a purchase made with a delayed payment
  * method, which completes unpaid. charge.refunded revokes a one-time licence.
- * The subscription events only matter for licences bought on the old monthly
- * plan.
  */
 const WEBHOOK_EVENTS = [
   'checkout.session.completed',
   'checkout.session.async_payment_succeeded',
   'checkout.session.async_payment_failed',
   'charge.refunded',
-  'customer.subscription.updated',
-  'customer.subscription.deleted',
 ];
 
 async function ensureWebhook(stripe, webhookUrl) {

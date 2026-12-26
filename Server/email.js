@@ -239,7 +239,7 @@ const isConfigured = provider.name !== 'disabled';
  * time this runs, and no mail problem should turn that into a failure.
  */
 async function sendLicenseEmail({ to, licenseKey, status }) {
-  if (!to) return { ok: false, skipped: true, error: 'no email address on the subscription' };
+  if (!to) return { ok: false, skipped: true, error: 'no email address on the license' };
 
   const message = licenseEmail({ licenseKey, email: to, status });
 
