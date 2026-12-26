@@ -518,3 +518,93 @@ class TestOneSyncForEveryPath:
         assert out["updated"]["current_period_end"] == 2100000000, out
         assert out["updated"]["stripe_customer_id"] == "cus_1", out
         assert out["checked"]["isPro"] is True, out
+
+
+class TestResendCooldown:
+    """#286: /resend-license needs a per-address cooldown, not only a per-IP limit."""
+
+    def _run(self, script):
+        result = subprocess.run([NODE_EXE, "-e", script], cwd=str(SERVER_DIR),
+                                capture_output=True, text=True, timeout=60)
+        assert result.returncode == 0, result.stderr[:400]
+        return json.loads(result.stdout.strip().splitlines()[-1])
+
+    def test_one_send_per_address_per_window_across_case(self):
+        out = self._run(
+            "let t=0;const c=require('./cooldown').createCooldown({windowMs:600000,now:()=>t});"
+            "const r=[c.tryAcquire('a@x.com'),c.tryAcquire(' A@X.com '),c.tryAcquire('b@x.com')];"
+            "t=599999;r.push(c.tryAcquire('a@x.com'));"
+            "t=600000;r.push(c.tryAcquire('a@x.com'));"
+            "console.log(JSON.stringify(r));")
+        assert out == [True, False, True, False, True]
+
+    def test_a_zero_window_disables_it(self):
+        out = self._run(
+            "const c=require('./cooldown').createCooldown({windowMs:0});"
+            "console.log(JSON.stringify([c.tryAcquire('a@x.com'),c.tryAcquire('a@x.com')]));")
+        assert out == [True, True]
+
+
+class TestLostKeyFormTellsTheTruth:
+    """Runs the real lostKeyOutcome function from Website/checkout.js in Node."""
+
+    HARNESS = r"""
+    const fs = require('fs'), vm = require('vm');
+    const [src, cases] = process.argv.slice(1);
+    const sandbox = {
+      window: {
+        location: { hostname: 'basalt.example', search: '' },
+        FLOWSHIELD_CONFIG: { licenseServerUrl: 'https://licence.example.test' },
+      },
+      document: { getElementById: () => null, querySelector: () => null,
+                  querySelectorAll: () => [], addEventListener: () => {} },
+      URLSearchParams, URL, console, setTimeout, fetch: () => Promise.reject(new Error('x')),
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(src, 'utf8'), sandbox);
+    const out = JSON.parse(cases).map(([status, payload]) =>
+      sandbox.window.FlowShield.lostKeyOutcome(status, payload));
+    process.stdout.write(JSON.stringify(out));
+    """
+
+    ON_ITS_WAY = "If that address bought Basalt, the license key is on its way."
+
+    def _outcomes(self, cases):
+        result = subprocess.run(
+            [NODE_EXE, "-e", self.HARNESS, str(Path(WEBSITE_DIR) / "checkout.js"),
+             json.dumps(cases)],
+            capture_output=True, text=True, timeout=30)
+        assert result.returncode == 0, result.stderr[:400]
+        return json.loads(result.stdout)
+
+    def test_only_a_success_says_the_key_is_on_its_way(self):
+        ok, no_mail, limited, broken = self._outcomes([
+            [200, {"ok": True, "message": self.ON_ITS_WAY}],
+            [503, {"error": "email_not_configured",
+                   "message": "This server has no email provider configured."}],
+            [429, {"error": "rate_limited",
+                   "message": "Too many requests. Please wait a minute and try again."}],
+            [500, None],
+        ])
+        assert ok == {"sent": True, "message": self.ON_ITS_WAY}
+        for failed in (no_mail, limited, broken):
+            assert failed["sent"] is False
+            assert "on its way" not in failed["message"], failed["message"]
+
+    def test_no_mail_provider_and_too_many_requests_each_say_what_happened(self):
+        no_mail, limited = self._outcomes([[503, None], [429, None]])
+        assert no_mail["message"] != limited["message"]
+        assert "cannot send email right now" in no_mail["message"]
+        assert "no key was sent" in no_mail["message"]
+        assert "Too many requests" in limited["message"]
+        assert "no email was sent" in limited["message"]
+
+    def test_a_bad_address_is_still_asked_for_again(self):
+        (bad,) = self._outcomes([[400, {"error": "missing_email"}]])
+        assert bad == {"sent": False, "message": "Enter a valid email address."}
+
+    def test_the_failure_messages_keep_to_the_tone_rules(self):
+        messages = [o["message"] for o in self._outcomes([[503, None], [429, None], [500, None]])]
+        for message in messages:
+            assert "!" not in message
+            assert "licence" not in message.lower(), "customer text spells it license"

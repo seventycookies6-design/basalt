@@ -83,9 +83,22 @@ def test_invariants_catch_critical_regressions(tmp_path: Path):
         "DesktopApp/Services/AppBlockerService.cs",
         'public static readonly HashSet<string> CriticalProcesses = new(StringComparer.OrdinalIgnoreCase) { "explorer" };',
     )
+    write(
+        "DesktopApp/Models/AppPicker.cs",
+        'public static readonly IReadOnlySet<string> DeveloperTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "code", "python" };\n'
+        'public static readonly IReadOnlySet<string> Terminals = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "powershell" };',
+    )
     write("DesktopApp/app.manifest", "<requestedExecutionLevel level='requireAdministrator' />")
     write("DesktopApp/Models/HelpLinks.cs", 'public const string SupportEmail = "wrong@example.com";')
     write("DesktopApp/Models/AppAddresses.cs", 'public const string Website = "https://github.io/flowshield";')
+    write("DesktopApp/Models/Pricing.cs", 'public const string Price = "$14.99";')
+    write("AppleApps/Basalt/Pricing.swift", 'static let price = "$14.99"')
+    write("tools/setup_stripe_store.js", "const UNIT_AMOUNT = 1999;")
+    write("DesktopApp/Services/SettingsService.cs", "File.WriteAllText(SettingsPath, json);")
+    write(
+        "DesktopApp/Services/DataPrivacyService.cs",
+        "public static void Export(string path, AppSettings settings)\n    {\n        var x = settings.LicenseSeatToken;\n    }\n",
+    )
     write("DesktopApp/Styles/Icons.xaml", "<StreamGeometry />")
     write("DesktopApp/FlowShield.csproj", "<Project><PropertyGroup><TargetFramework>net10.0-windows</TargetFramework></PropertyGroup></Project>")
     write("automation/csharp/ModelProbe/ModelProbe.csproj", "<Project><PropertyGroup><TargetFramework>net8.0-windows</TargetFramework></PropertyGroup></Project>")
@@ -99,9 +112,15 @@ def test_invariants_catch_critical_regressions(tmp_path: Path):
     tracked = [p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*") if p.is_file()]
     problems = "\n".join(run_invariant_checks(tmp_path, tracked))
     assert "CriticalProcesses missing" in problems
+    assert "missing DeveloperTools: code, python" in problems
+    assert "missing Terminals: powershell" in problems
     assert "requireAdministrator" in problems
     assert "live Stripe secret key" in problems
     assert "stale $19.99 price" in problems
+    assert "mismatched product prices across surfaces" in problems
+    assert "must replace settings atomically via File.Replace" in problems
+    assert "must not write SettingsPath in place" in problems
+    assert "Export must not serialize LicenseSeatToken" in problems
     assert "stale github.io/flowshield URL" in problems
     assert "StreamGeometry/PathGeometry" in problems
     assert "THIRD-PARTY-NOTICES.txt" in problems

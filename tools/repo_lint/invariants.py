@@ -16,6 +16,9 @@ REQUIRED_CRITICAL_PROCESSES = (
     "explorer",
     "applicationframehost",
     "flowshield",
+    "code",
+    "python",
+    "powershell",
 )
 
 LIVE_STRIPE_KEY_RE = re.compile(r"\bsk_live_[A-Za-z0-9]{10,}")
@@ -44,6 +47,13 @@ def _read_text(path: Path) -> str | None:
         return None
 
 
+def _parse_cs_string_set(text: str, marker: str) -> set[str] | None:
+    match = re.search(rf"{re.escape(marker)}\s*=\s*new[^(]*\([^)]*\)\s*\{{([^}}]*)\}}", text, re.DOTALL)
+    if not match:
+        return None
+    return {m.group(1).lower() for m in re.finditer(r'"([^"]+)"', match.group(1))}
+
+
 def _check_timid_blocker(root: Path) -> list[str]:
     problems: list[str] = []
     blocker_path = root / "DesktopApp" / "Services" / "AppBlockerService.cs"
@@ -51,21 +61,28 @@ def _check_timid_blocker(root: Path) -> list[str]:
     if blocker_text is None:
         return ["DesktopApp/Services/AppBlockerService.cs: missing"]
 
-    match = re.search(
-        r"CriticalProcesses\s*=\s*new\([^)]*\)\s*\{([^}]*)\}",
-        blocker_text,
-        re.DOTALL,
-    )
-    if not match:
+    critical = _parse_cs_string_set(blocker_text, "CriticalProcesses")
+    if critical is None:
         problems.append("DesktopApp/Services/AppBlockerService.cs: CriticalProcesses set missing")
     else:
-        entries = {m.group(1).lower() for m in re.finditer(r'"([^"]+)"', match.group(1))}
-        missing = sorted(set(REQUIRED_CRITICAL_PROCESSES) - entries)
+        missing = sorted(set(REQUIRED_CRITICAL_PROCESSES) - critical)
         if missing:
             problems.append(
                 "DesktopApp/Services/AppBlockerService.cs: CriticalProcesses missing "
                 + ", ".join(missing)
             )
+        picker_text = _read_text(root / "DesktopApp" / "Models" / "AppPicker.cs")
+        if picker_text is not None:
+            for set_name in ("DeveloperTools", "Terminals"):
+                entries = _parse_cs_string_set(picker_text, set_name)
+                if not entries:
+                    problems.append(f"DesktopApp/Models/AppPicker.cs: {set_name} set missing")
+                elif not entries <= critical:
+                    uncovered = sorted(entries - critical)
+                    problems.append(
+                        f"DesktopApp/Services/AppBlockerService.cs: CriticalProcesses missing {set_name}: "
+                        + ", ".join(uncovered)
+                    )
 
     desktop_dir = root / "DesktopApp"
     if desktop_dir.is_dir():
@@ -120,6 +137,59 @@ def _check_secrets_and_claims(root: Path, tracked: list[str]) -> list[str]:
         elif needle not in text:
             problems.append(f"{rel}: expected {needle!r}")
 
+    # Cross-surface price consistency: Windows == Mac == Stripe setup script.
+    prices: dict[str, str] = {}
+    win_pricing = _read_text(root / "DesktopApp" / "Models" / "Pricing.cs")
+    if win_pricing is not None:
+        m = re.search(r'const string Price = "(\$[\d.]+)";', win_pricing)
+        if m:
+            prices["DesktopApp/Models/Pricing.cs"] = m.group(1)
+        else:
+            problems.append("DesktopApp/Models/Pricing.cs: Price constant missing")
+    mac_pricing = _read_text(root / "AppleApps" / "Basalt" / "Pricing.swift")
+    if mac_pricing is not None:
+        m = re.search(r'static let price = "(\$[\d.]+)"', mac_pricing)
+        if m:
+            prices["AppleApps/Basalt/Pricing.swift"] = m.group(1)
+        else:
+            problems.append("AppleApps/Basalt/Pricing.swift: price constant missing")
+    stripe_script = _read_text(root / "tools" / "setup_stripe_store.js")
+    if stripe_script is not None:
+        m = re.search(r"const UNIT_AMOUNT = (\d+);", stripe_script)
+        if m:
+            prices["tools/setup_stripe_store.js"] = f"${int(m.group(1)) / 100:.2f}"
+        else:
+            problems.append("tools/setup_stripe_store.js: UNIT_AMOUNT constant missing")
+    if len(set(prices.values())) > 1:
+        detail = ", ".join(f"{k}={v}" for k, v in sorted(prices.items()))
+        problems.append(f"mismatched product prices across surfaces: {detail}")
+
+    return problems
+
+
+def _check_settings_and_privacy(root: Path) -> list[str]:
+    problems: list[str] = []
+    settings_svc = _read_text(root / "DesktopApp" / "Services" / "SettingsService.cs")
+    if settings_svc is not None:
+        if "File.Replace(" not in settings_svc:
+            problems.append("DesktopApp/Services/SettingsService.cs: must replace settings atomically via File.Replace")
+        if "File.WriteAllText(SettingsPath" in settings_svc:
+            problems.append("DesktopApp/Services/SettingsService.cs: must not write SettingsPath in place")
+
+    privacy_svc = _read_text(root / "DesktopApp" / "Services" / "DataPrivacyService.cs")
+    if privacy_svc is not None:
+        export_match = re.search(
+            r"public static void Export\([^)]*\)\s*\{(.*?)\n    \}",
+            privacy_svc,
+            re.DOTALL,
+        )
+        if not export_match:
+            problems.append("DesktopApp/Services/DataPrivacyService.cs: Export method missing")
+        else:
+            code_only = re.sub(r"//.*", "", export_match.group(1))
+            for forbidden in ("LicenseKey", "LicenseSeatToken", "LicenseDeviceId"):
+                if forbidden in code_only:
+                    problems.append(f"DesktopApp/Services/DataPrivacyService.cs: Export must not serialize {forbidden}")
     return problems
 
 
@@ -171,6 +241,7 @@ def run_invariant_checks(root: Path, tracked: list[str]) -> list[str]:
     return [
         *_check_timid_blocker(root),
         *_check_secrets_and_claims(root, tracked),
+        *_check_settings_and_privacy(root),
         *_check_icons_and_notices(root),
         *_check_dotnet_targets(root),
     ]

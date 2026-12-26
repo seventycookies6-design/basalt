@@ -161,3 +161,39 @@ class TestTheSuiteLeavesTheOwnersTrialAlone:
 
 # ============ a bad read reset the whole app in silence (overhaul item 4)
 
+
+
+class TestSettingsReadRacesTheAtomicWrite:
+    """Reader retries past transient File.Replace locks and times out cleanly."""
+
+    def test_a_locked_file_is_retried_then_raises(self, tmp_path, monkeypatch):
+        from core import state_verifier
+
+        target = tmp_path / "settings.json"
+        target.write_text("{}", encoding="utf-8")
+
+        calls = {"n": 0}
+        real = Path.read_text
+
+        def flaky(self, *args, **kwargs):
+            if self == target:
+                calls["n"] += 1
+                if calls["n"] < 3:
+                    raise PermissionError(13, "Permission denied")
+            return real(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", flaky)
+        assert state_verifier._read_past_a_replace(target) == "{}"
+        assert calls["n"] == 3, "the read should have been retried, not passed through"
+
+    def test_it_gives_up_rather_than_hanging(self, tmp_path, monkeypatch):
+        target = tmp_path / "settings.json"
+        target.write_text("{}", encoding="utf-8")
+
+        from core import state_verifier
+
+        monkeypatch.setattr(
+            Path, "read_text",
+            lambda self, *a, **k: (_ for _ in ()).throw(PermissionError(13, "denied")))
+        with pytest.raises(PermissionError):
+            state_verifier._read_past_a_replace(target, timeout=0.2)
