@@ -253,14 +253,23 @@ class TestDepthTokens430:
                     for pair in self.PAIRS if self.ratio(theme, *pair) < 4.5]
         assert not failures, f"{theme_name}: " + "; ".join(failures)
 
+    @staticmethod
+    def _theme_styles() -> str:
+        styles_dir = Path(DESKTOP_DIR) / "Styles"
+        paths = [styles_dir / "Theme.xaml", *sorted(styles_dir.glob("Controls.*.xaml"))]
+        assert len(paths) > 1, "expected split Controls.*.xaml dictionaries"
+        return "\n".join(p.read_text(encoding="utf-8-sig") for p in paths)
+
     def test_faint_text_stays_off_the_flyout(self):
         """text-faint on E3 measures 4.41:1 in dark, under AA, so §2 marks it
         not for text, and nothing drawn on an E3 flyout uses InkFaint."""
         assert self.ratio(self.data()["themes"]["dark"], "text-faint", "elev-3") < 4.5, \
             "if this pair now passes, add it to PAIRS and drop this test"
-        theme = (Path(DESKTOP_DIR) / "Styles" / "Theme.xaml").read_text(encoding="utf-8-sig")
+        theme = self._theme_styles()
         for key in ("Flyout", "Dropdown", "DropdownItem", "DropdownToggle"):
-            style = theme.split(f'<Style x:Key="{key}" ', 1)[1].split("</Style>", 1)[0]
+            marker = f'<Style x:Key="{key}" '
+            assert marker in theme, f"style {key} missing from Theme/Controls dictionaries"
+            style = theme.split(marker, 1)[1].split("</Style>", 1)[0]
             assert "InkFaint" not in style, f"{key} draws faint text on E3"
         pickers = (Path(DESKTOP_DIR) / "Styles" / "Pickers.xaml").read_text(encoding="utf-8-sig")
         calendar = pickers.split('<Style x:Key="PickerCalendar" ', 1)[1].split("</Style>", 1)[0]
@@ -268,30 +277,30 @@ class TestDepthTokens430:
 
     def test_the_brushes_and_shadows_are_generated_for_both_themes(self):
         """Gradients, elevations and shadows swap with the theme, so they live
-        in the Tokens dictionaries, never in Theme.xaml."""
+        in the Tokens dictionaries, never in Theme.xaml or Controls.*.xaml."""
         brushes = self.data()["app_brushes"]
-        theme = (Path(DESKTOP_DIR) / "Styles" / "Theme.xaml").read_text(encoding="utf-8-sig")
+        theme = self._theme_styles()
         for name in ("Tokens.xaml", "Tokens.Light.xaml"):
             tokens = (Path(DESKTOP_DIR) / "Styles" / name).read_text(encoding="utf-8")
             for key in brushes:
                 assert f'x:Key="{key}"' in tokens, f"{name} lacks {key}"
-                assert f'x:Key="{key}"' not in theme, f"{key} is defined in Theme.xaml"
+                assert f'x:Key="{key}"' not in theme, f"{key} is defined in Theme/Controls XAML"
             # Shadows fall straight down and are never coloured (Part A, Depth).
             for effect in re.findall(r"<DropShadowEffect [^>]+/>", tokens):
                 assert 'Direction="270"' in effect and "{StaticResource ShadowColor}" in effect, effect
-        assert "<DropShadowEffect" not in theme, "a shadow in Theme.xaml would not follow the theme"
+        assert "<DropShadowEffect" not in theme, "a shadow in Theme/Controls XAML would not follow the theme"
 
     def test_gradients_appear_only_where_part_a_allows(self):
         """Part A: gradients only on the ring's arc, the Primary button, a toggle
         that is on, and the sprint glow. Among the shared styles, that is
         BtnPrimary and the two switches."""
-        theme = (Path(DESKTOP_DIR) / "Styles" / "Theme.xaml").read_text(encoding="utf-8-sig")
+        theme = self._theme_styles()
         users = set()
         for block in re.split(r'(?=<Style x:Key=")', theme)[1:]:
             key = re.match(r'<Style x:Key="(\w+)"', block).group(1)
             if re.search(r"\{DynamicResource \w+Gradient\}", block):
                 users.add(key)
-        assert users <= {"BtnPrimary", "Switch", "SwitchStated"}, users
+        assert users == {"BtnPrimary", "Switch", "SwitchStated"}, users
         assert "LinearGradientBrush" not in theme and "RadialGradientBrush" not in theme
 
     def test_the_mac_app_does_not_get_the_windows_depth_tokens(self):

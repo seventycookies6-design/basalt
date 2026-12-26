@@ -62,8 +62,16 @@ class TestEveryProcessOfAnAppIsBlocked:
         return (Path(DESKTOP_DIR).joinpath(*parts)).read_text(encoding="utf-8")
 
     def test_older_settings_files_still_load(self):
-        model = self.read("Models", "AppSettings.cs")
-        assert "public List<string> ExtraProcessNames { get; set; } = new();" in model
+        from core.model_probe import probe
+
+        loaded = probe({
+            "cmd": "update-settings",
+            "settings": {
+                "BlockedApps": [{"ProcessName": "steam", "DisplayName": "Steam"}],
+            },
+        })
+        assert loaded["BlockedApps"][0]["ProcessName"] == "steam"
+        assert loaded["BlockedApps"][0]["ExtraProcessNames"] == []
 
     @pytest.mark.ui
     @pytest.mark.skipif(not STEAM_INSTALLED, reason="the picker lists Steam only where it is installed")
