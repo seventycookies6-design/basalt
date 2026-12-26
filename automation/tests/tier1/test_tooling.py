@@ -1,4 +1,3 @@
-# Split by tools/split_tests.py; edit this area directly after merge.
 """Tier 1: tooling."""
 
 from __future__ import annotations

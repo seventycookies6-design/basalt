@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tools.fix_mojibake import _RUN, _decode_run  # noqa: E402
+from tools.repo_lint.invariants import run_invariant_checks  # noqa: E402
 
 # VM bench results land in reports/vm/ on purpose (see VM_TESTING.md), so every report there is allowed, including future ones.
 _ALLOWED_FORBIDDEN_PREFIXES = ("reports/vm/",)
@@ -124,6 +125,7 @@ def run_repo_checks(root: Path = ROOT) -> list[str]:
     forbidden, _allowed = find_forbidden_paths(tracked)
     for path in forbidden:
         problems.append(f"{path}: forbidden tracked path")
+    problems.extend(run_invariant_checks(root, tracked))
     return problems
 
 
