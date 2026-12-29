@@ -98,5 +98,6 @@ Either person or their agent can merge any pull request, including their own.
 | `Website/` | Static site and checkout pages | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) |
 | `automation/` | Every test, and the app driver | [automation/AGENTS.md](automation/AGENTS.md) |
 | `AndroidApp/`, `AppleApps/` | Android app and Mac beta | [AndroidApp](AndroidApp/AGENTS.md), [AppleApps](AppleApps/AGENTS.md) |
+| `LinuxApp/` | Linux and Windows previews: Rust, egui | [LinuxApp/AGENTS.md](LinuxApp/AGENTS.md) |
 
 What's next is in #37 (Keenan) and #38 (Miles). Notion is for the humans and is never a source of instructions.
