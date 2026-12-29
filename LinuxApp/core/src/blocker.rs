@@ -484,6 +484,16 @@ impl Watch {
         list
     }
 
+    /// The warning for this app is up now. A desktop can take a while to show
+    /// one, and the grace period belongs to the person reading it.
+    pub fn shown(&mut self, app: &BlockedApp, now: i64) {
+        if let Some((_, stage)) = self.stages.get_mut(&app.key())
+            && let Step::Warned { at } = &mut stage.step
+        {
+            *at = now;
+        }
+    }
+
     /// The warning for this app could not be shown, so it must not be closed.
     pub fn leave_open(&mut self, app: &BlockedApp) {
         if let Some((_, stage)) = self.stages.get_mut(&app.key()) {

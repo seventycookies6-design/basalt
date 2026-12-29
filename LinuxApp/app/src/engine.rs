@@ -1388,6 +1388,7 @@ impl Shared {
                     let seen = notifier.show(&key, &format!("{name} is closing"), &line, true);
                     let mut e = self.lock();
                     if seen {
+                        e.watch.shown(&app, mono_ms() / 1000);
                         e.toast(line);
                     } else {
                         e.watch.leave_open(&app);
@@ -1445,10 +1446,12 @@ mod tests {
     struct Fake {
         broken: bool,
         paused: bool,
+        slow: StdDuration,
         shown: Vec<String>,
     }
     impl Notifier for Fake {
         fn show(&mut self, _: &str, _: &str, body: &str, _: bool) -> bool {
+            std::thread::sleep(self.slow);
             self.shown.push(body.to_owned());
             !self.broken
         }
@@ -1574,6 +1577,17 @@ mod tests {
         let mut n = Fake::default();
         e.step(&mut n, &open());
         assert!(n.shown.is_empty());
+    }
+
+    #[test]
+    fn the_countdown_starts_when_a_slow_warning_is_up() {
+        let e = running("slow", 10, Shield::Firm);
+        let mut n = Fake {
+            slow: StdDuration::from_millis(3100),
+            ..Default::default()
+        };
+        e.step(&mut n, &open());
+        assert!(e.lock().live().unwrap().warnings[0].1 >= GRACE_SECONDS - 1);
     }
 
     #[test]
