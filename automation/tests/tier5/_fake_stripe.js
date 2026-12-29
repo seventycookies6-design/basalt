@@ -14,7 +14,7 @@ const Module = require('module');
 const serverDir = process.cwd();
 const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
-const world = { sessions: {}, payments: {}, subscriptions: {}, customers: {}, idempotent: {} };
+const world = { sessions: {}, payments: {}, customers: {}, idempotent: {} };
 
 /** `world.down = true` is a Stripe outage; `'search'` breaks only its search. */
 function answer(kind) {
@@ -59,9 +59,6 @@ class FakeStripe {
           if (expand.length && session.customer) {
             session.customer = clone(find('customers', session.customer));
           }
-          if (expand.length && session.subscription) {
-            session.subscription = clone(find('subscriptions', session.subscription));
-          }
           return session;
         },
         update: async (id, params) => patch('sessions', id, params),
@@ -72,12 +69,6 @@ class FakeStripe {
       list: async ({ customer }) => list('payments', (p) => p.customer === customer),
       retrieve: async (id) => clone(find('payments', id)),
       update: async (id, params) => patch('payments', id, params),
-    };
-    this.subscriptions = {
-      search: async ({ query }) => byMetadata('subscriptions', query),
-      list: async ({ customer }) => list('subscriptions', (s) => s.customer === customer),
-      retrieve: async (id) => clone(find('subscriptions', id)),
-      update: async (id, params) => patch('subscriptions', id, params),
     };
     this.customers = {
       search: async ({ query }) => byMetadata('customers', query),

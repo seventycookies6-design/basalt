@@ -21,7 +21,7 @@ public record LicenseResult(
     ///
     /// The distinction matters: an answer from the server is authoritative and
     /// may revoke Pro, whereas an unreachable server says nothing about the
-    /// subscription and must never cost a paying user their features.
+    /// license and must never cost a paying user their features.
     /// </summary>
     public static LicenseResult Failure(string message) =>
         new(false, false, "error", message, Definitive: false);
@@ -286,13 +286,10 @@ public class LicenseService
                 "license_pending" => "That purchase hasn't been paid yet.",
                 _ when reason.StartsWith("license_") =>
                     $"That license is {reason["license_".Length..]}.",
-                // Licences from the old monthly plan still report this way.
-                _ when reason.StartsWith("subscription_") =>
-                    $"That license is {reason["subscription_".Length..]}.",
                 _ => "That license could not be validated.",
             };
 
-            // The subscription is fine; this machine simply has no seat. Say so,
+            // The license is valid; this machine simply has no seat. Say so,
             // rather than letting it read as a payment failure.
             if (reason == "device_limit_reached")
             {
@@ -359,10 +356,8 @@ public class LicenseService
             var result = await ValidateAsync(settings.LicenseKey, settings.LicenseEmail, settings);
 
             // Trust any definitive answer rather than matching against a list
-            // of "bad" statuses. That list was missing incomplete_expired and
-            // paused, so those subscriptions kept Pro forever; Stripe can add
-            // new statuses at any time, and an allow-list of one ("isPro")
-            // cannot fall behind in the same way.
+            // of "bad" statuses, so an allow-list of one ("isPro") can never
+            // fall behind new server statuses.
             if (result.Definitive && !result.IsPro && settings.IsPro)
             {
                 Log.Warn($"background refresh downgraded license: {result.Status}");

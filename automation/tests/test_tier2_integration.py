@@ -173,9 +173,8 @@ class TestWebhook:
         const payload = JSON.stringify({{
           id: {json.dumps(event_id)},
           object: 'event',
-          type: 'customer.subscription.updated',
-          data: {{ object: {{ id: 'sub_synthetic_test', status: 'active',
-                              metadata: {{}}, items: {{ data: [] }} }} }}
+          type: 'checkout.session.async_payment_failed',
+          data: {{ object: {{ id: 'cs_synthetic_test' }} }}
         }});
         const header = Stripe.webhooks.generateTestHeaderString({{ payload, secret }});
         console.log(JSON.stringify({{ payload, header }}));
@@ -203,9 +202,8 @@ class TestWebhook:
         const secret = {json.dumps(keys['webhook_secret'])};
         const payload = JSON.stringify({{
           id: {json.dumps(event_id)}, object: 'event',
-          type: 'customer.subscription.updated',
-          data: {{ object: {{ id: 'sub_replay_test', status: 'active',
-                              metadata: {{}}, items: {{ data: [] }} }} }}
+          type: 'checkout.session.async_payment_failed',
+          data: {{ object: {{ id: 'cs_replay_test' }} }}
         }});
         const header = Stripe.webhooks.generateTestHeaderString({{ payload, secret }});
         console.log(JSON.stringify({{ payload, header }}));
@@ -311,10 +309,8 @@ class TestFailedWebhookIsRetried:
     @staticmethod
     def _harmless_event(event_id: str) -> dict:
         return {
-            "id": event_id, "object": "event", "type": "customer.subscription.updated",
-            "data": {"object": {"id": f"sub_retry_probe_{uuid.uuid4().hex[:12]}",
-                                "status": "active", "metadata": {},
-                                "items": {"data": []}}},
+            "id": event_id, "object": "event", "type": "checkout.session.async_payment_failed",
+            "data": {"object": {"id": f"cs_retry_probe_{uuid.uuid4().hex[:12]}"}},
         }
 
     def test_a_failed_event_is_handled_again_when_it_is_sent_again(
@@ -395,16 +391,6 @@ class TestGetLicense:
                                 timeout=20)
         assert response.status_code in (404, 502), response.text[:200]
         assert response.status_code != 500
-
-
-# ========================================================= billing portal
-
-class TestPortal:
-    def test_portal_for_an_unknown_license_is_a_404(self, server, needs_stripe):
-        response = requests.post(f"{server}/create-portal-session",
-                                 json={"licenseKey": new_key()}, timeout=20)
-        assert response.status_code == 404
-        assert response.json()["error"] == "no_customer"
 
 
 # ============================ devices (Roadmap 5.7 — manage your devices)

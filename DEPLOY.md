@@ -160,9 +160,8 @@ ping every 10 minutes.
 **The disk is ephemeral.** `licenses.db` is wiped on every deploy. That is
 survivable by design — the server treats the database as a cache of Stripe and
 rebuilds any row it is missing, by licence key stamped into the payment's
-metadata (subscription metadata for old monthly licences; customer metadata for
-a purchase discounted to zero, which has no payment) or by the customer's
-email. `tier5` has tests that wipe a real row and assert the customer keeps
+metadata (or customer metadata for a purchase discounted to zero, which has no
+payment) or by the customer's email. `tier5` has tests that wipe a real row and assert the customer keeps
 their licence. A paid plan with a persistent disk removes the
 recovery round-trip; uncomment the `disk:` block in `render.yaml`.
 

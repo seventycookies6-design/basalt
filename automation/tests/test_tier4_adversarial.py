@@ -496,14 +496,6 @@ class TestEmailAloneGrantsNothing:
         subprocess.run([NODE_EXE, str(Path(SERVER_DIR).parent / "tools" / "db_admin.js"), "forget", key],
                        cwd=str(Path(SERVER_DIR).parent), capture_output=True, text=True, timeout=30)
 
-    def test_the_billing_portal_needs_the_licence_key(self, server, seeded):
-        response = requests.post(f"{server}/create-portal-session",
-                                 json={"email": self.EMAIL}, timeout=20)
-        assert response.status_code == 400, response.text[:300]
-        body = response.json()
-        assert body["error"] == "missing_license_key"
-        assert "url" not in body
-
     def test_devices_need_the_licence_key(self, server, seeded):
         for action in ("list", "release-all"):
             response = requests.post(f"{server}/devices",

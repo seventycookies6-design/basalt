@@ -70,7 +70,7 @@ switch (command) {
       JSON.stringify(
         raw
           .prepare(
-            "SELECT license_key, email, stripe_subscription_id FROM licenses " +
+            "SELECT license_key, email FROM licenses " +
               "WHERE status = 'active' AND email IS NOT NULL " +
               'ORDER BY updated_at DESC LIMIT 1',
           )
