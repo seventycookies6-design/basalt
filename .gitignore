@@ -42,3 +42,6 @@ AppleApps/**/DerivedData/
 AppleApps/**/xcuserdata/
 AppleApps/**/.swiftpm/
 AppleApps/Generated/
+
+# Rust build output (Linux app)
+LinuxApp/target/
