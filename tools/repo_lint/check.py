@@ -43,7 +43,7 @@ _PR_ISSUE_REFERENCE = re.compile(
 def check_mojibake_text(path: str, text: str) -> list[str]:
     """Return one path:line diagnostic for every repairable damaged run."""
     normalized = path.replace("\\", "/")
-    if normalized.startswith("design/mockups/") or normalized.startswith("docs/history/"):
+    if normalized.startswith("design/mockups/"):
         return []
     problems: list[str] = []
     for match in _RUN.finditer(text):
@@ -105,7 +105,7 @@ def run_repo_checks(root: Path = ROOT) -> list[str]:
     problems: list[str] = []
     for path in tracked:
         normalized = path.replace("\\", "/")
-        if normalized.startswith(("design/mockups/", "docs/history/")):
+        if normalized.startswith("design/mockups/"):
             continue
         if Path(path).suffix.lower() in _BINARY_EXTENSIONS:
             continue
@@ -131,7 +131,7 @@ def run_repo_checks(root: Path = ROOT) -> list[str]:
 
 def pr_body_problem(body: str, head_ref: str) -> str | None:
     """Return a diagnostic when a pull request body does not link an issue."""
-    if head_ref.startswith("docs-steward/") or _PR_ISSUE_REFERENCE.search(body):
+    if _PR_ISSUE_REFERENCE.search(body):
         return None
     return "pull request body must include Closes/Fixes/Resolves #<n> or Part of #<n>"
 

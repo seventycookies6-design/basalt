@@ -130,7 +130,7 @@ pub fn ask_to_close(processes: &[Process]) {
     }
 }
 
-/// Nothing is ever forced here: see CLAUDE.md. The rules never ask for it.
+/// Nothing is ever forced here: see AGENTS.md. The rules never ask for it.
 pub fn end(_: &[Process]) {}
 
 /// Never SIGKILL. The pidfd and the start

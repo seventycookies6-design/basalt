@@ -40,9 +40,8 @@ One bad afternoon shouldn't erase a month. Every sprint ends with a one-line
 | `Server/` | Express + SQLite license server, real Stripe one-time payments. |
 | `Website/` | Static marketing site and post-checkout license page. |
 | `automation/` | pywinauto + Playwright + pytest suite that drives all of it. |
-| `tools/` | Small maintenance scripts, and `doc_steward/`, which keeps the docs consistent with the code. |
-| [`PLANNING.md`](PLANNING.md) | Where progress is recorded (checklist + #37/#38) and what stopped being a tracker. |
-| [`docs/history/ORG_PLANNING_GRADE_2026-09-21.md`](docs/history/ORG_PLANNING_GRADE_2026-09-21.md) | Latest dated grade of repo organization and planning (21 Sep 2026). Earlier: [`docs/history/ORG_PLANNING_GRADE.md`](docs/history/ORG_PLANNING_GRADE.md). |
+| `tools/` | Small maintenance scripts (tokens, icons, release build, site publish, Stripe setup). |
+| [`PLANNING.md`](PLANNING.md) | Where work is tracked (GitHub issues) and release/beta notes. |
 
 ## Prerequisites
 
@@ -50,7 +49,7 @@ One bad afternoon shouldn't erase a month. Every sprint ends with a one-line
 
 Android needs JDK 21, Android SDK platform 36 and build-tools 36. Point
 `ANDROID_HOME` at the SDK or create an untracked `AndroidApp/local.properties`
-with `sdk.dir=<SDK path>`. See [Android folder rules](AndroidApp/CLAUDE.md).
+with `sdk.dir=<SDK path>`. See [Android folder rules](AndroidApp/AGENTS.md).
 
 ```bash
 cd AndroidApp
@@ -62,7 +61,7 @@ On Windows use `gradlew.bat` with `JAVA_HOME` set to JDK 21. Install
 
 The Mac app needs a Mac with Xcode 26 or later and XcodeGen (`brew install xcodegen`).
 From Windows, `tools/mac_remote.sh` builds and tests it over SSH on the team Mac.
-See [Mac folder rules](AppleApps/CLAUDE.md).
+See [Mac folder rules](AppleApps/AGENTS.md).
 
 ```bash
 python -m pip install -r automation/requirements.txt
@@ -116,16 +115,8 @@ The site picks automatically, because the published build has no backend:
 | **Payment Link** | No license server configured — i.e. the public site | The button links to a Stripe-hosted checkout page. Real payments, zero backend. |
 | **License server** | `config.licenseServerUrl` is set, or `?server=http://host:port` | `POST /create-checkout` reserves a licence key first, so the success page can hand it straight over. |
 
-GitHub Pages is static hosting, so the published site uses the Payment Link —
-a visitor's browser plainly cannot reach *your* `localhost:3000`. Automatic
-licence-key issuance needs the Node server hosted somewhere public; deploy it
-and set `licenseServerUrl` in `Website/config.js` to switch the live site over.
-
-## The deployed licence server
-
-GitHub Pages is static, so the site alone cannot issue licence keys. The server
-runs on Render (`Dockerfile` + `render.yaml`); **`DEPLOY.md`** covers redeploys
-and the trade-offs of the free plan.
+The deployed server runs on Render (`Dockerfile` + `render.yaml`); **`DEPLOY.md`**
+covers redeploys and the trade-offs of the free plan.
 
 The database is treated as a **cache of Stripe, not the record**. Free hosting
 tiers have ephemeral disks, so `licenses.db` is wiped on every redeploy; rather
@@ -165,23 +156,6 @@ to publish if any Stripe secret has crept into `Website/` or if
 A GitHub Actions workflow could publish the site instead; that hasn't been set
 up, so publishing stays a deliberate, one-person step.
 
-## Keeping the docs consistent
-
-`tools/doc_steward/steward.py` checks the Markdown docs against the code and
-against each other with a free model (OpenRouter, falling back to NVIDIA), and
-proposes fixes as a pull request labelled `docs-steward`. It may only edit the
-docs listed as `editable` in `tools/doc_steward/config.json`; everything else is
-report-only. It runs only when someone starts it
-(Actions → Doc steward → Run workflow); the notes at the top of
-`.github/workflows/doc-steward.yml` say how to review what it opens.
-
-```bash
-python tools/doc_steward/steward.py --full --dry-run
-```
-
-Needs `OPENROUTER_API_KEY` and/or `NVIDIA_API_KEY` in the environment; writes
-its summary to `logs/doc-steward/`.
-
 ## Testing
 
 ```bash
@@ -208,8 +182,7 @@ python -m pytest automation/tests -v
 | 6 | `test_tier6_email.py` | Licence-key delivery, once-only sending, and the resend endpoint — run against a capture provider so a test can never email a customer. |
 | 7 | `test_tier7_devices.py` | The three-device cap: that it holds, and equally that it can't trap a paying customer. |
 
-Handy extras: `python automation/smoke_ui.py` captures all four tabs in one pass;
-`python automation/make_report.py` regenerates `docs/history/FINAL_REPORT.md`.
+Handy extras: `python automation/smoke_ui.py` captures all four tabs in one pass.
 
 Markers: `-m "not stripe"` skips anything needing credentials, `-m "not ui"`
 skips the slow desktop-driving tests.

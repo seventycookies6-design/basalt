@@ -32,7 +32,6 @@ def test_genuine_accents_and_unrepairable_suspicious_text_are_clean():
 
 def test_mojibake_scan_skips_frozen_paths():
     assert check_mojibake_text("design/mockups/sample.txt", "\u00e2\u20ac\u201d") == []
-    assert check_mojibake_text("docs/history/sample.txt", "\u00e2\u20ac\u201d") == []
 
 
 def test_forbidden_paths_and_explicit_allowlist():
@@ -60,13 +59,12 @@ def test_a_quoted_mojibake_example_is_allowed_only_on_its_own_line():
     assert len(problems) == 1 and "Server/email.js:2" in problems[0]
 
 
-def test_pr_body_requires_numbered_issue_and_exempts_steward():
+def test_pr_body_requires_numbered_issue():
     assert pr_body_problem("Closes #383", "feature/checker") is None
     assert pr_body_problem("Part of #12", "feature/checker") is None
     assert pr_body_problem("closes #9", "feature/checker") is None
     assert pr_body_problem("Closes #", "feature/checker") is not None
     assert pr_body_problem("plain body", "feature/checker") is not None
-    assert pr_body_problem("plain body", "docs-steward/run-123") is None
 
 
 def test_real_repository_has_no_lint_problems():
