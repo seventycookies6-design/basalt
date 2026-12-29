@@ -22,22 +22,8 @@ public partial class MainWindow : Window
     /// <summary>Quit was asked for during a Firm or Sealed sprint; quit once that sprint ends (F2).</summary>
     private bool _quitWhenSprintEnds;
 
-    // ------------------------------------------------------ global hotkey (F4)
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
-
-    private const int WM_HOTKEY = 0x0312;
-    private const int GlobalHotkeyId = 0x4653; // arbitrary, app-local id ("FS")
-    private const uint MOD_ALT = 0x0001;
-    private const uint MOD_CONTROL = 0x0002;
-    private const uint MOD_NOREPEAT = 0x4000;
-    private const uint VK_F = 0x46;
-    private bool _hotkeyRegistered;
-    private HwndSource? _hotkeySource;
+    private readonly GlobalHotkeyHost _hotkey;
+    private readonly OverlayWindowCoordinator _overlays;
 
     /// <summary>The window's Mica base and its fallback (Services/WindowBackdrop.cs).</summary>
     private WindowBackdrop? _backdrop;
@@ -45,6 +31,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        _hotkey = new GlobalHotkeyHost(this, QuickStart);
+        _overlays = new OverlayWindowCoordinator(this, () => Vm, BringToFront);
         DataContextChanged += OnDataContextChanged;
         ThemeService.Changed += OnThemeChanged;
         Closed += (_, _) => ThemeService.Changed -= OnThemeChanged;
@@ -244,36 +232,6 @@ public partial class MainWindow : Window
         SetUpGlobalHotkey();
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeRect
-    {
-        public int Left, Top, Right, Bottom;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MonitorInfo
-    {
-        public int cbSize;
-        public NativeRect rcMonitor;
-        public NativeRect rcWork;
-        public uint dwFlags;
-    }
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
-
-    [DllImport("user32.dll")]
-    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MonitorInfo lpmi);
-
-    private const uint MONITOR_DEFAULTTONEAREST = 2;
-
-    private delegate bool MonitorEnumProc(IntPtr monitor, IntPtr hdc, ref NativeRect rect, IntPtr data);
-
-    [DllImport("user32.dll")]
-    private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc callback, IntPtr data);
-
-    // ------------------------------------------- remembered placement (item 28)
-
     /// <summary>Set by <see cref="RestorePlacement"/>: the saved window was maximised.</summary>
     private bool _openMaximized;
 
@@ -286,184 +244,27 @@ public partial class MainWindow : Window
         if (WindowState != WindowState.Minimized) _stateBeforeMinimize = WindowState;
     }
 
-    /// <summary>Every monitor's work area, in the window's device-independent pixels.</summary>
-    private List<Models.ScreenRect> WorkAreas()
-    {
-        var areas = new List<Models.ScreenRect>();
-        var fromDevice = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice;
-        if (fromDevice is not { } transform) return areas;
-
-        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr monitor, IntPtr _, ref NativeRect _, IntPtr _) =>
-        {
-            var info = new MonitorInfo { cbSize = Marshal.SizeOf<MonitorInfo>() };
-            if (GetMonitorInfo(monitor, ref info))
-            {
-                var topLeft = transform.Transform(new System.Windows.Point(info.rcWork.Left, info.rcWork.Top));
-                var bottomRight = transform.Transform(new System.Windows.Point(info.rcWork.Right, info.rcWork.Bottom));
-                areas.Add(new Models.ScreenRect(topLeft.X, topLeft.Y,
-                                                bottomRight.X - topLeft.X, bottomRight.Y - topLeft.Y));
-            }
-            return true;
-        }, IntPtr.Zero);
-        return areas;
-    }
-
-    /// <summary>
-    /// Puts the window back at its saved size and position, checked against
-    /// today's monitors by <see cref="Models.WindowPlacement"/> so it never
-    /// opens off screen. With nothing usable saved, the XAML's size and
-    /// CenterScreen stand. Any failure leaves that default too.
-    /// </summary>
     private void RestorePlacement()
     {
-        try
-        {
-            if (Vm?.Settings is not { } settings) return;
-            var saved = Models.WindowPlacement.FromSaved(
-                settings.WindowLeft, settings.WindowTop, settings.WindowWidth, settings.WindowHeight);
-            if (Models.WindowPlacement.Restore(saved, WorkAreas(), MinWidth, MinHeight) is not { } place) return;
-
-            Left = place.Left;
-            Top = place.Top;
-            Width = place.Width;
-            Height = place.Height;
-            _openMaximized = settings.WindowMaximized;
-            Log.Info($"window placed where it was: {place.Left:0},{place.Top:0} {place.Width:0}x{place.Height:0}"
-                     + (_openMaximized ? ", maximised" : ""));
-        }
-        catch (Exception ex)
-        {
-            Log.Error("could not restore the window's placement", ex);
-        }
+        if (Vm?.Settings is not { } settings) return;
+        _openMaximized = WindowPlacementStore.Restore(this, settings);
     }
 
-    /// <summary>
-    /// Notes the window's size, position and maximised state in the settings,
-    /// for the next launch. The un-maximised rectangle is kept even while
-    /// maximised or minimised, which is what RestoreBounds holds. A window
-    /// that was never shown has nothing to note.
-    /// </summary>
     private void RememberPlacement()
     {
-        try
-        {
-            if (!IsLoaded || Vm?.Settings is not { } settings) return;
-
-            var bounds = WindowState == WindowState.Normal
-                ? new Rect(Left, Top, ActualWidth, ActualHeight)
-                : RestoreBounds;
-            if (bounds.IsEmpty) return;
-            var rect = new Models.ScreenRect(bounds.Left, bounds.Top, bounds.Width, bounds.Height);
-            if (!Models.WindowPlacement.IsUsable(rect)) return;
-
-            settings.WindowLeft = rect.Left;
-            settings.WindowTop = rect.Top;
-            settings.WindowWidth = rect.Width;
-            settings.WindowHeight = rect.Height;
-            settings.WindowMaximized =
-                (WindowState == WindowState.Minimized ? _stateBeforeMinimize : WindowState) == WindowState.Maximized;
-        }
-        catch (Exception ex)
-        {
-            Log.Error("could not note the window's placement", ex);
-        }
+        if (Vm?.Settings is not { } settings) return;
+        WindowPlacementStore.Remember(this, settings, _stateBeforeMinimize);
     }
 
-    /// <summary>
-    /// Keeps the whole window, title bar included, inside the work area of the
-    /// monitor it is on (#296): the 1180 × 760 the XAML asks for doesn't fit a
-    /// 768 px-tall laptop screen. Shrinking below CompactRailBelow lets
-    /// OnSizeChanged switch to the narrow rail on its own. Run at start-up and
-    /// whenever the window comes back from the tray, since the monitor it was
-    /// on may have changed or gone in between.
-    /// </summary>
-    private void FitToWorkArea()
-    {
-        if (WindowState != WindowState.Normal) return;
+    private void FitToWorkArea() => WindowPlacementStore.FitToWorkArea(this);
 
-        var hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd == IntPtr.Zero) return;
-
-        var info = new MonitorInfo { cbSize = Marshal.SizeOf<MonitorInfo>() };
-        var monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info)) return;
-
-        // The work area comes in device pixels; Left/Top/Width/Height are DIPs.
-        var fromDevice = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice;
-        if (fromDevice is not { } transform) return;
-        var topLeft = transform.Transform(new System.Windows.Point(info.rcWork.Left, info.rcWork.Top));
-        var bottomRight = transform.Transform(new System.Windows.Point(info.rcWork.Right, info.rcWork.Bottom));
-        var workArea = new Rect(topLeft, bottomRight);
-
-        var current = new Rect(Left, Top, ActualWidth > 0 ? ActualWidth : Width, ActualHeight > 0 ? ActualHeight : Height);
-        var fitted = WindowFit.Fit(current, workArea, MinWidth, MinHeight);
-        if (fitted == current) return;
-
-        Log.Info($"window fitted to work area {workArea}: {current} -> {fitted}");
-        Width = fitted.Width;
-        Height = fitted.Height;
-        Left = fitted.Left;
-        Top = fitted.Top;
-    }
-
-    /// <summary>
-    /// Registers Ctrl+Alt+F to start the last sprint from anywhere (F4), if
-    /// the setting is on. Re-run whenever that setting changes, so turning it
-    /// on or off in Settings takes effect immediately, and on window close to
-    /// unregister. No admin rights: RegisterHotKey is a per-user API.
-    ///
-    /// Always removes any hook it previously added before adding a new one —
-    /// re-running this on every settings toggle without that would stack a
-    /// WndProc hook per toggle, each one firing StartCommand again.
-    /// </summary>
     private void SetUpGlobalHotkey()
     {
-        var hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd == IntPtr.Zero) return; // not initialised yet; OnSourceInitialized retries
-
-        if (_hotkeyRegistered)
+        if (!_hotkey.Configure(Vm?.Settings.GlobalHotkeyEnabled == true) && Vm is { } vm)
         {
-            UnregisterHotKey(hwnd, GlobalHotkeyId);
-            _hotkeyRegistered = false;
+            vm.SettingsPage.GlobalHotkeyEnabled = false;
+            vm.Toast("Ctrl+Alt+F is already used by another app, so the global hotkey stays off.");
         }
-        if (_hotkeySource is not null)
-        {
-            _hotkeySource.RemoveHook(WndProc);
-            _hotkeySource = null;
-        }
-
-        if (Vm?.Settings.GlobalHotkeyEnabled != true) return;
-
-        if (RegisterHotKey(hwnd, GlobalHotkeyId, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_F))
-        {
-            _hotkeyRegistered = true;
-            _hotkeySource = HwndSource.FromHwnd(hwnd);
-            _hotkeySource?.AddHook(WndProc);
-            Log.Info("global hotkey registered: Ctrl+Alt+F starts the last sprint");
-        }
-        else
-        {
-            // Another app already owns the combination. Leave the setting off
-            // rather than silently doing nothing when the user presses it.
-            Log.Warn("global hotkey Ctrl+Alt+F is already in use; leaving it off");
-            if (Vm is { } vm)
-            {
-                vm.SettingsPage.GlobalHotkeyEnabled = false;
-                vm.Toast("Ctrl+Alt+F is already used by another app, so the global hotkey stays off.");
-            }
-        }
-    }
-
-    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
-    {
-        if (msg == WM_HOTKEY && wParam.ToInt32() == GlobalHotkeyId)
-        {
-            // The same command the tray's "Start sprint (last settings)" and
-            // the Today button use — never a shortcut around CanStart's gates.
-            QuickStart();
-            handled = true;
-        }
-        return IntPtr.Zero;
     }
 
     private void SetUpTray()
@@ -684,224 +485,36 @@ public partial class MainWindow : Window
         }
     }
 
-    // -------------------------------------------- the Soft notice (F7, roadmap 1.7)
+    // -------------------------------------------- overlays and mini timer
 
-    /// <summary>The Soft notice, while one is on screen. At most one at a time.</summary>
-    private Views.SoftOverlayWindow? _softOverlay;
+    private void OnSoftOverlayRequested(object? sender, MainViewModel.SoftOverlayRequest request) =>
+        _overlays.ShowSoftOverlay(request);
 
-    /// <summary>
-    /// Puts the Soft notice over the blocked app, on that app's monitor.
-    ///
-    /// Close asks the blocked app to close (the user's choice, never a kill);
-    /// Back to work brings Basalt forward; Allow goes quiet after its wait.
-    /// Soft closing something on its own would break the promise on its own
-    /// shield chip.
-    /// </summary>
-    private void OnSoftOverlayRequested(object? sender, MainViewModel.SoftOverlayRequest request)
-    {
-        try
-        {
-            CloseSoftOverlay();
+    private void OnSoftOverlayDismissRequested(object? sender, EventArgs e) =>
+        _overlays.CloseSoftOverlay();
 
-            var overlay = new Views.SoftOverlayWindow();
-            overlay.Configure(request.DisplayName, request.Sentence, request.Remaining, request.RingRemaining,
-                              request.Window, request.Plan, request.TryNumber, request.AllowWait, request.IsWebsite);
-            overlay.CloseIt += (_, _) =>
-            {
-                CloseSoftOverlay();
-                Vm?.SoftOverlayCloseIt(request.DisplayName);
-            };
-            overlay.BackToWork += (_, _) =>
-            {
-                CloseSoftOverlay();
-                Vm?.SoftOverlayBackToWork(request.DisplayName);
-                // Forward, not "the blocked app closed": the distraction is left
-                // exactly where it was.
-                BringToFront();
-            };
-            overlay.AllowFiveMinutes += (_, _) =>
-            {
-                CloseSoftOverlay();
-                Vm?.SoftOverlayAllowFiveMinutes(request.DisplayName);
-            };
-            overlay.Closed += (_, _) =>
-            {
-                if (ReferenceEquals(_softOverlay, overlay)) _softOverlay = null;
-            };
+    private void OnNoticeBandRequested(object? sender, NoticeBandRequest request) =>
+        _overlays.ShowNoticeBand(request);
 
-            _softOverlay = overlay;
-            // The full-screen notice has the screen: the small band never sits over it.
-            _noticeBand?.Dismiss();
-            overlay.Show();
-        }
-        catch (Exception ex)
-        {
-            Log.Error("could not show the soft notice", ex);
-        }
-    }
-
-    private void OnSoftOverlayDismissRequested(object? sender, EventArgs e) => CloseSoftOverlay();
-
-    private void CloseSoftOverlay()
-    {
-        var overlay = _softOverlay;
-        _softOverlay = null;
-        if (overlay is null) return;
-        try
-        {
-            overlay.Close();
-        }
-        catch (Exception ex)
-        {
-            Log.Warn($"could not close the soft notice: {ex.Message}");
-        }
-    }
-
-    // ------------------------------------------ the on-screen band (item 24)
-
-    /// <summary>The small on-screen band. One instance, made when first needed, then shown and hidden.</summary>
-    private Views.NoticeBandWindow? _noticeBand;
-
-    /// <summary>
-    /// Shows the band: the close warning with its countdown, or the end of a
-    /// sprint or a break. Not with its switch off, and never while the
-    /// full-screen Soft notice is up. A click brings Basalt forward.
-    /// </summary>
-    private void OnNoticeBandRequested(object? sender, NoticeBandRequest request)
-    {
-        try
-        {
-            if (!NoticeBandPolicy.ShouldShow(Vm?.Settings.ShowNoticesOnScreen == true, _softOverlay is not null))
-                return;
-            if (_noticeBand is null)
-            {
-                _noticeBand = new Views.NoticeBandWindow();
-                _noticeBand.Clicked += (_, _) => BringToFront();
-            }
-            _noticeBand.Present(request, () => Vm?.Blocker.StillEnforcing() == true,
-                app => Vm?.Blocker.IsClosing(app) == true);
-        }
-        catch (Exception ex)
-        {
-            Log.Error("could not show the on-screen notice", ex);
-        }
-    }
-
-    private void CloseNoticeBand()
-    {
-        var band = _noticeBand;
-        _noticeBand = null;
-        if (band is null) return;
-        try
-        {
-            band.Close();
-        }
-        catch (Exception ex)
-        {
-            Log.Warn($"could not close the on-screen notice: {ex.Message}");
-        }
-    }
-
-    // ------------------------------------------------ the mini timer (item 23)
-
-    /// <summary>The mini timer. One instance, made when first needed, then shown and hidden.</summary>
-    private Views.MiniTimerWindow? _miniTimer;
-
-    /// <summary>Whether it is on screen and why; every change goes through <see cref="ApplyMiniTimer"/>.</summary>
-    private MiniTimerState _miniTimerState;
-
-    /// <summary>
-    /// Basalt is closing. The main window disappearing is not "out of the
-    /// way": without this, closing during a sprint would open a new mini
-    /// timer on the way out and keep the process alive.
-    /// </summary>
-    private bool _miniTimerRetired;
-
-    /// <summary>The main window going out of the way, or coming back, asks the rule again.</summary>
     private void SetUpMiniTimer()
     {
-        IsVisibleChanged += (_, _) => RefreshMiniTimer();
-        StateChanged += (_, _) => RefreshMiniTimer();
+        IsVisibleChanged += (_, _) => _overlays.RefreshMiniTimer();
+        StateChanged += (_, _) => _overlays.RefreshMiniTimer();
     }
 
     private void OnTodayChangedForMiniTimer(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(TodayViewModel.IsRunning) or nameof(TodayViewModel.IsOnBreak))
-            RefreshMiniTimer();
+            _overlays.RefreshMiniTimer();
     }
 
-    /// <summary>Today's "Mini timer" button.</summary>
-    private void OnMiniTimerRequested(object? sender, EventArgs e) => OpenMiniTimer();
+    private void OnMiniTimerRequested(object? sender, EventArgs e) => _overlays.OpenMiniTimer();
 
-    /// <summary>
-    /// Opens by itself while a sprint or a break runs and the main window is
-    /// minimised or in the tray; closes by itself when nothing is running.
-    /// </summary>
-    private void RefreshMiniTimer()
-    {
-        if (Vm is not { } vm) return;
-        ApplyMiniTimer(_miniTimerState.Refresh(vm.Today.IsRunning, vm.Today.IsOnBreak,
-            mainWindowAway: !IsVisible || WindowState == WindowState.Minimized,
-            switchOn: vm.Settings.ShowMiniTimerWhenAway));
-    }
+    private void RefreshMiniTimer() => _overlays.RefreshMiniTimer();
 
-    /// <summary>Asked for, from Today or the tray: it opens and stays until the sprint and its break are over.</summary>
-    private void OpenMiniTimer()
-    {
-        if (Vm is not { } vm) return;
-        ApplyMiniTimer(_miniTimerState.Ask(vm.Today.IsRunning, vm.Today.IsOnBreak));
-    }
+    private void OpenMiniTimer() => _overlays.OpenMiniTimer();
 
-    /// <summary>Makes the window match the state. The mini timer only shows and hides; ending a sprint stays in this window.</summary>
-    private void ApplyMiniTimer(MiniTimerState state)
-    {
-        if (_miniTimerRetired) return;
-        _miniTimerState = state;
-        try
-        {
-            if (!state.Open)
-            {
-                if (_miniTimer?.IsVisible == true) _miniTimer.Hide();
-                return;
-            }
-            if (Vm is not { } vm) return;
-            if (_miniTimer is null)
-            {
-                _miniTimer = new Views.MiniTimerWindow { DataContext = vm.Today };
-                _miniTimer.OpenRequested += (_, _) => BringToFront();
-                _miniTimer.CloseRequested += (_, _) => ApplyMiniTimer(_miniTimerState.Dismiss());
-                _miniTimer.Moved += (_, corner) =>
-                {
-                    if (Vm is not { } current) return;
-                    current.Settings.MiniTimerLeft = corner.X;
-                    current.Settings.MiniTimerTop = corner.Y;
-                    current.SaveSettings();
-                };
-            }
-            if (!_miniTimer.IsVisible) _miniTimer.ShowAt(vm.Settings.MiniTimerLeft, vm.Settings.MiniTimerTop);
-        }
-        catch (Exception ex)
-        {
-            Log.Error("could not show the mini timer", ex);
-        }
-    }
-
-    private void CloseMiniTimer(bool forGood = false)
-    {
-        if (forGood) _miniTimerRetired = true;
-        var timer = _miniTimer;
-        _miniTimer = null;
-        _miniTimerState = MiniTimerState.Closed;
-        if (timer is null) return;
-        try
-        {
-            timer.Close();
-        }
-        catch (Exception ex)
-        {
-            Log.Warn($"could not close the mini timer: {ex.Message}");
-        }
-    }
+    private void CloseMiniTimer(bool forGood = false) => _overlays.CloseMiniTimer(forGood);
 
     /// <summary>
     /// The tray icon, its tooltip and the taskbar progress bar, refreshed every
@@ -1203,9 +816,7 @@ public partial class MainWindow : Window
 
         try
         {
-            CloseSoftOverlay();
-            CloseNoticeBand();
-            CloseMiniTimer(forGood: true);
+            _overlays.CloseAllForShutdown();
             if (Vm is { } currentVm)
             {
                 currentVm.Today.PropertyChanged -= OnTodayChanged;
@@ -1227,16 +838,7 @@ public partial class MainWindow : Window
             RememberPlacement();
             // Delete everything already removed these settings (#271).
             if (Vm?.SkipSaveOnExit != true) Vm?.SaveSettings();
-            if (_hotkeyRegistered)
-            {
-                UnregisterHotKey(new WindowInteropHelper(this).Handle, GlobalHotkeyId);
-                _hotkeyRegistered = false;
-            }
-            if (_hotkeySource is not null)
-            {
-                _hotkeySource.RemoveHook(WndProc);
-                _hotkeySource = null;
-            }
+            _hotkey.Dispose();
             if (_tray is not null)
             {
                 _tray.Visible = false;

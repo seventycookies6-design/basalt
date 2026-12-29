@@ -1,0 +1,343 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:inf="clr-namespace:FlowShield.Infrastructure"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+    <!-- ================================================================ shape
+         DESIGN_SYSTEM.md §4 corner-radius scale, defined once here per the
+         doc amendment (UI-SPEC.md §1.7.1): "Spacing and corner-radius
+         values are defined as resources in DesktopApp/Styles/Theme.xaml
+         (app) and directly in Website/styles.css (site) — not in
+         design/tokens.json, which is colour only (§14)." Every CornerRadius
+         in the app draws from one of these three, or is fully round (A2, #147).
+         The November 2026 redesign (#430) set surfaces 12 and controls 8
+         (design/redesign-2026-11/README.md, "Corner radius"):
+           6  — small chips/tags (TagChip)
+           8  — buttons, inputs, toggles, and interactive rows/icon badges
+           12 — cards, dialogs, and other surfaces (toast, flyouts, focus ring)
+           fully round — pills, the tier badge, toggle tracks, the nav bar
+                and scrollbar thumb, progress bars. NOT a huge radius: WPF
+                doesn't clamp an oversized CornerRadius the way CSS does, it
+                scales the curves, so 9999 drew ellipses and spikes. Set
+                inf:Pill.IsRound="True" instead; it keeps the radius at half
+                the element's smaller side (Infrastructure/Pill.cs). -->
+    <CornerRadius x:Key="RadiusChip">6</CornerRadius>
+    <CornerRadius x:Key="RadiusControl">8</CornerRadius>
+    <CornerRadius x:Key="RadiusCard">12</CornerRadius>
+
+    <!-- The widest a page's content gets, margins aside (#406). Past it, the
+         page sits centred beside the rail rather than spreading its cards
+         across an ultrawide screen. -->
+    <sys:Double x:Key="PageMaxWidth">1280</sys:Double>
+
+    <!-- Spacing scale, DESIGN_SYSTEM.md §4: 4, 8, 12, 16, 24, 32, 48, 64.
+         Page margins 32, card padding 24 (CardPadding above via the Card
+         style's own Padding setter), gap between cards 16, nav rail 240.
+         The rail width and page margins are literals at their one call
+         site in MainWindow.xaml rather than resources here: GridLength and
+         Thickness properties don't accept a bare numeric StaticResource
+         without a type-converter round-trip that XAML doesn't perform for
+         resource references (only for literal string content), so a named
+         resource here would just be an extra indirection to the same
+         number. Every other Padding/Margin in the app is a literal drawn
+         from this same eight-number scale, hand-applied per element —
+         matching how the site implements the identical scale directly in
+         styles.css (see the doc amendment above). -->
+
+    <!-- ========================================================= converters -->
+
+    <inf:InverseBooleanConverter x:Key="InvBool"/>
+    <inf:BoolToVisibilityConverter x:Key="BoolVis"/>
+    <inf:InverseBoolToVisibilityConverter x:Key="InvBoolVis"/>
+    <inf:EnumEqualsConverter x:Key="EnumEq"/>
+    <inf:IntEqualsConverter x:Key="IntEq"/>
+    <inf:BoolToOpacityConverter x:Key="BoolOpacity"/>
+    <inf:InitialConverter x:Key="Initial"/>
+    <inf:BlockedAppIconConverter x:Key="BlockedAppIcon"/>
+    <inf:ShieldRomanConverter x:Key="ShieldRoman"/>
+    <!-- Radius 105 = (222 - 12) / 2: the A4 ring is 222px in diameter with a
+         12px stroke (UI-SPEC.md §1.7.2 doc amendment), and the dash array is
+         computed off the stroke's own centreline, not the outer box. -->
+    <inf:ProgressToDashConverter x:Key="ProgressDash" Radius="105" Thickness="12"/>
+    <inf:PositiveToVisibilityConverter x:Key="PositiveVis"/>
+    <inf:ProgressToArcConverter x:Key="ProgressArc" Radius="105" Centre="111"/>
+    <inf:TrendGeometryConverter x:Key="TrendGeometry" Width="250" Height="64"/>
+    <inf:AppNamesConverter x:Key="AppNames"/>
+    <inf:AppNamesRefreshingConverter x:Key="AppNamesRefreshing"/>
+    <inf:NonEmptyToVisibilityConverter x:Key="NonEmptyVis"/>
+    <inf:ShieldLevelToGlyphConverter x:Key="ShieldGlyph"/>
+    <inf:ResourceKeyToBrushConverter x:Key="ResourceKeyToBrush"/>
+    <!-- History's heatmap (F16): five steps mixed from surface-2 to primary. -->
+    <inf:HeatStepToBrushConverter x:Key="HeatStep" Steps="5"/>
+    <inf:AppsOnShieldLabelConverter x:Key="AppsOnShieldLabel"/>
+    <inf:HorizontalPaddingConverter x:Key="HorizontalPadding"/>
+
+    <!-- ======================================================== focus ring
+         DESIGN_SYSTEM.md §13: "Every interactive element is reachable and
+         usable from the keyboard, with a visible 2 px focus ring."
+
+         WPF's own focus visual is a 1px dotted rectangle that all but vanishes
+         on these surfaces, so every interactive style below sets this one
+         instead: a 2px focus-ring outline, offset 2px so it reads as a ring
+         around the control rather than a border on it. It is drawn in the
+         adorner layer, above whatever the control is sitting on.
+
+         FocusVisualStyle only draws for *keyboard* focus, which is what §13
+         asks for — clicking a button does not make it sprout a ring. Controls
+         that also change their own template on IsKeyboardFocused (buttons, the
+         text field, heatmap cells) keep doing so; this makes the rest of the
+         app match them. -->
+    <Style x:Key="FocusVisual">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Rectangle Margin="-3" StrokeThickness="2" RadiusX="11" RadiusY="11"
+                               Stroke="{DynamicResource FocusRing}" SnapsToDevicePixels="True"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ========================================================= typography -->
+
+    <!-- A FontFamily resource (not a string): a StaticResource reference does not
+         run type converters, so a string here fails to coerce at runtime.
+
+         Segoe UI Variable, the Windows 11 system face (DESIGN_SYSTEM.md Part A,
+         Type and icons; #430), so the window's own title bar and the app's
+         content are one typeface. Nothing is bundled.
+
+         Engineering fact, measured on Windows 11 build 26300: WPF resolves
+         "Segoe UI Variable Text" and "Segoe UI Variable Display" to
+         SEGUIVAR.TTF, but the bare "Segoe UI Variable" to SEGOEUI.TTF, plain
+         Segoe UI. So each stack names its optical cut. On Windows 10, which
+         has no Segoe UI Variable, both fall back to Segoe UI.
+
+         FontStack (Text) is for everything people read at text sizes;
+         FontStackDisplay is for the countdown, the big numbers and page
+         titles. -->
+    <FontFamily x:Key="FontStack">Segoe UI Variable Text, Segoe UI</FontFamily>
+    <FontFamily x:Key="FontStackDisplay">Segoe UI Variable Display, Segoe UI</FontFamily>
+
+    <!-- Implicit default (no x:Key): any TextBlock that doesn't set its own
+         Style still renders in Segoe UI Variable Text rather than WPF's own
+         default. The named styles below also set FontFamily explicitly, so
+         each reads correctly on its own. -->
+    <Style TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontStack}"/>
+    </Style>
+
+    <!-- Text scale, DESIGN_SYSTEM.md §3. Tracking is approximated through
+         weight and size, per the doc's own WPF column — TextBlock has no
+         letter-spacing property on net10.0-windows (see the Eyebrow style
+         below for what was tried and why it doesn't build). -->
+
+    <!-- display: page titles, lock screen, section headings. The Display cut. -->
+    <Style x:Key="H1" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontStackDisplay}"/>
+        <Setter Property="FontSize" Value="30"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="LineHeight" Value="36"/>
+        <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    </Style>
+
+    <!-- title: card titles, dialog titles -->
+    <Style x:Key="H2" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontStack}"/>
+        <Setter Property="FontSize" Value="18"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="LineHeight" Value="24"/>
+        <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    </Style>
+
+    <!-- body: paragraphs, list items (14/21 in the app; the site uses 17/27) -->
+    <Style x:Key="Body" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontStack}"/>
+        <Setter Property="FontSize" Value="14"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="LineHeight" Value="21"/>
+        <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+        <Setter Property="Foreground" Value="{DynamicResource InkDim}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+
+    <!-- label: buttons, field labels -->
+    <Style x:Key="Label" TargetType="TextBlock" BasedOn="{StaticResource Body}">
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="LineHeight" Value="18"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    </Style>
+
+    <!-- caption: hints, timestamps -->
+    <Style x:Key="Caption" TargetType="TextBlock" BasedOn="{StaticResource Body}">
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="LineHeight" Value="17"/>
+        <Setter Property="Foreground" Value="{DynamicResource InkFaint}"/>
+    </Style>
+
+    <!-- eyebrow: section labels such as "MOMENTUM". Text is authored in caps
+         already (there's no WPF text-transform). §3's WPF column suggests
+         TextBlock.CharacterSpacing for the +6% tracking, but that property
+         was never ported from .NET Framework to .NET (Core) WPF — it does
+         not exist on net8.0 or net10.0-windows (confirmed: not in PresentationFramework
+         or PresentationCore, and MC4005 at build time). Tracking here is
+         weight + size only, as the doc's own fallback rule allows. -->
+    <Style x:Key="Eyebrow" TargetType="TextBlock" BasedOn="{StaticResource Caption}">
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="LineHeight" Value="14"/>
+    </Style>
+
+    <!-- A card's own title, in sentence case (#431): "Now", "Up next",
+         "Momentum", "Templates". Smaller than H2, since a card title labels a
+         surface rather than heading a page section. -->
+    <Style x:Key="CardTitle" TargetType="TextBlock" BasedOn="{StaticResource Body}">
+        <Setter Property="FontSize" Value="15"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="LineHeight" Value="20"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+        <Setter Property="TextWrapping" Value="NoWrap"/>
+    </Style>
+
+    <!-- A label above a control, in sentence case (#431 replaced the upper-case
+         eyebrows on Today): "Shield level", "Your plan (optional)". -->
+    <Style x:Key="FieldLabel" TargetType="TextBlock" BasedOn="{StaticResource Body}">
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="LineHeight" Value="18"/>
+        <Setter Property="Margin" Value="0,0,0,8"/>
+    </Style>
+
+    <!-- The end of a sprint's headline: "15 minutes focused". The Display cut,
+         like the countdown it stands in for. -->
+    <Style x:Key="ResultTitle" TargetType="TextBlock" BasedOn="{StaticResource H1}">
+        <Setter Property="FontSize" Value="34"/>
+        <Setter Property="LineHeight" Value="42"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+
+    <!-- F22: header for each of Settings' six labelled groups. Focusable so
+         Task 2's section rail's JumpTo can scroll to the group's offset and
+         focus this header. -->
+    <Style x:Key="SettingsGroupHeader" TargetType="TextBlock" BasedOn="{StaticResource H2}">
+        <Setter Property="Margin" Value="0,32,0,12"/>
+        <Setter Property="Focusable" Value="True"/>
+    </Style>
+
+    <!-- timer: the sprint countdown. Tabular by default so the digits never
+         jiggle. §3's WPF column suggests CharacterSpacing="-20" here too;
+         see the Eyebrow comment above for why that isn't available on this
+         platform. Wired into TodayView's 222px ring (A4, UI-SPEC.md §1.7.2),
+         in the Display cut (Part A: Display for the countdown). -->
+    <Style x:Key="Timer" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontStackDisplay}"/>
+        <Setter Property="FontSize" Value="64"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="LineHeight" Value="64"/>
+        <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+    </Style>
+
+    <!-- stat: momentum, minutes, prices. Tabular by default. Wired into
+         TodayView's momentum number (A4). -->
+    <Style x:Key="Stat" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource FontStackDisplay}"/>
+        <Setter Property="FontSize" Value="36"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="LineHeight" Value="40"/>
+        <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+    </Style>
+
+    <!-- ===================================================== surfaces (depth)
+         DESIGN_SYSTEM.md Part A, Depth, and design/redesign-2026-11/README.md's
+         depth table (#430). The window is E0 (Mica, or its solid fallback; see
+         MainWindow's backdrop). Surfaces sit above it at:
+
+           E1 resting  Card         sidebar, side cards, lists
+           E2 raised   CardRaised   the thing you act on now (Today's Now)
+           E3 flyout   Flyout       setup panel, dropdowns, menus, calendars
+
+         Each is its elevation colour with a 1 px top highlight (painted into
+         the background brush by tools/build_tokens.py, since WPF has no inset
+         shadow), a 1 px hairline, and a black shadow that falls straight down
+         and grows with height. All three are generated per theme into the
+         Tokens dictionaries, so they swap with it. -->
+
+    <!-- The main window's background while Mica shows through it
+         (Services/WindowBackdrop.cs). Not a colour: the absence of one. -->
+    <SolidColorBrush x:Key="BackdropClear" Color="Transparent"/>
+
+    <Style x:Key="Card" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource Elev1Surface}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Hairline}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="{StaticResource RadiusCard}"/>
+        <Setter Property="Padding" Value="24"/>
+        <Setter Property="Effect" Value="{DynamicResource ShadowE1}"/>
+    </Style>
+
+    <Style x:Key="CardRaised" TargetType="Border" BasedOn="{StaticResource Card}">
+        <Setter Property="Background" Value="{DynamicResource Elev2Surface}"/>
+        <Setter Property="Effect" Value="{DynamicResource ShadowE2}"/>
+    </Style>
+
+    <!-- E3. Acrylic is not built yet: this is the solid E3 the spec names as
+         acrylic's fallback, which is also what every text pair is measured on. -->
+    <Style x:Key="Flyout" TargetType="Border" BasedOn="{StaticResource Card}">
+        <Setter Property="Background" Value="{DynamicResource Elev3Surface}"/>
+        <Setter Property="Effect" Value="{DynamicResource ShadowE3}"/>
+    </Style>
+
+    <!-- A card tinted with primary-soft: the schedule heads-up on Today and
+         the sleep page's trial-ended notice (#347). primary-soft is
+         translucent, and a DropShadowEffect is drawn from the alpha of
+         everything inside the element, so a Card with that background cast a
+         blurred shadow from every line of text and both buttons through it.
+         Here the shadow sits on an opaque surface layer and the tint is
+         painted inside it, so only the card's outline casts one. -->
+    <Style x:Key="CardTinted" TargetType="ContentControl">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="Padding" Value="24"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContentControl">
+                    <Border Background="{DynamicResource Elev1Surface}" BorderBrush="{DynamicResource Primary}"
+                            BorderThickness="1" CornerRadius="{StaticResource RadiusCard}"
+                            Effect="{DynamicResource ShadowE1}">
+                        <Border Background="{DynamicResource PrimarySoft}" CornerRadius="{StaticResource RadiusCard}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter/>
+                        </Border>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="Chip" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource Surface2}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="inf:Pill.IsRound" Value="True"/>
+        <Setter Property="Padding" Value="12,4"/>
+    </Style>
+
+    <!-- Category tag chip (UI-SPEC.md A3, graft from raycast's app-pages
+         sketch): the 6px small-chip radius, next to an app name or picker
+         candidate ("Chat", "Music" …). Text-only, so a TextBlock using it
+         sets its own Style="{StaticResource Caption}" inside. -->
+    <Style x:Key="TagChip" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource Surface2}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="{StaticResource RadiusChip}"/>
+        <Setter Property="Padding" Value="8,4"/>
+    </Style>
+
+</ResourceDictionary>

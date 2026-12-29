@@ -140,8 +140,10 @@ class TestMomentumTrend:
         source = self.MODEL.read_text(encoding="utf-8")
         policy = (self.DESKTOP / "Models" / "EndSprintPolicy.cs").read_text(
             encoding="utf-8")
-        today_vm = (self.DESKTOP / "ViewModels" / "TodayViewModel.cs").read_text(
-            encoding="utf-8")
+        today_vm = "\n".join(
+            p.read_text(encoding="utf-8")
+            for p in sorted((self.DESKTOP / "ViewModels").glob("TodayViewModel*.cs"))
+        )
 
         assert "Math.Clamp(session.PlannedMinutes / 25.0, 0.5, 3.0)" in today_vm
         assert "S.MomentumScore + 10 * weight" in today_vm
