@@ -25,9 +25,7 @@ for covered and clipped controls and AutomationIds on layout panels.
 Each of these cost real time once. Don't rediscover them.
 
 - **Put new tests in their area.** Tiers 1, 3 and 5 live in `tests/tier1/`,
-  `tier3/` and `tier5/`, with shared helpers in each `_helpers.py`. After
-  rebasing past a branch that still appends to the old single files, see
-  `tools/split_tests.py`; its `--check` proves nothing was lost.
+  `tier3/` and `tier5/`, with shared helpers in each `_helpers.py`.
 - **A conflict in a test file isn't always "keep both".** That's right only when
   both sides added tests. If one side rewrote or deleted a test, keeping both
   revives the old one. Compare test names against `main` before pushing.

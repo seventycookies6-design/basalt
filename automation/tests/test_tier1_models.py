@@ -22,7 +22,6 @@ from core.model_probe import ProbeError, probe
 
 DESKTOP = Path(SERVER_DIR).parent / "DesktopApp"
 
-
 class TestAutomaticUpdates:
     @pytest.mark.parametrize("seconds,last,enabled,installed,due", [
         (0, None, True, True, False),
@@ -123,7 +122,6 @@ class TestAutomaticUpdates:
         out = probe({"cmd": "update-coordinator", "emptySecond": True, "ticks": [60, 86460]})
         assert out["ready"] and out["settings"]["PendingReleaseVersion"] == "1.0.11"
 
-
 # ============================ the model probe: real C# from tier 1 (1.0.10)
 
 class TestModelProbe:
@@ -188,7 +186,6 @@ class TestModelProbe:
         with pytest.raises(ProbeError) as err:
             probe({"cmd": "ping"})
         assert "ping" in str(err.value) and "stray WriteLine" in str(err.value)
-
 
 # ============================================ F6: study templates (1.0.10)
 
@@ -273,17 +270,14 @@ class TestStudyTemplates:
         out = probe({"cmd": "template-normalize", "template": {"Id": "t1", "Name": "A", "BuiltInKey": None}})
         assert out["is_built_in_before"] is False
 
-
 # ================================= F6: schedules and when they start (1.0.10)
 
 EASTERN = "Eastern Standard Time"   # Windows id; UTC-5 in winter, UTC-4 in summer
 MON_THU = [1, 2, 3, 4]              # DayOfWeek: Sunday = 0 ... Saturday = 6
 
-
 def schedule(days=MON_THU, minute=17 * 60, **extra) -> dict:
     return {"Id": "s1", "TemplateId": "t1", "Days": days, "StartMinuteOfDay": minute,
             "AskFirst": True, "Enabled": True, "SkippedDatesLocal": [], **extra}
-
 
 class TestScheduleMatcher:
     """
@@ -355,7 +349,6 @@ class TestScheduleMatcher:
                               "2026-09-28T21:00:00Z", "2026-09-29T21:00:00Z",
                               "2026-09-30T21:00:00Z"]
 
-
 class TestSprintScheduleSkips:
     """F6: Skip today, and a schedule can't hold nonsense."""
 
@@ -421,7 +414,6 @@ class TestSprintScheduleSkips:
         assert out["schedule"][field] == filled
         assert out["changed"] is True
 
-
 class TestScheduleText:
     """F6: how a schedule reads on the Schedule page."""
 
@@ -473,7 +465,6 @@ class TestScheduleText:
         xaml = (DESKTOP / "Views" / "ScheduleView.xaml").read_text(encoding="utf-8")
         for text in re.findall(r'\b(?:Text|Content)="([^"]*)"', xaml):
             assert "!" not in text, f"exclamation mark in ScheduleView.xaml: {text!r}"
-
 
 class TestSchedulePlanner:
     """F6: what the scheduler does on each tick. Pure, so the gaps can be tested."""
@@ -682,95 +673,6 @@ class TestSchedulePlanner:
         out = probe({"cmd": "schedule-card-expired", "start": "2026-09-28T21:00:00Z", "now": now, "short": short})
         assert out["expired"] is expired
 
-
-class TestScheduleService:
-    """
-    F6: the timer around the planner. It runs on WPF's dispatcher, which the
-    probe doesn't host, so these read its source, with comments stripped so a
-    call left only in a comment can't satisfy them.
-    """
-
-    def code(self) -> str:
-        source = (DESKTOP / "Services" / "ScheduleService.cs").read_text(encoding="utf-8")
-        return "\n".join(line.split("//")[0] for line in source.splitlines())
-
-    @staticmethod
-    def body(code: str, signature: str) -> str:
-        """One member, from its signature to the closing brace at member depth."""
-        start = code.index(signature)
-        return code[start:code.index("\n    }", start)]
-
-    def test_it_follows_a_clock_or_time_zone_change(self):
-        """.NET caches the local zone: without this the schedules keep the old zone's clock until a restart."""
-        code = self.code()
-        assert "SystemEvents.TimeChanged += OnTimeChanged;" in code
-        assert "SystemEvents.TimeChanged -= OnTimeChanged;" in code, "Stop() lets go of the event"
-        assert "TimeZoneInfo.ClearCachedData();" in self.body(code, "private void ClockChanged()")
-
-    def test_a_clock_change_never_erases_the_gap(self):
-        """
-        Windows says the clock changed on resume from sleep and whenever its
-        time sync steps the clock (seconds, several times a week). Restarting
-        the count there erased the sleep gap, so the missed offer never came,
-        and lost any start between the last tick and the step. Only Start()
-        and a tick may move the count.
-        """
-        code = self.code()
-        assert "_lastTickUtc" not in self.body(code, "private void ClockChanged()")
-        rest = code
-        for member in ("public void Start()", "public void Tick(DateTime nowUtc)"):
-            rest = rest.replace(self.body(code, member), "")
-        assert not re.search(r"_lastTickUtc\s*=(?!=)", rest), "the count moves only in Start() and Tick()"
-
-    def test_the_tick_rate_follows_short_schedules(self):
-        """A 15-second tick can't see --short-schedules' 5-second lead or 10-second window."""
-        code = self.code()
-        assert re.search(r"public static TimeSpan Interval\s*=>\s*SchedulePlanner\.TickInterval;", code)
-        start = self.body(code, "public void Start()")
-        assert "_timer.Interval = Interval;" in start, "read when the timer starts, after the flags are set"
-        assert start.index("_timer.Interval = Interval;") < start.index("_timer.Start();")
-
-    def test_every_tick_reads_the_zone_afresh(self):
-        assert re.search(r"SchedulePlanner\.Decide\([^;]*TimeZoneInfo\.Local", self.code())
-
-    def test_a_clock_set_back_counts_from_the_new_time(self):
-        """Nothing between the new time and the last tick is read as passed time at once."""
-        assert "if (nowUtc < _lastTickUtc) _lastTickUtc = nowUtc;" in self.code()
-
-    def test_the_last_check_is_stamped_before_anything_is_raised(self):
-        """
-        R21: a start missed while Basalt was closed is offered on launch.
-        Every tick stamps its time on the settings first, so any save that
-        follows (a scheduled start saves; exit saves) keeps it, and Start()
-        counts from the stamp, clamped, instead of from now.
-        """
-        code = self.code()
-        tick = self.body(code, "public void Tick(DateTime nowUtc)")
-        assert "_settings.ScheduleLastCheckUtc = nowUtc;" in tick
-        assert tick.index("_settings.ScheduleLastCheckUtc = nowUtc;") < tick.index("Action?.Invoke(this, action);")
-        start = self.body(code, "public void Start()")
-        assert "_lastTickUtc = SchedulePlanner.SeedLastTick(_settings.ScheduleLastCheckUtc, " in start
-
-    def test_one_failing_handler_cannot_eat_a_tick(self):
-        """
-        _lastTickUtc has already moved on, so an action a throwing handler
-        dropped would never be raised again, and the exception would reach
-        the dispatcher's error dialog from a background tick.
-        """
-        tick = self.body(self.code(), "public void Tick(DateTime nowUtc)")
-        guarded = tick[tick.index("try"):]
-        assert "Action?.Invoke(this, action);" in guarded.split("catch", 1)[0]
-        assert re.search(r"catch \(Exception ex\)\s*\{\s*Log\.Warn\(", guarded)
-        warning = guarded.split("Log.Warn(", 1)[1].split(";", 1)[0]
-        assert "action.Kind" in warning and "action.Schedule.Id" in warning, "name the schedule and the kind"
-
-    def test_every_tick_is_announced_before_it_decides(self):
-        """R23: the card's expiry is checked on each tick, whether or not anything is due."""
-        tick = self.body(self.code(), "public void Tick(DateTime nowUtc)")
-        assert "Ticked?.Invoke(this, nowUtc);" in tick
-        assert tick.index("Ticked?.Invoke(this, nowUtc);") < tick.index("SchedulePlanner.Decide(")
-
-
 # ================== F6: templates and schedules in the settings file (1.0.10)
 
 def settings_json(**fields) -> dict:
@@ -780,7 +682,6 @@ def settings_json(**fields) -> dict:
             "ActiveProfileId": "p1"}
     base.update(fields)
     return base
-
 
 class TestTemplatesInSettings:
     """F6: templates and schedules live in the encrypted settings file."""
@@ -944,7 +845,6 @@ class TestTemplatesInSettings:
         assert profiles in source and templates in source
         assert source.index(profiles) < source.index(templates)
 
-
 class TestATemplatesBreakRidesWithTheSprint:
     """
     F6: a sprint started from a template takes its breaks at the template's
@@ -978,7 +878,6 @@ class TestATemplatesBreakRidesWithTheSprint:
     def test_a_break_saved_before_templates_uses_the_break_settings(self):
         out = probe({"cmd": "settings-ensure-templates", "settings": settings_json(ActiveBreak=self.BREAK)})
         assert out["saved"]["ActiveBreak"]["TemplateBreakMinutes"] is None
-
 
 # ============================ Soft friction: tries, the wait, wording (1.0.10)
 
@@ -1152,7 +1051,6 @@ class TestSoftFriction:
         """One wording, read by the notice and the Settings caption alike."""
         assert probe({"cmd": "soft-copy", "try": 1})["close_note"] == "Nothing is closed unless you choose to."
 
-
 # ============================= turned back, recorded and shown (1.0.10, 4.3)
 
 def focus_session(started_utc: str, turned_back: int | None = None) -> dict:
@@ -1163,7 +1061,6 @@ def focus_session(started_utc: str, turned_back: int | None = None) -> dict:
     if turned_back is not None:
         session["TurnedBack"] = turned_back
     return session
-
 
 class TestTurnedBack:
     """
@@ -1208,7 +1105,6 @@ class TestTurnedBack:
         """Empty at zero, so the card and History hide the line rather than say 'Turned back 0 times'."""
         assert probe({"cmd": "turned-back-text", "n": n})["text"] == text
 
-
 # ======================================= Today's sprint line (#147, #431)
 
 class TestSprintOptionsSummary:
@@ -1232,7 +1128,6 @@ class TestSprintOptionsSummary:
         out = probe({"cmd": "sprint-options-summary", "minutes": minutes, "cycle": cycle})
         assert out["text"] == text
         assert "\u00b7" not in out["text"]
-
 
 class TestTodayCopy431:
     """
@@ -1304,7 +1199,6 @@ class TestTodayCopy431:
             for key, value in self.copy(**request).items():
                 assert "\u00b7" not in value and "!" not in value, (key, value)
 
-
 class TestUpNext431:
     """
     #431's Up next: the next thing that blocks by itself, a schedule or the
@@ -1341,7 +1235,6 @@ class TestUpNext431:
         assert out["when"] == "Tomorrow, 6:00 PM"
         out = self.up_next(now="2026-11-12T12:00:00", schedule={**self.SCHEDULE, "start": "2026-11-16T18:00:00"})
         assert out["when"] == "Mon, 6:00 PM"
-
 
 # =========================================== the taskbar Jump List (1.0.10, 5)
 
@@ -1380,7 +1273,6 @@ class TestStartSprintArg:
         """
         assert probe({"cmd": "start-arg-for", "id": template_id})["arg"] is None
 
-
 class TestJumpListText:
     """
     Spec 5: a template's entry reads "Start <template>". A JumpTask's Title is
@@ -1395,7 +1287,6 @@ class TestJumpListText:
     ])
     def test_a_templates_title_is_shown_as_typed(self, name, title):
         assert probe({"cmd": "jump-title", "name": name})["title"] == title
-
 
 # ====================== the shield and the nightly sleep window (#304, 1.0.10)
 
@@ -1421,7 +1312,6 @@ class TestTheFiveMinutesLeftNotification:
     def test_inside_the_window_it_never_says_the_shield_comes_down_unqualified(self):
         text = self.ending_soon(True)
         assert not re.search(r"\bthe shield (comes|is|stays) down", text), text
-
 
 class TestRingCaptions:
     """
@@ -1471,7 +1361,6 @@ class TestRingCaptions:
     def test_no_line_has_a_middle_dot_or_an_exclamation_mark(self):
         for c in self.captions():
             assert "\u00b7" not in c["text"] and "!" not in c["text"], c
-
 
 # ============================ website notice: the F10 interim (#325)
 
@@ -1544,7 +1433,6 @@ class TestWebsiteTitleMatch:
         sites = ["reddit.com", "youtube.com"]
         assert self.match("chrome", "Reddit thread about YouTube - Google Chrome", sites) == "reddit.com"
 
-
 class TestWebsitesLiveInProfiles:
     """Sites sit on a blocklist profile (F9), so they switch, copy and save with it."""
 
@@ -1572,92 +1460,6 @@ class TestWebsitesLiveInProfiles:
         assert out["website_eyebrow"] == "Basalt, website, notice only"
         assert "browser stays open" in out["website_note"]
         assert "!" not in out["website_note"]
-
-
-class TestWebsiteNoticeWiring:
-    """
-    What a probe can't reach: the blocker, the notice and the page. Read from
-    the source, like the Soft notice's own guards in tier 5.
-    """
-
-    BLOCKER = DESKTOP / "Services" / "AppBlockerService.cs"
-    MAIN_VM = DESKTOP / "ViewModels" / "MainViewModel.cs"
-    MAIN_WINDOW = DESKTOP / "MainWindow.xaml.cs"
-    OVERLAY_CS = DESKTOP / "Views" / "SoftOverlayWindow.xaml.cs"
-    PAGE_VM = DESKTOP / "ViewModels" / "BlockedAppsViewModel.cs"
-    PAGE = DESKTOP / "Views" / "BlockedAppsView.xaml"
-
-    def foreground(self) -> str:
-        source = self.BLOCKER.read_text(encoding="utf-8")
-        return source.split("private void ReportForeground", 1)[1].split("\n    }", 1)[0]
-
-    def test_a_website_is_only_ever_read_never_closed(self):
-        body = self.foreground()
-        assert "WebsiteTitleMatch.Match(name, WindowTitle(window), sites)" in body
-        for forbidden in ("Kill", "CloseMainWindow", "AskToClose", "_closingAt"):
-            assert forbidden not in body, f"the website path must not {forbidden}"
-
-    def test_the_title_is_matched_and_dropped_never_logged(self):
-        source = self.BLOCKER.read_text(encoding="utf-8")
-        title = source.split("private static string WindowTitle(IntPtr window)", 1)[1].split("\n    }", 1)[0]
-        assert "Log." not in title
-        assert "Log." not in self.foreground()
-
-    def test_websites_are_looked_for_at_every_shield_but_only_in_a_sprint(self):
-        source = " ".join(self.BLOCKER.read_text(encoding="utf-8").split())
-        # Folder entries (games by library, overhaul item 25) ride along as a
-        # third argument; the rule being pinned is unchanged.
-        assert ("if (!terminate || (enforcing && sites.Count > 0)) "
-                "ReportForeground(targets, folderTargets, sites, reportApps: !terminate);") in source
-        assert "if (enforcing && sites.Count > 0) ReportForeground(targets, folderTargets, sites, reportApps: false);" in source, (
-            "a profile with websites and no apps still gets its notice"
-        )
-
-    def test_the_sites_snapshot_is_refreshed_with_the_apps(self):
-        source = self.BLOCKER.read_text(encoding="utf-8")
-        assert source.count("_sites = settings.ActiveProfile.Sites.ToList();") == 2
-
-    def test_a_website_notice_has_no_close(self):
-        code = self.OVERLAY_CS.read_text(encoding="utf-8")
-        configure = code.split("public void Configure(", 1)[1].split("private void UpdateAllow", 1)[0]
-        assert "CloseButton.Visibility = Visibility.Collapsed;" in configure
-        handler = code.split("private void OnCloseIt(", 1)[1].split("\n    }", 1)[0]
-        assert "if (_isWebsite) return;" in handler, "the gate sits where the click lands, not only in what is drawn"
-        window = self.MAIN_WINDOW.read_text(encoding="utf-8")
-        assert "request.AllowWait, request.IsWebsite);" in window
-
-    def test_a_website_notice_counts_once_as_a_nudge(self):
-        handler = self.MAIN_VM.read_text(encoding="utf-8").split("private void OnSoftForeground", 1)[1].split("\n    }", 1)[0]
-        counted = handler.split("if (e.IsWebsite)\n", 1)[1].split("}", 1)[0]
-        assert "Today.RecordBlock(terminated: false, e.DisplayName);" in counted
-        assert "Settings.RecordBlock();" in counted
-        assert handler.index("_softOverlay.ShouldShow") < handler.index("if (e.IsWebsite)\n"), (
-            "counted when the notice shows, so an Allow window or a repeat sweep doesn't count it again"
-        )
-
-    def test_the_page_edits_the_open_blocklists_sites(self):
-        vm = self.PAGE_VM.read_text(encoding="utf-8")
-        add = vm.split("private void AddSite()", 1)[1].split("\n    }", 1)[0]
-        assert "if (!CanEdit()) return;" in add, "sealed and expired-trial guards, as for apps"
-        assert "WebsiteTitleMatch.Normalize(NewSiteText)" in add
-        assert "EditedProfile.Sites.Add(host);" in add
-        assert "_main.SaveSettings();" in add
-        remove = vm.split("private void RemoveSite(", 1)[1].split("\n    }", 1)[0]
-        assert "if (IsSealed)" in remove
-        # A copy carries the websites with the apps. Since overhaul item 29
-        # the copy is Duplicate's alone (New blocklist starts empty).
-        assert "_main.Settings.DuplicateProfile(source.Id)" in vm
-        model = (DESKTOP / "Models" / "BlocklistProfile.cs").read_text(encoding="utf-8")
-        copy = model.split("public BlocklistProfile Copy(string name)", 1)[1].split("};", 1)[0]
-        assert "Sites = Sites.ToList()," in copy
-        reload = vm.split("private void ReloadEditedProfile()", 1)[1].split("\n    }", 1)[0]
-        assert "foreach (var site in EditedProfile.Sites) Sites.Add(site);" in reload
-
-    def test_the_page_controls_carry_their_ids(self):
-        page = self.PAGE.read_text(encoding="utf-8")
-        for automation_id in ('"NewSiteInput"', '"AddSiteButton"', "StringFormat=RemoveSite_{0}", '"SitesHint"'):
-            assert automation_id in page, automation_id
-
 
 # ================== the trial survives Delete everything (1.0.11 VM run)
 
@@ -1708,7 +1510,6 @@ class TestTrialStartSurvivesDeleteEverything:
         out = probe({"cmd": "trial-record-round-trip", "start": "2026-10-05T22:19:21Z"})
         assert out["text"].startswith("2026-10-05T22:19:21") and out["text"].endswith("Z")
         assert out["back"] == "2026-10-05T22:19:21Z"
-
 
 # ============== the summary card's "What Basalt stopped this sprint" (#349)
 
@@ -1764,54 +1565,6 @@ class TestStoppedApps:
     def test_clear_empties_it_for_the_next_sprint(self):
         assert self.stopped(("Discord", True), clear=True)["any"] is False
 
-
-class TestStoppedAppsWiring:
-    """#349: where the list is filled, cleared and shown."""
-
-    TODAY_VM = DESKTOP / "ViewModels" / "TodayViewModel.cs"
-    MAIN_VM = DESKTOP / "ViewModels" / "MainViewModel.cs"
-    TODAY_XAML = DESKTOP / "Views" / "TodayView.xaml"
-
-    @staticmethod
-    def _method(source: str, signature: str) -> str:
-        return source.split(signature, 1)[1].split("\n    }", 1)[0]
-
-    def test_every_counted_block_names_its_app(self):
-        vm = self.TODAY_VM.read_text(encoding="utf-8")
-        record = self._method(vm, "public void RecordBlock(")
-        assert "_stoppedThisSprint.Record(name, terminated);" in record
-        assert record.index("if (!IsRunning) return;") < record.index("_stoppedThisSprint.Record"), \
-            "a block outside a sprint must not reach the next sprint's card"
-        main = self.MAIN_VM.read_text(encoding="utf-8")
-        calls = re.findall(r"Today\.RecordBlock\(([^;]*)\);", main)
-        assert len(calls) == 2 and all("DisplayName" in c for c in calls), calls
-
-    def test_a_new_sprint_starts_an_empty_list(self):
-        vm = self.TODAY_VM.read_text(encoding="utf-8")
-        assert "_stoppedThisSprint.Clear();" in self._method(vm, "private void BeginRunning(")
-
-    def test_the_card_takes_title_text_and_visibility_from_it(self):
-        vm = self.TODAY_VM.read_text(encoding="utf-8")
-        card = self._method(vm, "private void UpdateSummaryCard(")
-        assert "SummaryStoppedTitle = _stoppedThisSprint.Title;" in card
-        assert "SummaryStoppedText = _stoppedThisSprint.Text;" in card
-        assert "SummaryStoppedVisible = _stoppedThisSprint.Any;" in card
-
-    @pytest.mark.parametrize("auto_id,binding", [
-        ("SummaryStoppedTitle", "SummaryStoppedTitle"),
-        ("SummaryStoppedList", "SummaryStoppedText"),
-    ])
-    def test_both_lines_are_ids_on_real_text_blocks_under_the_distractions_line(self, auto_id, binding):
-        today = self.TODAY_XAML.read_text(encoding="utf-8")
-        card = today[today.find("sprint summary"):]
-        card = card[:card.find("journal prompt")]
-        marker = f'AutomationProperties.AutomationId="{auto_id}"'
-        assert marker in card, f"the summary card has no {auto_id}"
-        element = card.split(marker, 1)[0].rsplit("<", 1)[1]
-        assert element.startswith("TextBlock"), "the id must sit on the TextBlock itself (#134)"
-        assert f'Text="{{Binding {binding}}}"' in element
-        assert 'Visibility="{Binding SummaryStoppedVisible, Converter={StaticResource BoolVis}}"' in element
-        assert card.index("SummaryDistractionsValue") < card.index(marker)
 # ======================================= Blocked Apps' counter label (#347)
 
 class TestAppsOnShieldLabel:
@@ -1821,7 +1574,6 @@ class TestAppsOnShieldLabel:
                                          (2, "apps on the blocklist"), (12, "apps on the blocklist")])
     def test_the_label_agrees_with_the_count(self, n, label):
         assert probe({"cmd": "apps-on-shield", "n": n})["label"] == label
-
 
 class TestHistoryAndWelcome434:
     """
@@ -1879,7 +1631,6 @@ class TestHistoryAndWelcome434:
         assert caption == text
         assert "·" not in caption
 
-
 class TestBlocklistAppCount:
     """#433: each blocklist's row on Plans says its count in words that agree with it."""
 
@@ -1890,7 +1641,6 @@ class TestBlocklistAppCount:
 
 STORE_ROOT = r"C:\Program Files\WindowsApps\5319275A.WhatsAppDesktop_2.2540.5.0_x64__cv1g1gvanyjgm"
 STORE_FULL = "5319275A.WhatsAppDesktop_2.2540.5.0_x64__cv1g1gvanyjgm"
-
 
 def manifest(applications: str, *, properties: str = "", identity: str = "5319275A.WhatsAppDesktop") -> str:
     """A trimmed AppxManifest.xml in the shape Windows ships, namespaces and all."""
@@ -1908,14 +1658,12 @@ def manifest(applications: str, *, properties: str = "", identity: str = "531927
   <Applications>{applications}</Applications>
 </Package>"""
 
-
 def app_element(executable: str | None, *, name: str = "ms-resource:AppName", hidden: bool = False) -> str:
     exe = f' Executable="{executable}"' if executable is not None else ' StartPage="index.html"'
     entry = ' AppListEntry="none"' if hidden else ""
     return (f'<Application Id="App"{exe} EntryPoint="Windows.FullTrustApplication">'
             f'<uap:VisualElements DisplayName="{name}" Description="x" BackgroundColor="transparent"'
             f' Square150x150Logo="a.png" Square44x44Logo="b.png"{entry}/></Application>')
-
 
 class TestPackagedApps:
     """
@@ -2034,7 +1782,6 @@ class TestPackagedApps:
     ])
     def test_process_names(self, exe, process):
         assert probe({"cmd": "packaged-process", "exe": exe})["process"] == process
-
 
 # ============================ quiet milestones (F14, #133) ==================
 

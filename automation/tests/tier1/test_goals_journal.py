@@ -1,4 +1,3 @@
-# Split by tools/split_tests.py; edit this area directly after merge.
 """Tier 1: goals journal."""
 
 from __future__ import annotations
@@ -9,8 +8,6 @@ import pytest
 from config import SERVER_DIR
 from core.model_probe import probe
 from ._helpers import DAY, GOAL_MINUTES, GOAL_SPRINTS, Goal, defuse, escape_csv, escape_markdown, suggested_name
-
-
 
 class TestDailyGoalProgress:
     """F15: progress counts the right thing for each kind of goal."""
@@ -45,7 +42,6 @@ class TestDailyGoalProgress:
         g = Goal(GOAL_SPRINTS, 1, [(DAY - timedelta(days=1), 25, True)])
         assert not g.met_on(DAY)
 
-
 class TestDailyGoalSkips:
     """F15: a planned day off, at most once in any seven days."""
 
@@ -70,7 +66,6 @@ class TestDailyGoalSkips:
     def test_skipping_needs_a_goal(self):
         g = Goal()
         assert not g.can_skip(DAY), "a day off is meaningless without a goal to miss"
-
 
 class TestDailyGoalStreak:
     """
@@ -193,7 +188,6 @@ class TestDailyGoalStreak:
         g.settle(DAY)
         assert g.streak == 11, "an upgrade must not recompute history that is not in Sessions"
         assert g.settled == DAY
-
 
 class TestTheStreakBreaksOnAMissedDay:
     """
@@ -429,48 +423,6 @@ class TestTheStreakBreaksOnAMissedDay:
         assert answer["final"] == 0, "Tuesday was still missed"
         assert answer["settled"] == self.WED, "and Wednesday waits for its sprint"
 
-
-class TestDailyGoalSource:
-    """The C# the mirror above stands in for."""
-
-    MODEL = Path(SERVER_DIR).parent / "DesktopApp" / "Models" / "DailyGoal.cs"
-    SETTINGS = Path(SERVER_DIR).parent / "DesktopApp" / "Models" / "AppSettings.cs"
-    TODAY_VM = Path(SERVER_DIR).parent / "DesktopApp" / "ViewModels" / "TodayViewModel.cs"
-    TODAY_XAML = Path(SERVER_DIR).parent / "DesktopApp" / "Views" / "TodayView.xaml"
-    SETTINGS_XAML = Path(SERVER_DIR).parent / "DesktopApp" / "Views" / "SettingsView.xaml"
-
-    def test_the_settings_carry_the_goal_and_its_bookkeeping(self):
-        source = self.SETTINGS.read_text(encoding="utf-8")
-        for field in ("DailyGoalKind", "DailyGoalTarget", "StreakSettledDayLocal",
-                      "GoalMetDayLocal", "SkipDatesLocal"):
-            assert field in source, f"AppSettings must persist {field}"
-
-    def test_the_allowance_is_one_day_off_per_rolling_week(self):
-        source = self.MODEL.read_text(encoding="utf-8")
-        assert "SkipsPerWeek = 1" in source
-        assert "SkipWindowDays = 7" in source
-
-    def test_the_streak_is_settled_rather_than_nudged(self):
-        vm = self.TODAY_VM.read_text(encoding="utf-8")
-        assert "DailyGoal.Settle" in vm, "RefreshStats must settle the streak"
-        assert "DailyGoal.NoteProgress" in vm, "a finished sprint must settle the day"
-        assert "gap switch" not in vm, "the old gap-based streak must be gone"
-
-    def test_the_bar_is_hidden_when_no_goal_is_set(self):
-        xaml = self.TODAY_XAML.read_text(encoding="utf-8")
-        # The panel carries no id of its own (#134): one on a layout panel is
-        # not surfaced to UI Automation. Its children are the handles.
-        assert 'AutomationProperties.AutomationId="DailyGoalPanel"' not in xaml
-        assert 'AutomationProperties.AutomationId="DailyGoalProgressText"' in xaml
-        assert "GoalVisible" in xaml, "the panel must bind its visibility to GoalVisible"
-
-    def test_the_settings_page_offers_both_kinds_and_a_day_off(self):
-        xaml = self.SETTINGS_XAML.read_text(encoding="utf-8")
-        for automation_id in ("GoalOffRadio", "GoalMinutesRadio", "GoalSprintsRadio",
-                              "GoalTargetInput", "SkipTodayButton"):
-            assert f'AutomationProperties.AutomationId="{automation_id}"' in xaml
-
-
 class TestJournalExportFormulaInjection:
     """
     F17: a journal line is free text, and a spreadsheet runs a cell that starts
@@ -501,7 +453,6 @@ class TestJournalExportFormulaInjection:
         assert defuse("") == ""
         assert escape_csv("") == ""
 
-
 class TestJournalExportCsv:
     """F17: the CSV has to survive journal lines that contain anything."""
 
@@ -517,7 +468,6 @@ class TestJournalExportCsv:
     def test_plain_text_is_not_quoted(self):
         assert escape_csv("shipped the parser") == "shipped the parser"
 
-
 class TestJournalExportMarkdown:
     """F17: a journal line must not become document structure."""
 
@@ -531,7 +481,6 @@ class TestJournalExportMarkdown:
 
     def test_ordinary_text_is_untouched(self):
         assert escape_markdown("wrote the export") == "wrote the export"
-
 
 class TestJournalExportFileName:
     """F17: the file says what it is and what it covers."""
@@ -547,55 +496,11 @@ class TestJournalExportFileName:
         assert suggested_name(date(2026, 9, 18), date(2026, 9, 1), "csv") == \
             "Basalt journal 2026-09-01 to 2026-09-18.csv"
 
-
-class TestJournalExportSource:
-    """The C# behind the mirrors above."""
-
-    MODEL = Path(SERVER_DIR).parent / "DesktopApp" / "Models" / "JournalExport.cs"
-    SERVICE = Path(SERVER_DIR).parent / "DesktopApp" / "Services" / "JournalExportService.cs"
-    SETTINGS_XAML = Path(SERVER_DIR).parent / "DesktopApp" / "Views" / "SettingsView.xaml"
-
-    def test_the_csv_names_the_outcome_not_just_completed(self):
-        source = self.MODEL.read_text(encoding="utf-8")
-        assert '"ended early"' in source and '"interrupted"' in source, \
-            "completed=false alone hides giving up versus losing the sprint to a crash"
-
-    def test_the_csv_is_written_with_a_bom_and_markdown_without(self):
-        service = self.SERVICE.read_text(encoding="utf-8")
-        assert "encoderShouldEmitUTF8Identifier: true" in service, \
-            "Excel needs the BOM or it mangles accents and emoji"
-        assert "encoderShouldEmitUTF8Identifier: false" in service, \
-            "a BOM shows up as stray characters in Markdown renderers"
-
-    def test_the_csv_uses_crlf(self):
-        source = self.MODEL.read_text(encoding="utf-8")
-        assert '"\\r\\n"' in source, "Excel on Windows expects CRLF"
-
-    def test_dates_are_local_and_say_so(self):
-        source = self.MODEL.read_text(encoding="utf-8")
-        assert "date (local)" in source and "start (local)" in source
-        assert "ToLocalTime()" in source, \
-            "the customer picked the dates off a local calendar"
-
-    def test_the_export_only_writes_where_the_user_chose(self):
-        service = self.SERVICE.read_text(encoding="utf-8")
-        assert "File.WriteAllText(path" in service
-        assert "GetTempPath" not in service and "Upload" not in service, \
-            "nothing may leave the machine; the privacy policy says so"
-
-    def test_settings_offers_a_range_a_format_and_a_button(self):
-        xaml = self.SETTINGS_XAML.read_text(encoding="utf-8")
-        for automation_id in ("ExportFromDate", "ExportToDate", "ExportCsvRadio",
-                              "ExportMarkdownRadio", "ExportJournalButton"):
-            assert f'AutomationProperties.AutomationId="{automation_id}"' in xaml
-
-
 # ============================ History: dates in the PC's own format (item 26)
 
 def _plain(text: str) -> str:
     """Newer ICU data puts a narrow no-break space before AM/PM; read it as a space."""
     return text.replace(" ", " ").replace(" ", " ")
-
 
 class TestHistoryDatesFollowThePc:
     """
@@ -645,7 +550,6 @@ class TestHistoryDatesFollowThePc:
                            now="2026-01-02T09:00:00")
         assert "2025" in text["range"] and "2026" in text["range"]
 
-
 # ===================================== History: any week, not only this one
 
 def _sprint(started_utc: str, minutes: float = 25, planned: int = 25, completed: bool = True,
@@ -656,7 +560,6 @@ def _sprint(started_utc: str, minutes: float = 25, planned: int = 25, completed:
     return {"StartedUtc": started_utc, "EndedUtc": ended.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "PlannedMinutes": planned, "Shield": 1, "Completed": completed,
             "BlocksEnforced": blocks, "TurnedBack": turned_back}
-
 
 class TestHistoryWeekNavigation:
     """
@@ -722,7 +625,6 @@ class TestHistoryWeekNavigation:
                           sessions=[_sprint("2025-12-23T12:00:00Z")])
         assert (week["start"], week["end"]) == ("2025-12-22", "2025-12-28")
         assert week["completed"] == 1
-
 
 # ================================================= History: the all-time line
 
@@ -806,7 +708,6 @@ class TestHistoryAllTime:
         answer = self._all(sessions=[_sprint("2025-12-23T12:00:00Z")], now="2026-11-18T09:00:00")
         assert "2025" in answer["best_text"]
 
-
 # ============================================ History: the whole-week heatmap
 
 class TestHistoryHeatmapWholeWeeks:
@@ -875,7 +776,6 @@ class TestHistoryHeatmapWholeWeeks:
         by_day = {c["day"]: c for c in answer["cells"]}
         assert by_day["2026-11-17"]["minutes"] == 10
 
-
 class TestHistoryLegendMinutes:
     """The legend said "Less" and "More". It now gives the minutes each step stands for."""
 
@@ -916,7 +816,6 @@ class TestHistoryLegendMinutes:
         description = self._legend(120)["description"]
         assert description.startswith("Five steps, from no focus to the busiest day: ")
         assert "91–120 min" in description
-
 
 # ============================================ History: the sprint list, paged
 

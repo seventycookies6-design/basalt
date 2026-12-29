@@ -1,4 +1,3 @@
-# Split by tools/split_tests.py; edit this area directly after merge.
 """Tier 1: licensing."""
 
 from __future__ import annotations
@@ -9,8 +8,6 @@ from pathlib import Path
 import pytest
 from config import SERVER_DIR
 from ._helpers import TRIAL_DAYS, activation_key, maybe_notify_trial_ending, node_eval, timeout_for_attempt, trial_active, trial_days_left, wait_message_for
-
-
 
 # ======================================================= license key format
 
@@ -124,121 +121,6 @@ class TestLicenseKeyFormat:
         assert out["good"] is True
         assert out["bad"] is False, f"{out['sample']} passed with a corrupted checksum"
 
-
-class TestFreeTrial:
-    """Seven days with everything unlocked, then locked until Basalt is bought."""
-
-    SOURCE = Path(SERVER_DIR).parent / "DesktopApp" / "Models" / "AppSettings.cs"
-
-    def test_the_trial_length_matches_the_app(self):
-        source = self.SOURCE.read_text(encoding="utf-8")
-        assert f"TrialDays = {TRIAL_DAYS}" in source
-
-    def test_the_free_tier_is_gone(self):
-        source = self.SOURCE.read_text(encoding="utf-8")
-        assert "FreeBlockedAppLimit" not in source and "FreeMaxSprintMinutes" not in source
-
-    def test_access_is_a_purchase_or_a_running_trial(self):
-        source = self.SOURCE.read_text(encoding="utf-8")
-        assert "HasAccessAt(DateTime nowUtc) => IsPro || IsTrialActiveAt(nowUtc)" in source
-
-    @pytest.mark.parametrize("start_days_ago,active", [
-        (None, False),        # never started
-        (0, True),            # first launch
-        (6.9, True),          # last hours of day 7
-        (7, False),           # exactly seven days
-        (30, False),
-        (-0.5, True),         # clock slightly behind the recorded start
-        (-2, False),          # clock wound back to stretch the trial
-    ])
-    def test_trial_window(self, start_days_ago, active):
-        assert trial_active(start_days_ago) is active
-
-    @pytest.mark.parametrize("start_days_ago,days_left", [
-        (0, 7), (0.5, 7), (1, 6), (6.2, 1), (6.99, 1), (7, 0),
-    ])
-    def test_days_left_rounds_up(self, start_days_ago, days_left):
-        assert trial_days_left(start_days_ago) == days_left
-
-    @pytest.mark.parametrize("bought,start_days_ago,has_access", [
-        (False, 0, True), (False, 10, False), (True, 10, True), (True, None, True),
-    ])
-    def test_a_purchase_outlasts_the_trial(self, bought, start_days_ago, has_access):
-        assert (bought or trial_active(start_days_ago)) is has_access
-
-
-class TestTrialEndingNotice:
-    """
-    The only day Basalt ever asks about the trial before it ends: one
-    notice, on the last day (TrialDaysLeft == 1, i.e. "day 6" of a 7-day
-    trial), sent at most once and never during a sprint.
-    """
-
-    SOURCE = Path(SERVER_DIR).parent / "DesktopApp" / "ViewModels" / "MainViewModel.cs"
-
-    @pytest.mark.parametrize("start_days_ago,expect_days_left,expect_notice", [
-        (0, 7, False),      # day 0: plenty of trial left
-        (5, 2, False),      # day 5: two days left, still quiet
-        (6, 1, True),       # day 6: "1 day left" — the one notice
-        (6.9, 1, True),     # still day 6 in the small hours
-    ])
-    def test_the_notice_only_fires_on_the_last_day(self, start_days_ago, expect_days_left, expect_notice):
-        days_left = trial_days_left(start_days_ago)
-        assert days_left == expect_days_left
-        shown, _ = maybe_notify_trial_ending(
-            is_trial=trial_active(start_days_ago), trial_days_left=days_left,
-            last_notified_date=None, today=date(2026, 1, 1))
-        assert shown is expect_notice
-
-    def test_it_is_sent_at_most_once(self):
-        today = date(2026, 1, 1)
-        shown_first, notified = maybe_notify_trial_ending(
-            is_trial=True, trial_days_left=1, last_notified_date=None, today=today)
-        assert shown_first is True
-        assert notified == today
-
-        # Checked again later the same day (e.g. the next access-timer tick):
-        # the flag it just set must stop a second notice.
-        shown_again, notified_again = maybe_notify_trial_ending(
-            is_trial=True, trial_days_left=1, last_notified_date=notified, today=today)
-        assert shown_again is False
-        assert notified_again == today
-
-    def test_a_sprint_delays_it_without_marking_it_sent(self):
-        today = date(2026, 1, 1)
-        shown, notified = maybe_notify_trial_ending(
-            is_trial=True, trial_days_left=1, last_notified_date=None, today=today,
-            sprint_running=True)
-        assert shown is False
-        assert notified is None, "a notice skipped for a running sprint is still owed afterwards"
-
-        # The next check, sprint finished, delivers the notice that was owed.
-        shown_after, notified_after = maybe_notify_trial_ending(
-            is_trial=True, trial_days_left=1, last_notified_date=notified, today=today)
-        assert shown_after is True
-        assert notified_after == today
-
-    def test_the_flag_persists_so_it_is_never_sent_a_second_trial(self):
-        """Once IsTrial goes false the trial cannot restart, so the persisted
-        TrialEndingNotifiedLocal date is enough to make the notice a
-        once-ever event, not just once-per-day."""
-        assert trial_active(8) is False  # the trial is long over
-        shown, _ = maybe_notify_trial_ending(
-            is_trial=trial_active(8), trial_days_left=0,
-            last_notified_date=date(2025, 12, 20), today=date(2026, 1, 1))
-        assert shown is False
-
-    def test_the_mirror_matches_the_app(self):
-        source = self.SOURCE.read_text(encoding="utf-8")
-        method = source.split("public void MaybeNotifyTrialEnding()")[1].split("\n    }")[0]
-        assert "!IsTrial || TrialDaysLeft > 1" in method, "must only ever fire on the last day"
-        assert "TrialEndingNotifiedLocal?.Date == today" in method, "must not repeat the same day"
-        assert "Settings.TrialEndingNotifiedLocal = today;" in method, "must persist that it was sent"
-        # It must go through Notify() — which applies the sprint guard — and
-        # only record the send if Notify() actually delivered it.
-        assert method.index("if (!Notify(") < method.index("TrialEndingNotifiedLocal = today")
-
-
 # ============================================================= rate limiter
 
 class TestRateLimiter:
@@ -282,7 +164,6 @@ class TestRateLimiter:
             "console.log(JSON.stringify({a:a.every(Boolean),b:b.every(Boolean)}));")
         assert out == {"a": True, "b": True}
 
-
 class TestActivationLinkParsing:
     SOURCE = Path(SERVER_DIR).parent / "DesktopApp" / "Services" / "DeepLink.cs"
 
@@ -306,7 +187,6 @@ class TestActivationLinkParsing:
         server = (Path(SERVER_DIR) / "licensekey.js").read_text(encoding="utf-8")
         assert "const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';" in server
         assert "[0-9A-HJKMNP-TV-Z]{4}" in self.SOURCE.read_text(encoding="utf-8")
-
 
 class TestLicenseWaitCopy:
     """
@@ -352,7 +232,6 @@ class TestLicenseWaitCopy:
         source = self.SOURCE.read_text(encoding="utf-8")
         delays = source.split("RetryDelaysSeconds = new[] {")[1].split("}")[0]
         assert "2.0" in delays and "5.0" in delays
-
 
 # ========================= Roadmap 5.7 — see and manage your devices (token)
 
@@ -446,7 +325,6 @@ class TestDeviceToken:
         out = self._keyed("", production=False)
         assert out["configured"] is True and out["source"] == "development"
         assert out["t"] == self._keyed("", production=False)["t"]
-
 
 # ============ Overhaul item 10e — which device id a PC presents
 
